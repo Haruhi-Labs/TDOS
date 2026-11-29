@@ -118,6 +118,14 @@ for (const formatId of ["duel", "2v2", "3v3", "ffa"]) {
 }
 
 transport.handleConnected({
+  playerId: "empty-format-player",
+  protocolVersion: 2,
+  rulesetVersion: RULESET_VERSION,
+  roomFormats: [],
+});
+assert.deepEqual([...transport.state.negotiatedRoomFormats], [], "服务端显式禁用所有玩法时不得开放 duel");
+
+transport.handleConnected({
   playerId: "legacy-player",
   protocolVersion: 1,
   tickRate: 30,
@@ -222,6 +230,13 @@ assert.deepEqual(buildServerUrlCandidates({
 
 // 结算视图持有自身显示生命周期，外部只提供冻结读模型和显式事件回调。
 const { createOnlineResultView } = await import("../src/online/result-view.js");
+const {
+  canSpectateRoom,
+  evaluateRoomStartState,
+  formatRoomTitle,
+  isRoomFormatAvailable,
+  resolveNegotiatedRoomFormats,
+} = await import("../src/online/room-readiness.js");
 const { t } = await import("../src/i18n.js");
 const oldDocument = globalThis.document;
 const subtitle = { textContent: "" };
@@ -355,11 +370,147 @@ try {
   assert.equal(eyebrow.textContent, "STALEMATE", "多舰队平局必须显示 STALEMATE 眉标");
   assert.equal(ui.overlayTitle.textContent, t("战斗结束"), "多舰队平局必须显示平局结算");
   mfResult.close();
+
+  // 多舰队新协议缺失/未知/非法 outcome 必须走明确协议错误态，绝不当作平局。
+  for (const invalidOutcome of [
+    null,
+    { type: "unknown_type", winnerSideId: "side1", winnerSeats: ["P1", "P2"] },
+    { type: "win", winnerSideId: "side1", winnerSeats: ["P1"] },
+    { type: "draw", winnerSideId: "side1", winnerSeats: [] },
+  ]) {
+    mfContext = Object.freeze({
+      seat: "P1",
+      sideId: "side1",
+      spectating: false,
+      formatId: "2v2",
+      stateSchema: "multi-fleet-v1",
+      outcome: invalidOutcome,
+      room: Object.freeze({
+        roomId: "mf-bad",
+        formatId: "2v2",
+        stateSchema: "multi-fleet-v1",
+        closesAt: 0,
+        players: mfPlayers,
+        outcome: invalidOutcome,
+      }),
+    });
+    mfResult.show(invalidOutcome);
+    assert.equal(cardClasses.has("result-error"), true, "多舰队异常终局必须套用协议错误样式");
+    assert.equal(cardClasses.has("result-draw"), false, "多舰队异常终局不得当作平局样式");
+    assert.equal(eyebrow.textContent, "PROTOCOL ERROR", "多舰队异常终局必须显示 PROTOCOL ERROR");
+    assert.equal(ui.overlayTitle.textContent, t("结算数据异常"), "多舰队异常终局必须提示结算数据异常");
+    mfResult.close();
+  }
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;
 }
-console.log("结算视图边界通过：冻结上下文、显式事件、显示去重、重置与多舰队阵营胜负判定。");
+console.log("结算视图边界通过：冻结上下文、显式事件、显示去重、重置、多舰队阵营胜负与异常终局协议错误态。");
+
+// 房间格式能力协商与状态表校验：严格对齐服务端开局条件与权限分离。
+{
+  assert.deepEqual([...resolveNegotiatedRoomFormats(["duel"])], ["duel"]);
+  assert.deepEqual([...resolveNegotiatedRoomFormats(["duel", "2v2", "3v3", "ffa", "unknown_mode"])], ["duel", "2v2", "3v3", "ffa"]);
+  assert.deepEqual([...resolveNegotiatedRoomFormats(["duel", "2v2", "3v3"], ["duel", "2v2"])], ["duel", "2v2"]);
+  assert.deepEqual([...resolveNegotiatedRoomFormats(["2v2"], ["duel"])], [], "服务端与客户端没有共同格式时不得补出 duel");
+  assert.deepEqual([...resolveNegotiatedRoomFormats([], ["duel"])], [], "服务端显式公布空格式列表时不得补出 duel");
+  assert.deepEqual([...resolveNegotiatedRoomFormats(["unknown_mode"], ["duel"])], [], "服务端未公布已知格式时不得开放入口");
+  assert.equal(isRoomFormatAvailable("2v2", ["duel"]), false, "未协商通过的格式不得对大厅开放");
+  assert.equal(isRoomFormatAvailable("3v3", ["duel", "2v2", "3v3", "ffa"]), true);
+
+  // 2v2：未满、未就绪、阵营不平衡均不得开局；全员就绪且两阵营各 2 席才可开局。
+  const makeRow = (seat, sideId, playerId, ready) => ({ seat, sideId, playerId, name: playerId || "空位", ready });
+  const twoVTwoShort = evaluateRoomStartState({
+    formatId: "2v2",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side1", "u2", true),
+      makeRow("P3", "side2", "u3", true),
+      makeRow("P4", "side2", null, false),
+    ],
+  });
+  assert.equal(twoVTwoShort.canStart, false);
+  assert.equal(twoVTwoShort.reasonCode, "insufficient_players");
+
+  const twoVTwoNotReady = evaluateRoomStartState({
+    formatId: "2v2",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side1", "u2", false),
+      makeRow("P3", "side2", "u3", true),
+      makeRow("P4", "side2", "u4", true),
+    ],
+  });
+  assert.equal(twoVTwoNotReady.canStart, false);
+  assert.equal(twoVTwoNotReady.reasonCode, "players_not_ready");
+
+  const twoVTwoReady = evaluateRoomStartState({
+    formatId: "2v2",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side1", "u2", true),
+      makeRow("P3", "side2", "u3", true),
+      makeRow("P4", "side2", "u4", true),
+    ],
+  });
+  assert.equal(twoVTwoReady.canStart, true);
+  assert.equal(twoVTwoReady.reasonCode, "ok");
+
+  // 3v3：需 6 席全满、双方各 3 席且全员就绪。
+  const threeVThreeReady = evaluateRoomStartState({
+    formatId: "3v3",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side1", "u2", true),
+      makeRow("P3", "side1", "u3", true),
+      makeRow("P4", "side2", "u4", true),
+      makeRow("P5", "side2", "u5", true),
+      makeRow("P6", "side2", "u6", true),
+    ],
+  });
+  assert.equal(threeVThreeReady.canStart, true);
+  assert.equal(threeVThreeReady.occupiedCount, 6);
+
+  // FFA：2 人拒绝，3–6 人全员就绪允许开局。
+  const ffaTwo = evaluateRoomStartState({
+    formatId: "ffa",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side2", "u2", true),
+    ],
+  });
+  assert.equal(ffaTwo.canStart, false);
+  assert.equal(ffaTwo.reasonCode, "insufficient_players");
+
+  const ffaThreeReady = evaluateRoomStartState({
+    formatId: "ffa",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      makeRow("P1", "side1", "u1", true),
+      makeRow("P2", "side2", "u2", true),
+      makeRow("P3", "side3", "u3", true),
+    ],
+  });
+  assert.equal(ffaThreeReady.canStart, true);
+
+  assert.equal(formatRoomTitle({ roomId: "100001", kind: "tournament", mode: "pvp" }), `${t("比赛房间")} · 100001`);
+  assert.ok(formatRoomTitle({ roomId: "100002", formatId: "2v2", kind: "standard", mode: "pvp" }).includes("100002"));
+  assert.equal(canSpectateRoom({ formatId: "2v2", kind: "standard", status: "waiting" }), true);
+  assert.equal(canSpectateRoom({ formatId: "duel", kind: "standard", status: "waiting" }), false);
+  assert.equal(canSpectateRoom({ formatId: "duel", kind: "tournament", status: "waiting" }), true);
+}
+console.log("房间格式协商、开局状态表与观战可用性校验通过。");
 
 // 多舰队状态协议校验、差量补帧恢复及未知/损坏协议拒绝边界。
 {

@@ -809,8 +809,23 @@ const heartbeatTimer = setInterval(() => {
 }, HEARTBEAT_INTERVAL_MS);
 heartbeatTimer.unref();
 
+const tickMetrics = {
+  durationsMs: [],
+  catchUpTicks: 0,
+  maxLoopTicks: 0,
+};
+
+function percentileMetric(values, ratio) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))] * 1000) / 1000;
+}
+
 function flushNetworkMetrics() {
   if (players.size === 0 && rooms.size === 0) {
+    tickMetrics.durationsMs.length = 0;
+    tickMetrics.catchUpTicks = 0;
+    tickMetrics.maxLoopTicks = 0;
     return;
   }
   const tiers = [0, 0, 0];
@@ -827,6 +842,10 @@ function flushNetworkMetrics() {
       spectators += 1;
     }
   }
+  const tickCount = tickMetrics.durationsMs.length;
+  const tickMedianMs = percentileMetric(tickMetrics.durationsMs, 0.5);
+  const tickP95Ms = percentileMetric(tickMetrics.durationsMs, 0.95);
+  const tickMaxMs = tickCount ? Math.round(Math.max(...tickMetrics.durationsMs) * 1000) / 1000 : 0;
   console.log(`网络指标 ${JSON.stringify({
     connections: players.size,
     rooms: rooms.size,
@@ -837,11 +856,20 @@ function flushNetworkMetrics() {
     streamTiers: tiers,
     bufferedBytes,
     maxBufferedBytes,
+    tickCount,
+    tickMedianMs,
+    tickP95Ms,
+    tickMaxMs,
+    catchUpTicks: tickMetrics.catchUpTicks,
+    maxLoopTicks: tickMetrics.maxLoopTicks,
     ...networkStats,
   })}`);
   for (const key of Object.keys(networkStats)) {
     networkStats[key] = 0;
   }
+  tickMetrics.durationsMs.length = 0;
+  tickMetrics.catchUpTicks = 0;
+  tickMetrics.maxLoopTicks = 0;
 }
 
 const networkMetricsTimer = setInterval(flushNetworkMetrics, NETWORK_METRICS_INTERVAL_MS);
@@ -877,6 +905,19 @@ const matchRuntime = createMatchRuntime({
     });
     if (!record) return;
     void statisticsStore.record(record, { trusted: true });
+  },
+  onTickSample(durationMs) {
+    if (tickMetrics.durationsMs.length < 4096) {
+      tickMetrics.durationsMs.push(durationMs);
+    }
+  },
+  onLoopAdvance(executedTicks) {
+    if (executedTicks > 1) {
+      tickMetrics.catchUpTicks += executedTicks - 1;
+    }
+    if (executedTicks > tickMetrics.maxLoopTicks) {
+      tickMetrics.maxLoopTicks = executedTicks;
+    }
   },
   finishedRoomCloseDelayMs: FINISHED_ROOM_CLOSE_DELAY_MS,
 });

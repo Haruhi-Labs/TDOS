@@ -1,0 +1,248 @@
+// 房间格式能力协商、阵营席位摘要与权威开局条件判定（纯读模型，不修改任何房间状态）。
+import {
+  getRoomFormat,
+  isSupportedRoomFormat,
+  ROOM_FORMAT_IDS,
+  seatsForSide,
+} from "../../shared/protocol/room-formats.js";
+import { roomFormatLabel, t } from "../i18n.js";
+
+export const CLIENT_ROOM_FORMATS = Object.freeze([...ROOM_FORMAT_IDS]);
+
+export function resolveNegotiatedRoomFormats(serverFormats, clientFormats = CLIENT_ROOM_FORMATS) {
+  const clientSet = new Set(
+    Array.isArray(clientFormats)
+      ? clientFormats.filter((id) => isSupportedRoomFormat(id))
+      : CLIENT_ROOM_FORMATS,
+  );
+  const serverList = Array.isArray(serverFormats)
+    ? serverFormats
+    : ["duel"];
+  const serverSet = new Set(serverList.filter((id) => isSupportedRoomFormat(id)));
+  return Object.freeze(ROOM_FORMAT_IDS.filter((id) => clientSet.has(id) && serverSet.has(id)));
+}
+
+export function isRoomFormatAvailable(formatId, negotiatedFormats = CLIENT_ROOM_FORMATS) {
+  const normalized = formatId || "duel";
+  if (!isSupportedRoomFormat(normalized)) return false;
+  return Array.isArray(negotiatedFormats) ? negotiatedFormats.includes(normalized) : false;
+}
+
+export function roomFormatDescription(formatId) {
+  if (formatId === "2v2") return t("4人 · 每阵营2席 · 全员就绪后由房主开始");
+  if (formatId === "3v3") return t("6人 · 每阵营3席 · 全员就绪后由房主开始");
+  if (formatId === "ffa") return t("3–6人 · 各自为战 · 全员就绪后由房主开始");
+  return t("2人 · 对手加入即倒计时开战");
+}
+
+export function formatRoomTitle(room) {
+  const formatId = room?.formatId || "duel";
+  if (formatId === "duel") {
+    const prefix = room?.kind === "tournament"
+      ? t("比赛房间")
+      : room?.mode === "ai"
+        ? t("AI房")
+        : t("玩家对战房");
+    return `${prefix} · ${room?.roomId || ""}`;
+  }
+  const base = roomFormatLabel(formatId);
+  const kindTag = room?.kind === "tournament" ? ` · ${t("比赛房间")}` : "";
+  return `${base}${kindTag} · ${room?.roomId || ""}`;
+}
+
+export function canSpectateRoom(room) {
+  if (!room) return false;
+  const formatId = room.formatId || "duel";
+  const isMultiFleet = formatId !== "duel";
+  if (room.status === "running") return true;
+  if ((room.kind === "tournament" || isMultiFleet) && ["waiting", "countdown"].includes(room.status)) {
+    return true;
+  }
+  return false;
+}
+
+export function evaluateRoomStartState(room) {
+  const formatId = room?.formatId || "duel";
+  const format = getRoomFormat(formatId);
+  if (!room || !format) {
+    return Object.freeze({
+      formatId,
+      format: null,
+      isMultiFleet: false,
+      isTournament: Boolean(room?.kind === "tournament"),
+      occupiedCount: 0,
+      readyCount: 0,
+      capacity: 0,
+      minPlayers: 0,
+      maxPlayers: 0,
+      sides: Object.freeze([]),
+      sidesBalanced: false,
+      allReady: false,
+      canStart: false,
+      reasonCode: "unsupported_room_format",
+      statusText: t("不支持的房间玩法格式"),
+    });
+  }
+
+  const isMultiFleet = format.formatId !== "duel";
+  const isTournament = room.kind === "tournament";
+  const rows = Array.isArray(room.players) ? room.players : [];
+  const rowBySeat = new Map();
+  for (const row of rows) {
+    if (row && typeof row.seat === "string") {
+      rowBySeat.set(row.seat, row);
+    }
+  }
+
+  const sides = Object.freeze(format.sides.map((sideId) => {
+    const seats = seatsForSide(format.formatId, sideId);
+    const entries = Object.freeze(seats.map((seat) => {
+      const existing = rowBySeat.get(seat);
+      return existing || {
+        seat,
+        sideId,
+        name: "空位",
+        playerId: null,
+        loadout: null,
+        isBot: false,
+        ready: false,
+        connected: false,
+      };
+    }));
+    const occupied = entries.filter((entry) => Boolean(entry.playerId)).length;
+    return Object.freeze({
+      sideId,
+      seats,
+      entries,
+      occupiedCount: occupied,
+      capacity: format.sideCapacity,
+      hasEmptySeat: occupied < format.sideCapacity,
+    });
+  }));
+
+  const occupiedEntries = format.seats
+    .map((seat) => rowBySeat.get(seat))
+    .filter((entry) => Boolean(entry && entry.playerId));
+  const occupiedCount = occupiedEntries.length;
+  const readyCount = occupiedEntries.filter((entry) => Boolean(entry.ready)).length;
+  const allReady = occupiedCount > 0 && readyCount === occupiedCount;
+
+  if (room.status !== "waiting") {
+    return Object.freeze({
+      formatId: format.formatId,
+      format,
+      isMultiFleet,
+      isTournament,
+      occupiedCount,
+      readyCount,
+      capacity: format.capacity,
+      minPlayers: format.minPlayers,
+      maxPlayers: format.maxPlayers,
+      sides,
+      sidesBalanced: format.sideCapacity > 1
+        ? sides.every((side) => side.occupiedCount === format.sideCapacity)
+        : occupiedCount >= format.minPlayers,
+      allReady,
+      canStart: false,
+      reasonCode: "room_not_waiting",
+      statusText: t("房间不在等待状态"),
+    });
+  }
+
+  if (!isMultiFleet) {
+    const canStart = isTournament
+      && occupiedCount === 2
+      && allReady;
+    const statusText = occupiedCount < 2
+      ? t("等待选手加入")
+      : canStart
+        ? t("等待主持人开赛")
+        : t("选手准备中");
+    return Object.freeze({
+      formatId: format.formatId,
+      format,
+      isMultiFleet: false,
+      isTournament,
+      occupiedCount,
+      readyCount,
+      capacity: format.capacity,
+      minPlayers: format.minPlayers,
+      maxPlayers: format.maxPlayers,
+      sides,
+      sidesBalanced: occupiedCount === 2,
+      allReady,
+      canStart,
+      reasonCode: canStart ? "ok" : (occupiedCount < 2 ? "insufficient_players" : "tournament_not_ready"),
+      statusText,
+    });
+  }
+
+  if (format.formatId === "2v2" || format.formatId === "3v3") {
+    const sidesBalanced = sides.every((side) => side.occupiedCount === format.sideCapacity)
+      && occupiedCount === format.capacity;
+    let reasonCode = "ok";
+    let statusText = isTournament
+      ? t("全员已就绪，等待主持人开赛")
+      : t("全员已就绪，等待房主开局");
+
+    if (occupiedCount < format.minPlayers) {
+      reasonCode = "insufficient_players";
+      statusText = t("等待玩家加入（{count}/{required}）", { count: occupiedCount, required: format.capacity });
+    } else if (!sidesBalanced) {
+      reasonCode = "unbalanced_sides";
+      statusText = t("请先确保各阵营人数满员");
+    } else if (!allReady) {
+      reasonCode = "players_not_ready";
+      statusText = t("等待全员就绪（{ready}/{total}）", { ready: readyCount, total: occupiedCount });
+    }
+
+    return Object.freeze({
+      formatId: format.formatId,
+      format,
+      isMultiFleet: true,
+      isTournament,
+      occupiedCount,
+      readyCount,
+      capacity: format.capacity,
+      minPlayers: format.minPlayers,
+      maxPlayers: format.maxPlayers,
+      sides,
+      sidesBalanced,
+      allReady,
+      canStart: reasonCode === "ok",
+      reasonCode,
+      statusText,
+    });
+  }
+
+  // ffa：人数满足 [minPlayers, maxPlayers] 且全员已就绪。
+  let reasonCode = "ok";
+  let statusText = isTournament
+    ? t("全员已就绪，等待主持人开赛")
+    : t("全员已就绪，等待房主开局");
+  if (occupiedCount < format.minPlayers || occupiedCount > format.maxPlayers) {
+    reasonCode = "insufficient_players";
+    statusText = t("等待至少 {min} 名玩家加入（当前 {count}）", { min: format.minPlayers, count: occupiedCount });
+  } else if (!allReady) {
+    reasonCode = "players_not_ready";
+    statusText = t("等待全员就绪（{ready}/{total}）", { ready: readyCount, total: occupiedCount });
+  }
+
+  return Object.freeze({
+    formatId: format.formatId,
+    format,
+    isMultiFleet: true,
+    isTournament,
+    occupiedCount,
+    readyCount,
+    capacity: format.capacity,
+    minPlayers: format.minPlayers,
+    maxPlayers: format.maxPlayers,
+    sides,
+    sidesBalanced: occupiedCount >= format.minPlayers && occupiedCount <= format.maxPlayers,
+    allReady,
+    canStart: reasonCode === "ok",
+    reasonCode,
+    statusText,
+  });
+}

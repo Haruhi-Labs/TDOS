@@ -12,7 +12,7 @@
 | 形态、叠层、来源归属、持续行为 | 角色目录内明确的状态所有者；需要实体交互时加适配 | 空的 runtime/port/projection 三件套 |
 | 新 AI 技能判断 | `ai/policy/characters/`；缺事实时扩展观测桥 | 向策略提供 Ship/Team 或写入模拟的后门 |
 | 新开局配置或胜负条件 | `runtime/battle-mode.js` | 新版 MatchSimulation、复制帧推进循环 |
-| 新房间组织方式 | `server/room.js`、`room-lifecycle.js` 及对应客户端入口 | 第二套战斗规则 |
+| 新房间组织方式 | `shared/protocol/room-formats.js`、`server/room*.js` 与 `src/online/room-readiness.js`、`lobby-view.js`、`tournament-view.js` | 第二套战斗规则 |
 | 新显示效果 | `src/battle/render/` 与需要的只读快照字段 | 在插值或绘制中更新模拟 |
 
 目录是职责边界，不是每个调用必须经过的流水线。端口只用于跨越状态所有者、隔离事实/命令或保持同步事务；同一角色内部的小函数直接调用即可。新增抽象应能说明它消除了哪一处重复或错误权限。
@@ -65,7 +65,7 @@ export default {
 | --- | --- | --- |
 | 谁提交动作 | 玩家、单席 AI、双 AI | 模式默认席位、动作传输与 AI 桥 |
 | 对局如何开始与结束 | 普通战斗、教程训练配置、歼灭胜负条件 | `runtime/battle-mode.js` |
-| 房间与页面如何组织 | 单人页面、普通房、比赛房、观战 | 单人 session、服务端 Room、客户端页面 |
+| 房间与页面如何组织 | 单人页面、普通房（1v1/2v2/3v3/FFA）、比赛房、观战 | 单人 session、共享格式契约、服务端 Room、客户端页面 |
 
 比赛房仍使用 pvp 战斗；观战不是另一套规则。不要让模式名称同时承担这三个维度。
 

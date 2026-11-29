@@ -142,6 +142,13 @@ export function sideLabel(sideId, fallbackIndex = null) {
   return Number.isInteger(fallbackIndex) ? `${t("阵营")} ${fallbackIndex + 1}` : "";
 }
 
+export function roomFormatLabel(formatId) {
+  if (formatId === "2v2") return t("2v2 组队战");
+  if (formatId === "3v3") return t("3v3 组队战");
+  if (formatId === "ffa") return t("多人混战");
+  return t("1v1 对决");
+}
+
 export function characterName(characterId, fallback = "") {
   return characterText(characterId, "name") || fallback || characterId || "";
 }
@@ -190,14 +197,38 @@ export function translateServerText(text, code = "") {
     room_full: "房间已满或不可加入",
     tournament_client_unsupported: "客户端不支持比赛房间，请刷新页面",
     bunny_ruleset_required: "兔女郎春日阵容需要所有玩家及观众刷新到当前规则版本",
+    unsupported_room_format: "不支持的房间玩法格式",
+    format_ai_unsupported: "该玩法格式暂不支持AI对战",
+    multi_fleet_client_unsupported: "客户端不支持该多人玩法格式，请刷新页面",
+    multi_fleet_ruleset_required: "多人玩法格式需要声明当前规则版本",
+    invalid_side: "无效的阵营选择",
+    side_full: "目标阵营已满",
+    side_switch_unsupported: "当前玩法格式不支持切换阵营",
+    side_switch_player_only: "只有已入座玩家可以切换阵营",
+    side_switch_locked: "对局开始后不能切换阵营",
     tournament_host_left: "主持人离开，比赛房间已关闭",
     tournament_loadout_locked: "比赛开始后不能更换阵容",
+    loadout_locked: "对局开始后不能更换阵容",
     tournament_player_only: "只有比赛选手可以设置就绪",
+    ready_player_only: "只有已入座玩家可以设置就绪",
     invalid_ready_state: "就绪状态无效",
     tournament_host_only: "只有主持人可以开始比赛",
+    room_owner_only: "只有房主可以开始对局",
     tournament_not_ready: "双方选手就绪后才能开始比赛",
+    insufficient_players: "参战人数不足，无法开始对局",
+    unbalanced_sides: "双方阵营人数不满足开局要求",
+    players_not_ready: "所有参战玩家就绪后才能开始对局",
+    player_left: "有玩家离开房间，倒计时已取消",
+    player_disconnected: "有玩家断开连接，倒计时已取消",
+    all_players_left: "所有参战玩家已离线，房间已关闭",
+    seat_reclaim_unsupported: "无法恢复或接管已离线的席位",
     invalid_message_format: "消息格式错误",
     unknown_message_type: "未知消息类型",
+    server_connection_limit: "服务器连接数已满",
+    server_room_limit: "服务器房间数已满",
+    server_active_room_limit: "服务器活跃对局已满",
+    server_stream_capacity_limit: "服务器实时流容量已满",
+    room_spectator_limit: "该房间观战人数已满",
     match_ended_draw: "对局结束，已返回大厅",
   };
   if (codeText[code]) {
@@ -216,6 +247,30 @@ export function translateServerText(text, code = "") {
     "房间不在等待状态": t("房间不在等待状态"),
     "房间不在对战状态": t("房间不在对战状态"),
     "房间已满或不可加入": t("房间已满或不可加入"),
+    "不支持的房间玩法格式": t("不支持的房间玩法格式"),
+    "该玩法格式暂不支持AI对战": t("该玩法格式暂不支持AI对战"),
+    "客户端不支持该多人玩法格式，请刷新页面": t("客户端不支持该多人玩法格式，请刷新页面"),
+    "多人玩法格式需要声明当前规则版本": t("多人玩法格式需要声明当前规则版本"),
+    "无效的阵营选择": t("无效的阵营选择"),
+    "目标阵营已满": t("目标阵营已满"),
+    "当前玩法格式不支持切换阵营": t("当前玩法格式不支持切换阵营"),
+    "只有已入座玩家可以切换阵营": t("只有已入座玩家可以切换阵营"),
+    "对局开始后不能切换阵营": t("对局开始后不能切换阵营"),
+    "对局开始后不能更换阵容": t("对局开始后不能更换阵容"),
+    "只有已入座玩家可以设置就绪": t("只有已入座玩家可以设置就绪"),
+    "只有房主可以开始对局": t("只有房主可以开始对局"),
+    "参战人数不足，无法开始对局": t("参战人数不足，无法开始对局"),
+    "双方阵营人数不满足开局要求": t("双方阵营人数不满足开局要求"),
+    "所有参战玩家就绪后才能开始对局": t("所有参战玩家就绪后才能开始对局"),
+    "有玩家离开房间，倒计时已取消": t("有玩家离开房间，倒计时已取消"),
+    "有玩家断开连接，倒计时已取消": t("有玩家断开连接，倒计时已取消"),
+    "所有参战玩家已离线，房间已关闭": t("所有参战玩家已离线，房间已关闭"),
+    "无法恢复或接管已离线的席位": t("无法恢复或接管已离线的席位"),
+    "服务器连接数已满": t("服务器连接数已满"),
+    "服务器房间数已满": t("服务器房间数已满"),
+    "服务器活跃对局已满": t("服务器活跃对局已满"),
+    "服务器实时流容量已满": t("服务器实时流容量已满"),
+    "该房间观战人数已满": t("该房间观战人数已满"),
     "消息格式错误": t("消息格式错误"),
     "未知消息类型": t("未知消息类型"),
     "空位": t("空位"),

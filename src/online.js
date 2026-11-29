@@ -4,10 +4,15 @@ import { DEFAULT_WORLD_SIZE } from "../shared/game/foundation/constants.js";
 import { SCOUT_LAUNCH_COST } from "../shared/game/rules/combat-rules.js";
 import { clamp, distance } from "../shared/game/foundation/math.js";
 import { MATCH_ACTION_TYPES, matchActions } from "../shared/protocol/match-actions.js";
+import { getRoomFormat } from "../shared/protocol/room-formats.js";
 import { createOnlineStateSync } from "./online/state-sync.js";
 import { bindDirectorCameraInput } from "./battle/director-camera.js";
 import { buildServerUrlCandidates, defaultServerUrl } from "./online/connection-target.js";
 import { createOnlineLobbyView } from "./online/lobby-view.js";
+import {
+  CLIENT_ROOM_FORMATS,
+  roomFormatDescription,
+} from "./online/room-readiness.js";
 import {
   createOnlineProfileController,
   readStoredLoadout,
@@ -75,6 +80,7 @@ import {
 } from "./battle/battle-view.js";
 import {
   formatClockTime,
+  roomFormatLabel,
   shipCharacterName,
   shipDisplayName,
   sideLabel,
@@ -135,6 +141,9 @@ function cacheDom() {
   interpValue: document.getElementById("interpValue"),
   playerNameInput: document.getElementById("playerNameInput"),
   applyNameBtn: document.getElementById("applyNameBtn"),
+  roomFormatSelect: document.getElementById("roomFormatSelect"),
+  roomFormatMeta: document.getElementById("roomFormatMeta"),
+  lobbyNotice: document.getElementById("lobbyNotice"),
   createPublicBtn: document.getElementById("createPublicBtn"),
   createPrivateBtn: document.getElementById("createPrivateBtn"),
   createAiRoomBtn: document.getElementById("createAiRoomBtn"),
@@ -144,6 +153,7 @@ function cacheDom() {
   refreshRoomsBtn: document.getElementById("refreshRoomsBtn"),
   roomList: document.getElementById("roomList"),
   roomSummary: document.getElementById("roomSummary"),
+  roomStagingPanel: document.getElementById("roomStagingPanel"),
   leaveRoomBtn: document.getElementById("leaveRoomBtn"),
   battleControls: document.getElementById("battleControls"),
   seatValue: document.getElementById("seatValue"),
@@ -233,6 +243,9 @@ function initApp() {
   inspectedSeat: null,
   spectating: false,
   isRoomHost: false,
+  isRoomOwner: false,
+  selectedFormatId: "duel",
+  cachedRooms: [],
   supportsTournamentRooms: false,
   seq: 0,
   ackSeq: 0,
@@ -276,7 +289,17 @@ function initApp() {
     log,
     now: () => stateSync?.estimateServerNowMs?.() ?? Date.now(),
   });
-  lobbyView = createOnlineLobbyView({ getContext: lobbyContext, ui, socketSend, syncLoadoutToServer, isRulesetCompatible: () => snapshotTransport.state.rulesetCompatible });
+  lobbyView = createOnlineLobbyView({
+    getContext: lobbyContext,
+    ui,
+    socketSend,
+    syncLoadoutToServer,
+    isRulesetCompatible: () => snapshotTransport.state.rulesetCompatible,
+    onOpenLoadout: openOnlineCharSelect,
+    onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
+    onSetReady: (ready) => socketSend({ type: "set_ready", ready }),
+    onStartMatch: () => socketSend({ type: "start_match" }),
+  });
   snapshotTransport = createOnlineSnapshotTransport({
     nowMs,
     socketSend,
@@ -345,6 +368,57 @@ function log(message) {
   }
 }
 
+function showLobbyNotice(message, tone = "info") {
+  if (!ui?.lobbyNotice) return;
+  const text = String(message || "").trim();
+  if (!text) {
+    ui.lobbyNotice.hidden = true;
+    ui.lobbyNotice.textContent = "";
+    ui.lobbyNotice.classList.remove("notice-error", "notice-info");
+    return;
+  }
+  ui.lobbyNotice.hidden = false;
+  ui.lobbyNotice.textContent = text;
+  ui.lobbyNotice.classList.remove("notice-error", "notice-info");
+  ui.lobbyNotice.classList.add(tone === "error" ? "notice-error" : "notice-info");
+}
+
+function syncFormatControls() {
+  const available = Array.isArray(snapshotTransport?.state?.negotiatedRoomFormats)
+    ? [...snapshotTransport.state.negotiatedRoomFormats]
+    : [...CLIENT_ROOM_FORMATS];
+  if (!available.includes(app.selectedFormatId)) {
+    app.selectedFormatId = available[0] || "";
+  }
+  if (ui.roomFormatSelect) {
+    const existing = Array.from(ui.roomFormatSelect.options).map((option) => option.value);
+    const sameOptions = existing.length === available.length
+      && existing.every((value, index) => value === available[index]);
+    if (!sameOptions) {
+      ui.roomFormatSelect.innerHTML = "";
+      for (const formatId of available) {
+        const option = document.createElement("option");
+        option.value = formatId;
+        option.textContent = roomFormatLabel(formatId);
+        ui.roomFormatSelect.append(option);
+      }
+    }
+    ui.roomFormatSelect.value = app.selectedFormatId;
+  }
+  const format = getRoomFormat(app.selectedFormatId);
+  if (ui.roomFormatMeta) {
+    if (!format) {
+      ui.roomFormatMeta.textContent = t("不支持的房间玩法格式");
+    } else {
+      const desc = roomFormatDescription(format.formatId);
+      ui.roomFormatMeta.textContent = format.supportsAi
+        ? desc
+        : `${desc} · ${t("当前玩法暂不支持 AI 对战")}`;
+    }
+  }
+  return format;
+}
+
 function updateConnectionUi() {
   ui.connectionValue.textContent = !app.connected
     ? t("未连接")
@@ -355,14 +429,23 @@ function updateConnectionUi() {
   ui.jitterValue.textContent = app.connected ? `${Math.round(snapshotTransport.state.jitterMs)}ms` : "-";
   ui.interpValue.textContent = app.connected ? `${Math.round(snapshotTransport.state.interpDelayMs)}ms` : "-";
 
-  tournamentView?.update({ room: app.room, seat: app.seat, isHost: app.isRoomHost, connected: app.connected, compatible: snapshotTransport.state.rulesetCompatible });
+  const selectedFormat = syncFormatControls();
+  tournamentView?.update({
+    room: app.room,
+    seat: app.seat,
+    sideId: app.sideId,
+    isHost: app.isRoomHost,
+    connected: app.connected,
+    compatible: snapshotTransport.state.rulesetCompatible,
+  });
   ui.connectBtn.disabled = app.connected;
   ui.disconnectBtn.disabled = !app.connected;
-  const lobbyActionsDisabled = !app.connected || !snapshotTransport.state.rulesetCompatible || Boolean(app.room);
+  const lobbyActionsDisabled = !app.connected || !snapshotTransport.state.rulesetCompatible || Boolean(app.room) || !selectedFormat;
+  if (ui.roomFormatSelect) ui.roomFormatSelect.disabled = lobbyActionsDisabled;
   ui.createPublicBtn.disabled = lobbyActionsDisabled;
   ui.createPrivateBtn.disabled = lobbyActionsDisabled;
-  ui.createAiRoomBtn.disabled = lobbyActionsDisabled;
-  ui.createTournamentBtn.disabled = lobbyActionsDisabled || !app.supportsTournamentRooms;
+  ui.createAiRoomBtn.disabled = lobbyActionsDisabled || !selectedFormat?.supportsAi;
+  ui.createTournamentBtn.disabled = lobbyActionsDisabled || !app.supportsTournamentRooms || !selectedFormat?.supportsTournament;
   ui.joinCodeBtn.disabled = lobbyActionsDisabled;
   ui.joinCodeInput.disabled = lobbyActionsDisabled;
 }
@@ -383,7 +466,14 @@ function isTournamentPreparing() {
 }
 
 function setRoomHudVisible(visible) {
-  tournamentView?.update({ room: app.room, seat: app.seat, isHost: app.isRoomHost, connected: app.connected, compatible: snapshotTransport.state.rulesetCompatible });
+  tournamentView?.update({
+    room: app.room,
+    seat: app.seat,
+    sideId: app.sideId,
+    isHost: app.isRoomHost,
+    connected: app.connected,
+    compatible: snapshotTransport.state.rulesetCompatible,
+  });
   spectatorView?.update({ active: isSpectatorMode() || isTournamentPreparing(), room: app.room, state: snapshotTransport.state.latestSnapshot?.state, zoom: camera?.zoom });
   if (ui.lobbyView) ui.lobbyView.hidden = !visible;
   if (ui.battleView) ui.battleView.hidden = visible;
@@ -493,7 +583,18 @@ function bindPressButton(button, handler) {
 
 // 视图消费独立读模型，不能沿页面对象触达连接、输入或权威时间轴。
 function lobbyContext() {
-  return freezePlainData(copyPlainData({ connected: app.connected, room: app.room, spectating: app.spectating }));
+  return freezePlainData(copyPlainData({
+    connected: app.connected,
+    room: app.room,
+    seat: app.seat,
+    sideId: app.sideId,
+    spectating: app.spectating,
+    isHost: app.isRoomHost,
+    isOwner: app.isRoomOwner,
+    negotiatedRoomFormats: snapshotTransport?.state?.negotiatedRoomFormats
+      ? [...snapshotTransport.state.negotiatedRoomFormats]
+      : [...CLIENT_ROOM_FORMATS],
+  }));
 }
 
 function resultContext() {
@@ -509,7 +610,14 @@ function resultContext() {
     playerLoadout: app.playerLoadout,
     outcome: stateOutcome || roomOutcome || app.lastOutcome || null,
     endReason: authority?.endReason || app.room?.endReason,
+    stateSchema: authority?.schema || app.room?.stateSchema || null,
+    formatId: authority?.formatId || app.room?.formatId || null,
   }));
+}
+
+function updateEliminatedBanner(visible) {
+  if (!ui?.battleEliminatedBanner) return;
+  ui.battleEliminatedBanner.hidden = !visible;
 }
 
 function clearMatchRuntime() {
@@ -519,6 +627,9 @@ function clearMatchRuntime() {
   throttleCommandState.clear();
   app.drag = null;
   app.inspectedSeat = null;
+  app.selectedShipKey = "main";
+  app.selectedZoneId = 5;
+  app.throttle = 1;
   app.lastRenderState = null;
   app.lastMatchPhase = null;
   spectatorCameraInput?.cancel();
@@ -528,7 +639,40 @@ function clearMatchRuntime() {
   resetShipDestructionEffects(app.destructionEffects);
   app.lastWinnerSeat = null;
   app.lastOutcome = null;
+  updateEliminatedBanner(false);
   resultView?.reset();
+}
+
+function leaveRoomToLobby({ sendLeave = true, notice = null, noticeTone = "info" } = {}) {
+  const hadRoom = Boolean(app.room);
+  setBattleControlsEnabled(false);
+  if (sendLeave && hadRoom) {
+    socketSend({ type: "leave_room" });
+  }
+  if (charSelect) {
+    charSelect.hide();
+    charSelect = null;
+  }
+  resultView?.close();
+  app.room = null;
+  app.seat = null;
+  app.sideId = null;
+  app.spectating = false;
+  app.isRoomHost = false;
+  app.isRoomOwner = false;
+  clearMatchRuntime();
+  if (ui.zoneValue) ui.zoneValue.textContent = t("战区 -");
+  if (ui.seatValue) ui.seatValue.textContent = "-";
+  for (const element of [ui.onlineMainRole, ui.onlineSub1Role, ui.onlineSub2Role, ui.applyLoadoutOnlineBtn, ui.openFleetSelectBtn]) {
+    if (element) element.disabled = false;
+  }
+  refreshSkillButtons(null);
+  lobbyView.updateRoomSummary();
+  updateConnectionUi();
+  setRoomHudVisible(true);
+  if (notice !== null) {
+    showLobbyNotice(notice, noticeTone);
+  }
 }
 
 async function connectServer() {
@@ -609,21 +753,11 @@ async function connectServer() {
 
       app.connected = false;
       app.playerId = null;
-      app.room = null;
-      app.seat = null;
-      app.sideId = null;
-      app.spectating = false;
-      app.isRoomHost = false;
       app.supportsTournamentRooms = false;
-      if (charSelect) { charSelect.hide(); charSelect = null; }
-      lobbyView.updateRoomSummary();
-      setBattleControlsEnabled(false);
-      setRoomHudVisible(true);
+      app.cachedRooms = [];
       snapshotTransport.stopPingLoop();
-      clearMatchRuntime();
       snapshotTransport.resetConnectionState();
-      resultView.close();
-      updateConnectionUi();
+      leaveRoomToLobby({ sendLeave: false, notice: t("连接已断开"), noticeTone: "info" });
       log(t("连接已断开"));
     });
 
@@ -661,10 +795,12 @@ function applyRoomState(message) {
   app.room = message.room || null;
   app.spectating = Boolean(message.self && message.self.spectating);
   app.isRoomHost = Boolean(message.self?.isHost);
+  app.isRoomOwner = Boolean(message.self?.isOwner);
   app.seat = app.spectating ? null : message.self ? message.self.seat : null;
   app.sideId = app.spectating ? null : (message.self?.sideId || null);
   if (app.room && (app.room.roomId !== previousRoomId || app.spectating !== previousSpectating)) {
     clearMatchRuntime();
+    showLobbyNotice("");
   }
   if (message.self && message.self.loadout) {
     app.playerLoadout = normalizeLoadout(message.self.loadout, DEFAULT_TEAM_LOADOUT);
@@ -687,7 +823,7 @@ function applyRoomState(message) {
   profileController.updateShipSwitchLabels(app.playerLoadout);
   const loadoutLocked = Boolean(app.room && (app.room.status === "countdown" || app.room.status === "running"));
   if (loadoutLocked && charSelect) { charSelect.hide(); charSelect = null; }
-  for (const element of [ui.onlineMainRole, ui.onlineSub1Role, ui.onlineSub2Role, ui.applyLoadoutOnlineBtn]) {
+  for (const element of [ui.onlineMainRole, ui.onlineSub1Role, ui.onlineSub2Role, ui.applyLoadoutOnlineBtn, ui.openFleetSelectBtn]) {
     if (element) {
       element.disabled = loadoutLocked;
     }
@@ -707,6 +843,7 @@ function applyRoomState(message) {
   }
 
   if (isFinished) {
+    const isMultiFleetRoom = Boolean(app.room?.formatId && app.room.formatId !== "duel");
     if (app.room && app.room.outcome) {
       app.lastOutcome = app.room.outcome;
     }
@@ -715,8 +852,12 @@ function applyRoomState(message) {
     }
     const latestState = snapshotTransport.state.latestSnapshot?.state || null;
     const finalOutcome = latestState?.outcome || app.room?.outcome || app.lastOutcome || null;
-    const latestWinner = latestState ? latestState.winnerSeat : null;
-    resultView.show(finalOutcome || latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
+    if (isMultiFleetRoom) {
+      resultView.show(finalOutcome);
+    } else {
+      const latestWinner = latestState ? latestState.winnerSeat : null;
+      resultView.show(finalOutcome || latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
+    }
   } else if (!canBattle && !isCountdown) {
     clearMatchRuntime();
     resultView.close();
@@ -749,20 +890,7 @@ function applyRoomState(message) {
 function handleRoomClosed(message) {
   const reason = translateServerText(message.reason || "房间关闭", message.reasonCode);
   log(reason);
-  app.room = null;
-  app.seat = null;
-  app.sideId = null;
-  app.spectating = false;
-  app.isRoomHost = false;
-  if (charSelect) { charSelect.hide(); charSelect = null; }
-  lobbyView.updateRoomSummary();
-  updateConnectionUi();
-  setBattleControlsEnabled(false);
-  setRoomHudVisible(true);
-  clearMatchRuntime();
-  resultView.close();
-  ui.zoneValue.textContent = t("战区 -");
-  refreshSkillButtons(null);
+  leaveRoomToLobby({ sendLeave: false, notice: reason, noticeTone: "info" });
 }
 
 function teamBySeat(state, seat) {
@@ -917,6 +1045,7 @@ function updateBattleStatus(state) {
 
   const eliminated = isTeamEliminated(own);
   setBattleControlsEnabled(Boolean(canControlBattle() && !eliminated));
+  updateEliminatedBanner(Boolean(eliminated && !app.spectating && app.room?.status === "running" && state?.phase !== "finished"));
   ui.hullValue.textContent = `${Math.round((own.hullRatio || 0) * 100)}%`;
   ui.splitValue.textContent = localizedSplitLabel(own.splitLevel);
   ui.zoneValue.textContent = t("战区 {zone}", { zone: app.selectedZoneId });
@@ -980,6 +1109,10 @@ function handleSnapshot(message) {
   }
 
   const phase = snapshot.state ? snapshot.state.phase : null;
+  const isMultiFleetState = Boolean(
+    snapshot.state?.schema === "multi-fleet-v1"
+    || (app.room?.formatId && app.room.formatId !== "duel"),
+  );
   const outcome = snapshot.state?.outcome || app.room?.outcome || null;
   const winner = snapshot.state ? snapshot.state.winnerSeat : null;
   if (outcome) {
@@ -988,15 +1121,19 @@ function handleSnapshot(message) {
   if (winner) {
     app.lastWinnerSeat = winner;
   }
-  const resultPayload = outcome || app.lastOutcome || winner || app.lastWinnerSeat || null;
+  const resultPayload = isMultiFleetState
+    ? (outcome || app.lastOutcome || null)
+    : (outcome || app.lastOutcome || winner || app.lastWinnerSeat || null);
   if (phase !== app.lastMatchPhase) {
     app.lastMatchPhase = phase;
     if (phase === "finished") {
+      updateEliminatedBanner(false);
       resultView.show(resultPayload);
     } else {
       resultView.close();
     }
   } else if (phase === "finished" && ui.overlay.classList.contains("hidden")) {
+    updateEliminatedBanner(false);
     resultView.show(resultPayload);
   }
 }
@@ -1015,6 +1152,9 @@ function handleServerMessage(raw) {
     app.supportsTournamentRooms = Array.isArray(message.roomKinds) && message.roomKinds.includes("tournament");
     snapshotTransport.handleConnected(message);
     updateConnectionUi();
+    if (app.cachedRooms.length > 0) {
+      lobbyView.renderRooms(app.cachedRooms);
+    }
     return;
   }
 
@@ -1036,12 +1176,15 @@ function handleServerMessage(raw) {
     snapshotTransport.handleRulesetMismatch(message);
     setBattleControlsEnabled(false);
     updateConnectionUi();
-    log(t("规则版本不兼容：客户端与服务器无法进入同一场对战"));
+    const mismatchMsg = t("规则版本不兼容：客户端与服务器无法进入同一场对战");
+    showLobbyNotice(mismatchMsg, "error");
+    log(mismatchMsg);
     return;
   }
 
   if (type === "lobby") {
-    lobbyView.renderRooms(message.rooms || []);
+    app.cachedRooms = Array.isArray(message.rooms) ? message.rooms : [];
+    lobbyView.renderRooms(app.cachedRooms);
     return;
   }
 
@@ -1067,7 +1210,9 @@ function handleServerMessage(raw) {
   }
 
   if (type === "error") {
-    log(t("错误：{message}", { message: translateServerText(message.message || t("未知错误"), message.code) }));
+    const errorText = translateServerText(message.message || t("未知错误"), message.code);
+    showLobbyNotice(errorText, "error");
+    log(t("错误：{message}", { message: errorText }));
     return;
   }
 }
@@ -1599,21 +1744,46 @@ function bindUiEvents() {
     socketSend({ type: "list_rooms" });
   });
 
+  if (ui.roomFormatSelect) {
+    ui.roomFormatSelect.addEventListener("change", () => {
+      app.selectedFormatId = ui.roomFormatSelect.value || "duel";
+      showLobbyNotice("");
+      updateConnectionUi();
+    });
+  }
+
   ui.createPublicBtn.addEventListener("click", () => {
     syncLoadoutToServer(false);
-    socketSend({ type: "create_room", visibility: "public", mode: "pvp" });
+    const payload = { type: "create_room", visibility: "public", mode: "pvp" };
+    if (app.selectedFormatId && app.selectedFormatId !== "duel") {
+      payload.formatId = app.selectedFormatId;
+    }
+    socketSend(payload);
   });
 
   ui.createPrivateBtn.addEventListener("click", () => {
     syncLoadoutToServer(false);
-    socketSend({ type: "create_room", visibility: "private", mode: "pvp" });
+    const payload = { type: "create_room", visibility: "private", mode: "pvp" };
+    if (app.selectedFormatId && app.selectedFormatId !== "duel") {
+      payload.formatId = app.selectedFormatId;
+    }
+    socketSend(payload);
   });
 
   ui.createTournamentBtn.addEventListener("click", () => {
-    socketSend({ type: "create_room", visibility: "public", mode: "pvp", kind: "tournament" });
+    const payload = { type: "create_room", visibility: "public", mode: "pvp", kind: "tournament" };
+    if (app.selectedFormatId && app.selectedFormatId !== "duel") {
+      payload.formatId = app.selectedFormatId;
+    }
+    socketSend(payload);
   });
 
   ui.createAiRoomBtn.addEventListener("click", () => {
+    const selectedFormat = getRoomFormat(app.selectedFormatId) || getRoomFormat("duel");
+    if (!selectedFormat.supportsAi) {
+      showLobbyNotice(t("该玩法格式暂不支持AI对战"), "error");
+      return;
+    }
     syncLoadoutToServer(false);
     socketSend({ type: "create_room", visibility: "private", mode: "ai" });
   });
@@ -1621,6 +1791,7 @@ function bindUiEvents() {
   ui.joinCodeBtn.addEventListener("click", () => {
     const code = ui.joinCodeInput.value.replace(/\D/g, "").slice(0, 6);
     if (code.length !== 6) {
+      showLobbyNotice(t("请输入 6 位房间号"), "error");
       log(t("请输入 6 位房间号"));
       return;
     }
@@ -1629,18 +1800,7 @@ function bindUiEvents() {
   });
 
   ui.leaveRoomBtn.addEventListener("click", () => {
-    socketSend({ type: "leave_room" });
-    app.room = null;
-    app.seat = null;
-    app.spectating = false;
-    app.isRoomHost = false;
-    if (charSelect) { charSelect.hide(); charSelect = null; }
-    lobbyView.updateRoomSummary();
-    updateConnectionUi();
-    setBattleControlsEnabled(false);
-    clearMatchRuntime();
-    resultView.close();
-    setRoomHudVisible(true); // 立即切回大厅页
+    leaveRoomToLobby({ sendLeave: true, notice: "" });
   });
 
   ui.battleView.querySelector(".spectator-exit").addEventListener("click", () => ui.leaveRoomBtn.click());
@@ -1653,18 +1813,7 @@ function bindUiEvents() {
 
   if (ui.overlayActionBtn) {
     ui.overlayActionBtn.addEventListener("click", () => {
-      if (app.room) {
-        socketSend({ type: "leave_room" });
-      }
-      app.room = null;
-      app.seat = null;
-      app.sideId = null;
-      app.spectating = false;
-      lobbyView.updateRoomSummary();
-      updateConnectionUi();
-      setBattleControlsEnabled(false);
-      resultView.close();
-      setRoomHudVisible(true); // 立即切回大厅页
+      leaveRoomToLobby({ sendLeave: true, notice: "" });
     });
   }
 
@@ -2212,8 +2361,20 @@ export function mount(root) {
   tournamentView = createTournamentView(ui.battleView, {
     onLoadout: openOnlineCharSelect,
     onReady: (ready) => socketSend({ type: "set_ready", ready }),
+    onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
     onStart: () => socketSend({ type: "start_match" }),
   });
+  const gameWrap = ui.battleView?.querySelector(".game-wrap");
+  if (gameWrap) {
+    gameWrap.insertAdjacentHTML(
+      "beforeend",
+      `<div id="battleEliminatedBanner" class="battle-eliminated-banner" role="status" aria-live="polite" hidden>` +
+      `<strong>${t("己方舰队已全灭 · 等待本阵营决出胜负")}</strong>` +
+      `<span>${t("同阵营仍有存活队友时，阵营获胜后己方仍计胜利")}</span>` +
+      `</div>`,
+    );
+    ui.battleEliminatedBanner = document.getElementById("battleEliminatedBanner");
+  }
   statusEffectTooltip = createStatusEffectTooltip(ui.battleView);
   camera = createBattleCamera({
     canvas,
@@ -2316,6 +2477,13 @@ function onlineTemplate() {
               </div>
 
               <h2 class="lobby-card-title">${t("开房 / 加入")}</h2>
+              <div class="room-format-picker">
+                <label class="room-format-field" for="roomFormatSelect">
+                  <span>${t("玩法格式")}</span>
+                  <select id="roomFormatSelect" aria-label="${t("玩法格式")}"></select>
+                </label>
+                <div id="roomFormatMeta" class="room-format-meta"></div>
+              </div>
               <div class="btn-row">
                 <button id="createPublicBtn">${t("创建公开房")}</button>
                 <button id="createPrivateBtn">${t("创建私人房")}</button>
@@ -2328,10 +2496,13 @@ function onlineTemplate() {
               </div>
               <button id="refreshRoomsBtn">${t("刷新公开房列表")}</button>
 
+              <div id="lobbyNotice" class="lobby-notice" role="status" aria-live="polite" hidden></div>
+
               <h2 class="lobby-card-title">${t("公开房")}</h2>
               <div id="roomList" class="room-list room-list-compact"></div>
 
               <div id="roomSummary" class="room-summary">${t("未进入房间")}</div>
+              <section id="roomStagingPanel" class="room-staging-panel" aria-label="${t("房间准备")}" hidden></section>
               <button id="leaveRoomBtn" disabled>${t("离开房间")}</button>
             </section>
           </div>
