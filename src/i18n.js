@@ -121,11 +121,25 @@ export function splitLabel(level) {
 }
 
 export function seatLabel(seat) {
-  return seat === "A" ? t("A队") : t("B队");
+  if (seat === "A") return t("A队");
+  if (seat === "B") return t("B队");
+  return seat ? String(seat) : "";
 }
 
 export function fleetSideLabel(seat) {
-  return seat === "A" ? t("左翼舰队") : t("右翼舰队");
+  if (seat === "A") return t("左翼舰队");
+  if (seat === "B") return t("右翼舰队");
+  return seat ? String(seat) : "";
+}
+
+export function sideLabel(sideId, fallbackIndex = null) {
+  if (sideId === "side1") return t("第一阵营");
+  if (sideId === "side2") return t("第二阵营");
+  if (typeof sideId === "string" && /^side\d+$/.test(sideId)) {
+    return `${t("阵营")} ${sideId.slice(4)}`;
+  }
+  if (sideId) return String(sideId);
+  return Number.isInteger(fallbackIndex) ? `${t("阵营")} ${fallbackIndex + 1}` : "";
 }
 
 export function characterName(characterId, fallback = "") {

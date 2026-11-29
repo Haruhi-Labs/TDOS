@@ -1,4 +1,10 @@
 // 选择舰船与发送战斗指令分开：短时禁控仍保留选舰，动作权限继续读取权威 canControl。
+export const CONTROLLED_SHIP_KEYS = Object.freeze(["main", "sub1", "sub2"]);
+
+export function isControlledShipKey(shipKey) {
+  return CONTROLLED_SHIP_KEYS.includes(shipKey);
+}
+
 export function isShipControlLocked(ship) {
   return Boolean(ship?.alive && (Number(ship.stunRemaining) > 0 || ship.heroPowerShock?.controlLocked || ship.bunnyStageExposure?.controlLocked));
 }
@@ -9,6 +15,7 @@ export function isShipSelectable(ship) {
 }
 
 export function resolveSelectedShipKey(team, selectedKey) {
-  if (isShipSelectable(team?.ships?.[selectedKey])) return selectedKey;
-  return Object.keys(team?.ships || {}).find((key) => isShipSelectable(team.ships[key])) || selectedKey;
+  const safeKey = isControlledShipKey(selectedKey) ? selectedKey : "main";
+  if (isShipSelectable(team?.ships?.[safeKey])) return safeKey;
+  return CONTROLLED_SHIP_KEYS.find((key) => isShipSelectable(team?.ships?.[key])) || safeKey;
 }

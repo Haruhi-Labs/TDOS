@@ -10,6 +10,9 @@ import {
 } from "../src/online/snapshot-transport.js";
 import { createThrottleCommandState } from "../src/online/throttle-command-state.js";
 import { createStatePatch } from "../shared/network-patch.js";
+import { validateBattleStateSchema } from "../src/battle/battle-view.js";
+import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
+import { evaluateRoomFormatCapability } from "../shared/protocol/room-formats.js";
 import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 
 assert.equal(isLocalHostname("localhost"), true);
@@ -103,7 +106,16 @@ assert.deepEqual(sentMessages.at(-1), {
   protocolVersion: 2,
   rulesetVersion: RULESET_VERSION,
   roomKinds: ["standard", "tournament"],
+  stateSchemas: ["legacy-v1", "multi-fleet-v1"],
+  roomFormats: ["duel", "2v2", "3v3", "ffa"],
 });
+for (const formatId of ["duel", "2v2", "3v3", "ffa"]) {
+  assert.equal(
+    evaluateRoomFormatCapability(formatId, sentMessages.at(-1)).ok,
+    true,
+    `握手消息应通过服务端 ${formatId} 能力校验`,
+  );
+}
 
 transport.handleConnected({
   playerId: "legacy-player",
@@ -210,9 +222,25 @@ assert.deepEqual(buildServerUrlCandidates({
 
 // 结算视图持有自身显示生命周期，外部只提供冻结读模型和显式事件回调。
 const { createOnlineResultView } = await import("../src/online/result-view.js");
+const { t } = await import("../src/i18n.js");
 const oldDocument = globalThis.document;
 const subtitle = { textContent: "" };
-globalThis.document = { getElementById: (id) => id === "resultSub" ? subtitle : null };
+const eyebrow = { textContent: "" };
+const cardClasses = new Set();
+const resultCard = {
+  classList: {
+    add: (...names) => names.forEach((name) => cardClasses.add(name)),
+    remove: (...names) => names.forEach((name) => cardClasses.delete(name)),
+  },
+};
+globalThis.document = {
+  getElementById: (id) => {
+    if (id === "resultSub") return subtitle;
+    if (id === "resultEyebrow") return eyebrow;
+    if (id === "resultCard") return resultCard;
+    return null;
+  },
+};
 try {
   const classes = new Set();
   const ui = {
@@ -238,8 +266,366 @@ try {
   assert.equal(winners.at(-1), null);
   assert.equal(context.seat, "A", "视图不能反写会话上下文");
   result.close();
+
+  // 多舰队阵营终局：P1 所在 side1 获胜必须显示胜利（含已淘汰队友），P3 显示失败，room_state.outcome 同样生效。
+  const side1WinOutcome = evaluateSideEliminationOutcome({
+    elapsed: 45,
+    fleets: [
+      { seat: "P1", sideId: "side1", alive: false },
+      { seat: "P2", sideId: "side1", alive: true },
+      { seat: "P3", sideId: "side2", alive: false },
+      { seat: "P4", sideId: "side2", alive: false },
+    ],
+  });
+  const mfPlayers = [
+    { seat: "P1", sideId: "side1", name: "甲一" },
+    { seat: "P2", sideId: "side1", name: "甲二" },
+    { seat: "P3", sideId: "side2", name: "乙一" },
+    { seat: "P4", sideId: "side2", name: "乙二" },
+  ];
+  let mfContext = Object.freeze({
+    seat: "P1",
+    sideId: "side1",
+    spectating: false,
+    outcome: side1WinOutcome,
+    room: Object.freeze({ roomId: "mf-res", closesAt: 0, players: mfPlayers, outcome: side1WinOutcome }),
+  });
+  const mfLogs = [];
+  const mfResult = createOnlineResultView({
+    getContext: () => mfContext,
+    ui,
+    log: (value) => mfLogs.push(value),
+  });
+  mfResult.show(side1WinOutcome);
+  assert.equal(cardClasses.has("result-win"), true, "side1 获胜时 P1（即使已淘汰）必须套用胜利样式");
+  assert.equal(eyebrow.textContent, "VICTORY", "side1 获胜时 P1 必须显示 VICTORY 眉标");
+  assert.equal(ui.overlayTitle.textContent, t("胜利"), "side1 获胜时 P1（即使已淘汰）必须显示胜利而非失败");
+  mfResult.close();
+
+  // 不显式传参、仅由 room_state 注入 context.outcome 时也应正确判定。
+  mfResult.show(null);
+  assert.equal(cardClasses.has("result-win"), true, "应消费房间终局消息中的 outcome 套用胜利样式");
+  assert.equal(ui.overlayTitle.textContent, t("胜利"), "应消费房间终局消息中的 outcome");
+  mfResult.close();
+
+  mfContext = Object.freeze({
+    seat: "P3",
+    sideId: "side2",
+    spectating: false,
+    outcome: side1WinOutcome,
+    room: Object.freeze({ roomId: "mf-res", closesAt: 0, players: mfPlayers, outcome: side1WinOutcome }),
+  });
+  mfResult.show(side1WinOutcome);
+  assert.equal(cardClasses.has("result-lose"), true, "side1 获胜时 side2 成员 P3 必须套用失败样式");
+  assert.equal(eyebrow.textContent, "DEFEAT", "side1 获胜时 side2 成员 P3 必须显示 DEFEAT 眉标");
+  assert.equal(ui.overlayTitle.textContent, t("失败"), "side1 获胜时 side2 成员 P3 必须显示失败");
+  mfResult.close();
+
+  mfContext = Object.freeze({
+    seat: null,
+    sideId: null,
+    spectating: true,
+    outcome: side1WinOutcome,
+    room: Object.freeze({ roomId: "mf-res", closesAt: 0, players: mfPlayers, outcome: side1WinOutcome }),
+  });
+  mfResult.show(side1WinOutcome);
+  assert.equal(cardClasses.has("result-draw"), true, "观战视角应套用观战结算样式");
+  assert.equal(eyebrow.textContent, "SPECTATE", "观战视角必须显示 SPECTATE 眉标");
+  assert.equal(ui.overlayTitle.textContent, t("{seat}获胜", { seat: t("第一阵营") }), "观战视角应显示获胜阵营");
+  mfResult.close();
+
+  const drawOutcome = evaluateSideEliminationOutcome({
+    elapsed: 50,
+    fleets: [
+      { seat: "P1", sideId: "side1", alive: false },
+      { seat: "P2", sideId: "side1", alive: false },
+      { seat: "P3", sideId: "side2", alive: false },
+      { seat: "P4", sideId: "side2", alive: false },
+    ],
+  });
+  mfContext = Object.freeze({
+    seat: "P1",
+    sideId: "side1",
+    spectating: false,
+    outcome: drawOutcome,
+    room: Object.freeze({ roomId: "mf-res", closesAt: 0, players: mfPlayers, outcome: drawOutcome }),
+  });
+  mfResult.show(drawOutcome);
+  assert.equal(cardClasses.has("result-draw"), true, "多舰队平局必须套用平局样式");
+  assert.equal(eyebrow.textContent, "STALEMATE", "多舰队平局必须显示 STALEMATE 眉标");
+  assert.equal(ui.overlayTitle.textContent, t("战斗结束"), "多舰队平局必须显示平局结算");
+  mfResult.close();
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;
 }
-console.log("结算视图边界通过：冻结上下文、显式事件、显示去重与重置。");
+console.log("结算视图边界通过：冻结上下文、显式事件、显示去重、重置与多舰队阵营胜负判定。");
+
+// 多舰队状态协议校验、差量补帧恢复及未知/损坏协议拒绝边界。
+{
+  const schemaErrors = [];
+  const multiSent = [];
+  let multiNow = 50_000;
+  const multiTransport = createOnlineSnapshotTransport({
+    isConnected: () => true,
+    nowMs: () => multiNow,
+    socketSend: (payload) => {
+      multiSent.push(payload);
+      return true;
+    },
+    updateConnectionUi: () => {},
+    log: () => {},
+    onStateSchemaError: (error) => schemaErrors.push(error),
+  });
+  multiTransport.handleConnected({
+    playerId: "multi-p1",
+    protocolVersion: 2,
+    rulesetVersion: RULESET_VERSION,
+    stateSchemas: ["legacy-v1", "multi-fleet-v1"],
+    roomFormats: ["duel", "2v2", "3v3", "ffa"],
+    tickRate: 30,
+    snapshotRate: 15,
+    serverTime: 50_010,
+  });
+  assert.deepEqual([...multiTransport.state.serverStateSchemas], ["legacy-v1", "multi-fleet-v1"]);
+  assert.deepEqual([...multiTransport.state.serverRoomFormats], ["duel", "2v2", "3v3", "ffa"]);
+
+  const makeFleet = (seat, sideId, hullRatio = 1) => ({
+    seat,
+    sideId,
+    name: `舰队-${seat}`,
+    hullRatio,
+    ships: {
+      main: { id: Number(seat.slice(1)) * 10 + 1, key: "main", alive: true, hp: 100, maxHp: 100 },
+      sub1: { id: Number(seat.slice(1)) * 10 + 2, key: "sub1", alive: true, hp: 100, maxHp: 100 },
+      sub2: { id: Number(seat.slice(1)) * 10 + 3, key: "sub2", alive: true, hp: 100, maxHp: 100 },
+    },
+  });
+  const fourSeatState = {
+    schema: "multi-fleet-v1",
+    battleMode: "team_elimination",
+    formatId: "2v2",
+    seatOrder: ["P1", "P2", "P3", "P4"],
+    phase: "running",
+    outcome: null,
+    elapsed: 1,
+    teams: {
+      P1: makeFleet("P1", "side1", 1),
+      P2: makeFleet("P2", "side1", 1),
+      P3: makeFleet("P3", "side2", 1),
+      P4: makeFleet("P4", "side2", 1),
+    },
+  };
+  const snap1 = multiTransport.receiveSnapshot({
+    type: "snapshot",
+    snapshotSeq: 1,
+    tick: 30,
+    simTime: 1,
+    serverTime: 50_010,
+    state: fourSeatState,
+    radar: { active: true, angle: 0.4, contacts: [{ id: 1, targetId: 31, x: 500, y: 500 }] },
+  });
+  assert.ok(snap1, "合法的四席 multi-fleet-v1 快照应通过校验");
+  assert.equal(multiTransport.state.activeStateSchema, "multi-fleet-v1");
+  assert.equal(multiTransport.state.schemaCompatible, true);
+  assert.deepEqual(snap1.state.seatOrder, ["P1", "P2", "P3", "P4"]);
+  assert.throws(() => { snap1.radar.contacts[0].x = 0; }, TypeError, "私有雷达读模型必须冻结");
+
+  multiNow += 66;
+  const authoritativeWinOutcome = evaluateSideEliminationOutcome({
+    elapsed: 2,
+    fleets: [
+      { seat: "P1", sideId: "side1", alive: true },
+      { seat: "P2", sideId: "side1", alive: false },
+      { seat: "P3", sideId: "side2", alive: false },
+      { seat: "P4", sideId: "side2", alive: false },
+    ],
+  });
+  const finishedFourSeat = {
+    ...fourSeatState,
+    phase: "finished",
+    elapsed: 2,
+    outcome: authoritativeWinOutcome,
+    teams: {
+      ...fourSeatState.teams,
+      P3: makeFleet("P3", "side2", 0),
+      P4: makeFleet("P4", "side2", 0),
+    },
+  };
+  const snap2 = multiTransport.receiveSnapshot({
+    type: "snapshot_delta",
+    snapshotSeq: 2,
+    baseSnapshotSeq: 1,
+    tick: 60,
+    simTime: 2,
+    serverTime: 50_076,
+    patch: createStatePatch(fourSeatState, finishedFourSeat),
+  });
+  assert.ok(snap2, "四席差量快照含权威求值器输出的 win outcome 应还原成功");
+  assert.deepEqual(snap2.state.outcome, { type: "win", winnerSideId: "side1", winnerSeats: ["P1", "P2"] });
+
+  // 丢 delta 后触发补帧，全量快照应恢复一致。
+  const dropped = multiTransport.receiveSnapshot({
+    type: "snapshot_delta",
+    snapshotSeq: 4,
+    baseSnapshotSeq: 3,
+    tick: 90,
+    simTime: 3,
+    patch: null,
+  });
+  assert.equal(dropped, null);
+  assert.deepEqual(multiSent.at(-1), { type: "snapshot_resync", snapshotSeq: 2 });
+
+  // 未知 schema 必须明确拒绝并清空残局显示，禁止静默回退 A/B。
+  const unknownRejected = multiTransport.receiveSnapshot({
+    type: "snapshot",
+    snapshotSeq: 5,
+    tick: 120,
+    simTime: 4,
+    state: {
+      schema: "future-fleet-v9",
+      seatOrder: ["A", "B"],
+      teams: { A: { seat: "A", sideId: "side1" }, B: { seat: "B", sideId: "side2" } },
+    },
+  });
+  assert.equal(unknownRejected, null, "未知状态 schema 必须被拒绝");
+  assert.equal(multiTransport.state.schemaCompatible, false);
+  assert.equal(multiTransport.state.schemaError?.code, "unsupported_state_schema");
+  assert.equal(multiTransport.state.latestSnapshot, null, "协议不兼容时不得保留残局快照");
+  assert.equal(multiTransport.state.snapshots.length, 0);
+  assert.equal(schemaErrors.length, 1);
+
+  // 非法 seatOrder / 缺失 sideId / 非法 outcome 均须拒绝。
+  const badPayloads = [
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P1"],
+      teams: { P1: makeFleet("P1", "side1") },
+    },
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P2"],
+      teams: { P1: { seat: "P1" }, P2: makeFleet("P2", "side2") },
+    },
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P2"],
+      teams: { P1: makeFleet("P1", "side1"), P2: makeFleet("P2", "side2") },
+      outcome: { type: "win", winnerSideId: "side1", winnerSeats: ["P2"] },
+    },
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P2", "P3", "P4"],
+      teams: {
+        P1: makeFleet("P1", "side1"),
+        P2: makeFleet("P2", "side1"),
+        P3: makeFleet("P3", "side2"),
+        P4: makeFleet("P4", "side2"),
+      },
+      outcome: { type: "win", winnerSideId: "side1", winnerSeats: ["P1"] },
+    },
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P2"],
+      teams: { P1: makeFleet("P1", "side1"), P2: makeFleet("P2", "side2") },
+      outcome: { type: "side_victory", winnerSideId: "side1", winnerSeats: ["P1"] },
+    },
+    {
+      schema: "multi-fleet-v1",
+      seatOrder: ["P1", "P2"],
+      teams: { P1: makeFleet("P1", "side1"), P2: makeFleet("P2", "side2") },
+      outcome: { type: "draw", winnerSideId: "side1", winnerSeats: [] },
+    },
+    // legacy-v1（含省略 schema）若夹带额外席位或非法 seatOrder，必须明确拒绝而非静默截断为 A/B。
+    {
+      seatOrder: ["A", "B", "P3"],
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+        P3: makeFleet("P3", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      seatOrder: ["A", "B", "P3"],
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+        P3: makeFleet("P3", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+        P3: makeFleet("P3", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      seatOrder: ["A", "B", "P3"],
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      seatOrder: ["B", "A"],
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      seatOrder: ["A"],
+      teams: {
+        A: makeFleet("A", "side1"),
+        B: makeFleet("B", "side2"),
+      },
+    },
+    {
+      schema: "legacy-v1",
+      teams: {
+        A: { ...makeFleet("A", "side1"), seat: "P1" },
+        B: makeFleet("B", "side2"),
+      },
+    },
+  ];
+  for (const badState of badPayloads) {
+    const directCheck = validateBattleStateSchema(badState);
+    assert.equal(directCheck.ok, false, "validateBattleStateSchema 必须直接拒绝非法拓扑或终局结果");
+    assert.equal(directCheck.code, "invalid_battle_state");
+
+    multiTransport.resetMatchState();
+    const res = multiTransport.receiveSnapshot({
+      type: "snapshot",
+      snapshotSeq: 1,
+      tick: 1,
+      simTime: 0.1,
+      state: badState,
+    });
+    assert.equal(res, null, "非法多舰队拓扑、双席多余席位或终局结果必须被拒绝");
+    assert.equal(multiTransport.state.schemaCompatible, false);
+    assert.equal(multiTransport.state.schemaError?.code, "invalid_battle_state");
+  }
+
+  // 合法 legacy-v1（省略或显式声明 seatOrder: ["A", "B"]）保持兼容通过。
+  for (const validLegacy of [
+    {
+      teams: { A: makeFleet("A", "side1"), B: makeFleet("B", "side2") },
+    },
+    {
+      schema: "legacy-v1",
+      seatOrder: ["A", "B"],
+      teams: { A: makeFleet("A", "side1"), B: makeFleet("B", "side2") },
+    },
+  ]) {
+    const check = validateBattleStateSchema(validLegacy);
+    assert.equal(check.ok, true, "合法 legacy-v1 双席状态应校验通过");
+    assert.deepEqual(check.seatOrder, ["A", "B"]);
+  }
+}
+console.log("多舰队快照传输协议校验与异常拒绝边界通过。");

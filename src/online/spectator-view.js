@@ -1,6 +1,7 @@
 import { clamp } from "../../shared/game/foundation/math.js";
+import { createBattleView, teamBySeatStrict } from "../battle/battle-view.js";
 import { battleSkillMeta as skillMetaForCharacter, bunnyBlockLabel, bunnyFormLabel, renderBunnyReadout } from "../battle/bunny-haruhi-view.js";
-import { characterName, skillText, slotLabel, splitLabel, t, translateServerText } from "../i18n.js";
+import { characterName, sideLabel, skillText, slotLabel, splitLabel, t, translateServerText } from "../i18n.js";
 import { getPortraitAssetUrl } from "../character-select/portraits.js";
 import { renderStatusEffects } from "../battle/status-effects.js";
 import "./spectator.css";
@@ -12,9 +13,11 @@ function gaugeHTML(kind, label) {
   return `<div class="spectator-gauge" data-gauge="${kind}"><span>${label}</span><span class="spectator-track"><i></i></span><strong>—</strong></div>`;
 }
 
-function teamHTML(seat) {
-  return `<aside class="spectator-team" data-seat="${seat}" aria-labelledby="spectator-player-${seat}" hidden>
-    <header class="spectator-team-head"><span class="spectator-seat">${seat}</span><h2 id="spectator-player-${seat}"></h2><span class="spectator-bot" hidden>AI</span></header>
+function teamHTML(seat, { multi = false, sideId = "" } = {}) {
+  const safeSeat = String(seat);
+  const safeSide = String(sideId || "");
+  return `<aside class="spectator-team" data-seat="${safeSeat}"${safeSide ? ` data-side="${safeSide}"` : ""} aria-labelledby="spectator-player-${safeSeat}" hidden>
+    <header class="spectator-team-head"><span class="spectator-seat">${safeSeat}</span>${multi ? `<span class="spectator-side-badge" hidden></span>` : ""}<h2 id="spectator-player-${safeSeat}"></h2><span class="spectator-bot" hidden>AI</span></header>
     <div class="spectator-team-summary"><span class="spectator-survivors">—</span><span class="spectator-formation">—</span></div>
     <div class="spectator-ships">${SLOTS.map((slot) => `<article class="spectator-ship" data-slot="${slot}">
       <div class="spectator-ship-head"><span class="spectator-portrait"><img alt="" draggable="false"></span>
@@ -24,6 +27,7 @@ function teamHTML(seat) {
       <details class="bunny-details" name="bunny-spectator-readout" hidden><summary></summary><div class="bunny-readout-panel"><button type="button" class="bunny-readout-close">${t("关闭舰况")}</button><p class="bunny-readout"></p></div></details>
       <div class="spectator-skill"><button type="button" class="spectator-skill-name" disabled>—</button><span class="spectator-skill-readout"><span class="spectator-mobile-state" hidden></span><strong class="spectator-skill-state">—</strong><span class="spectator-cooldown" hidden></span></span><span class="spectator-skill-track"><i></i></span></div>
     </article>`).join("")}</div>
+    <div class="spectator-extras" hidden></div>
   </aside>`;
 }
 
@@ -82,13 +86,154 @@ function updateGauge(element, value, max, available) {
   element.title = available ? `${Math.round(safeValue)} / ${Math.round(safeMax)}` : "";
 }
 
-export function createSpectatorView(battleView) {
+function resolveSpectatorRoster(room, state) {
+  const battleView = state?.teams ? createBattleView({ state, spectating: true }) : null;
+  if (battleView && battleView.seatOrder.length > 0) {
+    const legacyCompatible = battleView.isLegacy || (
+      state?.schema !== "multi-fleet-v1"
+      && battleView.seatOrder.every((seat) => seat === "A" || seat === "B")
+    );
+    const entries = battleView.teams.map((entry) => ({
+      seat: entry.seat,
+      sideId: entry.sideId || "",
+      color: entry.color,
+      portraitColor: entry.portraitColor,
+      team: entry.team,
+    }));
+    return {
+      isLegacy: legacyCompatible,
+      entries,
+    };
+  }
+
+  const players = Array.isArray(room?.players) ? room.players.filter((row) => typeof row?.seat === "string" && row.seat.length > 0) : [];
+  if (players.length > 0) {
+    const seats = players.map((row) => row.seat);
+    const isDuelFormat = !room?.formatId || room.formatId === "duel";
+    const isLegacy = isDuelFormat && seats.every((seat) => seat === "A" || seat === "B");
+    if (!isLegacy) {
+      const syntheticTeams = Object.fromEntries(players.map((row) => [row.seat, {
+        seat: row.seat,
+        sideId: row.sideId || `side_${row.seat}`,
+        name: row.name || row.seat,
+        loadout: row.loadout || null,
+        ships: null,
+      }]));
+      const syntheticView = createBattleView({
+        state: { schema: "multi-fleet-v1", seatOrder: seats, teams: syntheticTeams },
+        spectating: true,
+      });
+      return {
+        isLegacy: false,
+        entries: syntheticView.teams.map((entry) => ({
+          seat: entry.seat,
+          sideId: entry.sideId || "",
+          color: entry.color,
+          portraitColor: entry.portraitColor,
+          team: null,
+        })),
+      };
+    }
+  }
+
+  return {
+    isLegacy: true,
+    entries: [
+      { seat: "A", sideId: "side1", color: "#8baeea", portraitColor: "blue", team: teamBySeatStrict(state, "A") },
+      { seat: "B", sideId: "side2", color: "#eea19b", portraitColor: "red", team: teamBySeatStrict(state, "B") },
+    ],
+  };
+}
+
+function partitionMultiFleetEntries(entries) {
+  const sideOrder = [];
+  for (const entry of entries) {
+    if (entry.sideId && !sideOrder.includes(entry.sideId)) {
+      sideOrder.push(entry.sideId);
+    }
+  }
+  if (sideOrder.length === 2) {
+    const left = entries.filter((entry) => entry.sideId === sideOrder[0]);
+    const right = entries.filter((entry) => entry.sideId === sideOrder[1]);
+    return {
+      left: { title: sideLabel(sideOrder[0], 0), entries: left, multiSide: false },
+      right: { title: sideLabel(sideOrder[1], 1), entries: right, multiSide: false },
+    };
+  }
+  const splitIndex = Math.ceil(entries.length / 2);
+  return {
+    left: { title: `${t("阵营组")} 1`, entries: entries.slice(0, splitIndex), multiSide: true },
+    right: { title: `${t("阵营组")} 2`, entries: entries.slice(splitIndex), multiSide: true },
+  };
+}
+
+function collectPanelRefs(panel, seat) {
+  return {
+    panel,
+    seat,
+    sideBadge: panel.querySelector(".spectator-side-badge"),
+    extras: panel.querySelector(".spectator-extras"),
+    ships: Array.from(panel.querySelectorAll(".spectator-ship")).map((row) => ({
+      row, slot: row.dataset.slot, img: row.querySelector("img"), name: row.querySelector("h3"),
+      state: row.querySelector(".spectator-ship-state"), hull: row.querySelector('[data-gauge="hull"]'),
+      energy: row.querySelector('[data-gauge="energy"]'), skill: row.querySelector(".spectator-skill"),
+    })),
+  };
+}
+
+function renderExtraShips(container, team) {
+  if (!container) return;
+  const extras = Array.isArray(team?.extraShips)
+    ? team.extraShips.filter((ship) => ship && ship.alive)
+    : [];
+  if (extras.length === 0) {
+    container.hidden = true;
+    if (container.childElementCount > 0) container.innerHTML = "";
+    return;
+  }
+  container.hidden = false;
+  container.innerHTML = "";
+  const label = document.createElement("div");
+  label.className = "spectator-extras-head";
+  label.textContent = `${t("额外单位")} (${extras.length})`;
+  container.append(label);
+  for (const extra of extras) {
+    const item = document.createElement("div");
+    item.className = "spectator-extra-ship";
+    item.dataset.extraShipId = String(extra.id ?? "");
+    const title = document.createElement("span");
+    const baseName = extra.characterId ? characterName(extra.characterId) : (extra.name || t("额外舰"));
+    const tag = extra.bunnyCompanion
+      ? (Number(extra.bunnyCompanion.convertedRemaining) > 0 ? t("临时策反") : t("伴随舰"))
+      : t("额外舰");
+    title.textContent = `${baseName} · ${tag}`;
+    const hp = document.createElement("strong");
+    const hpPct = Math.round((Number(extra.hp) / Math.max(1, Number(extra.maxHp))) * 100);
+    hp.textContent = `${hpPct}%`;
+    item.append(title, hp);
+    container.append(item);
+  }
+}
+
+export function createSpectatorView(battleView, { onInspectSeat = null } = {}) {
   battleView.insertAdjacentHTML("afterbegin", `<header class="spectator-toolbar" hidden>
     <div class="spectator-match-meta"><span>${t("观战")}</span><span class="spectator-room-id"></span><time>—</time></div>
     <div class="spectator-camera-controls"><button type="button" data-camera="out" aria-label="${t("缩小")}">−</button><button type="button" data-camera="reset">${t("全图")}</button><button type="button" data-camera="in" aria-label="${t("放大")}">＋</button></div>
     <button type="button" class="spectator-exit">${t("退出观战")}</button>
   </header>${teamHTML("A")}`);
   battleView.insertAdjacentHTML("beforeend", teamHTML("B"));
+  battleView.insertAdjacentHTML("beforeend", `
+    <section class="spectator-side-column" data-side-slot="left" hidden>
+      <div class="spectator-side-header"><strong class="spectator-side-title"></strong><span class="spectator-side-pager"></span></div>
+      <div class="spectator-side-nav" role="tablist"></div>
+      <div class="spectator-side-panels"></div>
+    </section>
+    <section class="spectator-side-column" data-side-slot="right" hidden>
+      <div class="spectator-side-header"><strong class="spectator-side-title"></strong><span class="spectator-side-pager"></span></div>
+      <div class="spectator-side-nav" role="tablist"></div>
+      <div class="spectator-side-panels"></div>
+    </section>
+  `);
   const tooltipId = `spectator-skill-tooltip-${++nextTooltipId}`;
   battleView.insertAdjacentHTML("beforeend", `<aside id="${tooltipId}" class="spectator-skill-tooltip" role="tooltip" popover="manual" hidden><strong></strong><p></p></aside>`);
   const tooltip = battleView.querySelector(`#${tooltipId}`);
@@ -143,24 +288,29 @@ export function createSpectatorView(battleView) {
       if (!tooltipPinned && !tooltipTrigger?.matches(":hover, :focus-visible") && !tooltip.matches(":hover")) hideTooltip();
     }, 120);
   }
-  for (const trigger of battleView.querySelectorAll(".spectator-skill-name")) {
-    trigger.setAttribute("aria-describedby", tooltipId);
-    trigger.addEventListener("pointerenter", (event) => {
-      if (event.pointerType === "touch") return;
-      clearTimeout(tooltipTimer);
-      if (tooltipTrigger) showTooltip(trigger);
-      else tooltipTimer = setTimeout(() => showTooltip(trigger), 180);
-    }, eventOptions);
-    trigger.addEventListener("pointerleave", delayHideTooltip, eventOptions);
-    trigger.addEventListener("focus", () => showTooltip(trigger), eventOptions);
-    trigger.addEventListener("blur", () => {
-      // 通用按压反馈会清理指针焦点；点击打开的说明仍由外部点按或Escape关闭。
-      if (tooltipTrigger === trigger && tooltipPinned) return;
-      if (trigger.matches(":hover")) delayHideTooltip();
-      else hideTooltip();
-    }, eventOptions);
-    trigger.addEventListener("click", () => { showTooltip(trigger); tooltipPinned = true; }, eventOptions);
+  function bindSkillTriggers(rootNode) {
+    for (const trigger of rootNode.querySelectorAll(".spectator-skill-name")) {
+      if (trigger.dataset.tooltipBound === "1") continue;
+      trigger.dataset.tooltipBound = "1";
+      trigger.setAttribute("aria-describedby", tooltipId);
+      trigger.addEventListener("pointerenter", (event) => {
+        if (event.pointerType === "touch") return;
+        clearTimeout(tooltipTimer);
+        if (tooltipTrigger) showTooltip(trigger);
+        else tooltipTimer = setTimeout(() => showTooltip(trigger), 180);
+      }, eventOptions);
+      trigger.addEventListener("pointerleave", delayHideTooltip, eventOptions);
+      trigger.addEventListener("focus", () => showTooltip(trigger), eventOptions);
+      trigger.addEventListener("blur", () => {
+        // 通用按压反馈会清理指针焦点；点击打开的说明仍由外部点按或Escape关闭。
+        if (tooltipTrigger === trigger && tooltipPinned) return;
+        if (trigger.matches(":hover")) delayHideTooltip();
+        else hideTooltip();
+      }, eventOptions);
+      trigger.addEventListener("click", () => { showTooltip(trigger); tooltipPinned = true; }, eventOptions);
+    }
   }
+  bindSkillTriggers(battleView);
   tooltip.addEventListener("pointerenter", () => clearTimeout(tooltipTimer), eventOptions);
   tooltip.addEventListener("pointerleave", delayHideTooltip, eventOptions);
   document.addEventListener("pointerdown", (event) => {
@@ -189,23 +339,234 @@ export function createSpectatorView(battleView) {
     const label = zoom <= 1.001 ? t("全图") : `${Math.round(zoom * 100)}%`;
     if (zoomReset.textContent !== label) zoomReset.textContent = label;
   }
-  const panels = Array.from(battleView.querySelectorAll(".spectator-team")).map((panel) => ({
-    panel,
-    seat: panel.dataset.seat,
-    ships: Array.from(panel.querySelectorAll(".spectator-ship")).map((row) => ({
-      row, slot: row.dataset.slot, img: row.querySelector("img"), name: row.querySelector("h3"),
-      state: row.querySelector(".spectator-ship-state"), hull: row.querySelector('[data-gauge="hull"]'),
-      energy: row.querySelector('[data-gauge="energy"]'), skill: row.querySelector(".spectator-skill"),
-    })),
-  }));
+
+  const legacyPanels = Array.from(battleView.querySelectorAll(':scope > .spectator-team')).map((panel) => (
+    collectPanelRefs(panel, panel.dataset.seat)
+  ));
+  const sideColumns = {
+    left: {
+      column: battleView.querySelector('.spectator-side-column[data-side-slot="left"]'),
+      title: battleView.querySelector('.spectator-side-column[data-side-slot="left"] .spectator-side-title'),
+      pager: battleView.querySelector('.spectator-side-column[data-side-slot="left"] .spectator-side-pager'),
+      nav: battleView.querySelector('.spectator-side-column[data-side-slot="left"] .spectator-side-nav'),
+      panelsHost: battleView.querySelector('.spectator-side-column[data-side-slot="left"] .spectator-side-panels'),
+    },
+    right: {
+      column: battleView.querySelector('.spectator-side-column[data-side-slot="right"]'),
+      title: battleView.querySelector('.spectator-side-column[data-side-slot="right"] .spectator-side-title'),
+      pager: battleView.querySelector('.spectator-side-column[data-side-slot="right"] .spectator-side-pager'),
+      nav: battleView.querySelector('.spectator-side-column[data-side-slot="right"] .spectator-side-nav'),
+      panelsHost: battleView.querySelector('.spectator-side-column[data-side-slot="right"] .spectator-side-panels'),
+    },
+  };
+
+  let multiSignature = "";
+  let multiPanelsBySeat = new Map();
+  let multiTabsBySeat = new Map();
+  const activeSeatBySlot = { left: null, right: null };
+  let lastUpdateArgs = null;
+
+  function syncMultiColumnVisibility(slot, entries) {
+    const seats = entries.map((entry) => entry.seat);
+    if (!activeSeatBySlot[slot] || !seats.includes(activeSeatBySlot[slot])) {
+      activeSeatBySlot[slot] = seats[0] || null;
+    }
+    const activeSeat = activeSeatBySlot[slot];
+    const activeIndex = Math.max(0, seats.indexOf(activeSeat));
+    sideColumns[slot].pager.textContent = seats.length > 0 ? `${activeIndex + 1}/${seats.length}` : "";
+    for (const seat of seats) {
+      const ref = multiPanelsBySeat.get(seat);
+      if (ref) ref.panel.hidden = seat !== activeSeat;
+      const tab = multiTabsBySeat.get(seat);
+      if (tab) {
+        const selected = seat === activeSeat;
+        tab.classList.toggle("active", selected);
+        tab.setAttribute("aria-selected", String(selected));
+      }
+    }
+  }
+
+  function selectSeat(seat) {
+    for (const slot of ["left", "right"]) {
+      const host = sideColumns[slot].panelsHost;
+      if (host.querySelector(`.spectator-team[data-seat="${seat}"]`)) {
+        activeSeatBySlot[slot] = seat;
+        const tab = multiTabsBySeat.get(seat);
+        if (tab) {
+          for (const sibling of sideColumns[slot].nav.querySelectorAll(".spectator-seat-tab")) {
+            const selected = sibling.dataset.seat === seat;
+            sibling.classList.toggle("active", selected);
+            sibling.setAttribute("aria-selected", String(selected));
+          }
+          for (const panel of host.querySelectorAll(".spectator-team")) {
+            panel.hidden = panel.dataset.seat !== seat;
+          }
+          const seats = Array.from(sideColumns[slot].nav.querySelectorAll(".spectator-seat-tab")).map((node) => node.dataset.seat);
+          const idx = Math.max(0, seats.indexOf(seat));
+          sideColumns[slot].pager.textContent = `${idx + 1}/${seats.length}`;
+        }
+        if (typeof onInspectSeat === "function") onInspectSeat(seat);
+        hideTooltip();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function rebuildMultiPanels(groups) {
+    multiPanelsBySeat = new Map();
+    multiTabsBySeat = new Map();
+    for (const slot of ["left", "right"]) {
+      const group = groups[slot];
+      const col = sideColumns[slot];
+      col.title.textContent = group.title;
+      col.nav.innerHTML = "";
+      col.panelsHost.innerHTML = "";
+      for (const entry of group.entries) {
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = "spectator-seat-tab";
+        tab.dataset.seat = entry.seat;
+        tab.dataset.side = entry.sideId;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", "false");
+        tab.style.setProperty("--seat-color", entry.color);
+        const dot = document.createElement("span");
+        dot.className = "spectator-tab-dot";
+        const seatLabelNode = document.createElement("span");
+        seatLabelNode.className = "spectator-tab-seat";
+        seatLabelNode.textContent = entry.seat;
+        const nameNode = document.createElement("span");
+        nameNode.className = "spectator-tab-name";
+        nameNode.textContent = entry.seat;
+        const countNode = document.createElement("span");
+        countNode.className = "spectator-tab-count";
+        countNode.textContent = "—";
+        tab.append(dot, seatLabelNode, nameNode, countNode);
+        tab.addEventListener("click", () => {
+          selectSeat(entry.seat);
+          if (lastUpdateArgs) update(lastUpdateArgs);
+        }, eventOptions);
+        col.nav.append(tab);
+        multiTabsBySeat.set(entry.seat, tab);
+
+        col.panelsHost.insertAdjacentHTML("beforeend", teamHTML(entry.seat, { multi: true, sideId: entry.sideId }));
+        const panel = col.panelsHost.lastElementChild;
+        panel.style.setProperty("--seat-color", entry.color);
+        panel.style.setProperty("--seat-line", entry.color);
+        bindSkillTriggers(panel);
+        multiPanelsBySeat.set(entry.seat, collectPanelRefs(panel, entry.seat));
+      }
+      syncMultiColumnVisibility(slot, group.entries);
+    }
+  }
+
+  function updateTeamPanel(ref, entry, { room, state, preparing, multi }) {
+    const { panel, seat, ships, sideBadge, extras } = ref;
+    const player = room?.players?.find((row) => row.seat === seat);
+    const team = entry.team || teamBySeatStrict(state, seat);
+    const rawName = player?.name || team?.name;
+    const displayName = player?.isBot ? translateServerText("统合思念体AI") : rawName || "—";
+    // 用户昵称只能写入文本节点，不能解释为 HTML。
+    const heading = panel.querySelector("h2");
+    heading.textContent = displayName;
+    heading.title = displayName;
+    if (sideBadge) {
+      sideBadge.hidden = !multi || !entry.sideId;
+      sideBadge.textContent = entry.sideId ? sideLabel(entry.sideId) : "";
+    }
+    panel.querySelector(".spectator-bot").hidden = !player?.isBot;
+    panel.dataset.ready = String(Boolean(preparing && player?.ready));
+    const aliveCount = team ? SLOTS.filter((slot) => team.ships?.[slot]?.alive).length : 0;
+    panel.querySelector(".spectator-survivors").textContent = preparing
+      ? (player?.playerId ? t("选手") : t("空位"))
+      : team
+        ? t("存活 {count}/3", { count: aliveCount })
+        : "—";
+    panel.querySelector(".spectator-formation").textContent = preparing
+      ? (player?.playerId ? player.ready ? t("已就绪") : t("未就绪") : t("等待加入"))
+      : team
+        ? splitLabel(team.splitLevel)
+        : "—";
+
+    const tab = multiTabsBySeat.get(seat);
+    if (tab) {
+      const tabName = tab.querySelector(".spectator-tab-name");
+      if (tabName && tabName.textContent !== displayName) tabName.textContent = displayName;
+      const tabCount = tab.querySelector(".spectator-tab-count");
+      const countText = team ? `${aliveCount}/3` : (player?.playerId ? (player.ready ? "✓" : "…") : "—");
+      if (tabCount && tabCount.textContent !== countText) tabCount.textContent = countText;
+      tab.classList.toggle("is-eliminated", Boolean(team && aliveCount === 0));
+    }
+
+    for (const { row, slot, img, name, state: stateLabel, hull, energy, skill } of ships) {
+      const ship = team?.ships?.[slot];
+      const characterId = ship?.characterId || team?.loadout?.[slot] || player?.loadout?.[slot];
+      name.textContent = characterId ? characterName(characterId) : "—";
+      name.title = name.textContent;
+      const portraitColor = entry.portraitColor || (seat === "A" ? "blue" : "red");
+      const portraitKey = `${characterId || ""}:${portraitColor}`;
+      if (img.dataset.portraitKey !== portraitKey) {
+        img.dataset.portraitKey = portraitKey;
+        img.dataset.character = characterId || "";
+        img.hidden = !characterId;
+        if (characterId) img.src = getPortraitAssetUrl(characterId, portraitColor);
+        else img.removeAttribute("src");
+      }
+      row.classList.toggle("is-destroyed", Boolean(ship && !ship.alive));
+      row.classList.toggle("is-selected", Boolean(ship?.alive && state?.selectedShips?.[seat] === slot));
+      const specialState = Boolean(ship?.alive && (ship.stunRemaining > 0 || ship.silenced || ship.koizumiOrb?.active || (slot === "main" && team.future1096Form)));
+      const stateText = shipState(ship, team, slot);
+      stateLabel.textContent = stateText;
+      renderStatusEffects(row.querySelector(".status-effects"), ship);
+      renderBunnyReadout(row.querySelector(".bunny-readout"), ship);
+      updateGauge(hull, ship?.alive ? ship.hp : 0, ship?.maxHp, Boolean(ship));
+      updateGauge(energy, ship?.alive ? ship.fleetEnergy ?? ship.energy : 0, ship?.fleetMaxEnergy ?? ship?.maxEnergy, Boolean(ship));
+      const info = spectatorSkillState(team, ship, slot, characterId);
+      const mobileState = skill.querySelector(".spectator-mobile-state");
+      mobileState.textContent = stateText;
+      mobileState.hidden = !specialState || stateText === info.status;
+      skill.dataset.tone = info.tone;
+      const skillName = skill.querySelector(".spectator-skill-name");
+      const mode = slot === "main" ? "flagship" : "sub";
+      const label = characterId ? skillText(characterId, mode) : "—";
+      const description = characterId ? skillText(characterId, mode, "description") : "";
+      // 冷却每帧更新，静态说明不重写，避免悬浮阅读期间闪烁或重置。
+      if (skillName.textContent !== label) skillName.textContent = label;
+      if (skillName.dataset.description !== description) {
+        skillName.dataset.description = description;
+        if (tooltipTrigger === skillName) {
+          if (description) showTooltip(skillName);
+          else hideTooltip();
+        }
+      }
+      skillName.disabled = !description;
+      skill.querySelector("strong").textContent = info.status;
+      const cooldown = skill.querySelector(".spectator-cooldown");
+      cooldown.hidden = !ship?.alive || info.remaining <= 0 || info.tone === "cooldown";
+      cooldown.textContent = `${info.remaining.toFixed(1)}s`;
+      skill.querySelector("i").style.width = `${info.progress * 100}%`;
+    }
+
+    renderExtraShips(extras, team);
+  }
 
   function update({ active, room, state, zoom = 1, targetZoom = zoom }) {
+    lastUpdateArgs = { active, room, state, zoom, targetZoom };
     battleView.classList.toggle("spectator-shell", active);
     battleView.classList.toggle("spectator-zoomed", active && zoom > 1.001);
-    battleView.querySelector(".battle-panel").hidden = active;
+    const battlePanel = battleView.querySelector(".battle-panel");
+    if (battlePanel) battlePanel.hidden = active;
     toolbar.hidden = !active;
-    for (const { panel } of panels) panel.hidden = !active;
-    if (!active) { hideTooltip(); return; }
+    if (!active) {
+      battleView.classList.remove("spectator-multi");
+      for (const { panel } of legacyPanels) panel.hidden = true;
+      sideColumns.left.column.hidden = true;
+      sideColumns.right.column.hidden = true;
+      hideTooltip();
+      return;
+    }
+
     const preparing = room?.kind === "tournament" && room.status === "waiting";
     toolbar.querySelector(".spectator-match-meta > span").textContent = room?.kind === "tournament" ? t("比赛房间") : t("观战");
     toolbar.querySelector(".spectator-exit").textContent = room?.kind === "tournament" ? t("离开房间") : t("退出观战");
@@ -213,63 +574,58 @@ export function createSpectatorView(battleView) {
     const elapsed = Math.max(0, Math.floor(state?.elapsed || 0));
     toolbar.querySelector("time").textContent = state ? `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "—";
     updateCamera({ zoom, targetZoom });
-    for (const { panel, seat, ships } of panels) {
-      const player = room?.players?.find((row) => row.seat === seat);
-      const team = state?.teams?.[seat];
-      const rawName = player?.name || team?.name;
-      // 用户昵称只能写入文本节点，不能解释为 HTML。
-      panel.querySelector("h2").textContent = player?.isBot ? translateServerText("统合思念体AI") : rawName || "—";
-      panel.querySelector("h2").title = panel.querySelector("h2").textContent;
-      panel.querySelector(".spectator-bot").hidden = !player?.isBot;
-      panel.dataset.ready = String(Boolean(preparing && player?.ready));
-      panel.querySelector(".spectator-survivors").textContent = preparing ? (player?.playerId ? t("选手") : t("空位")) : team ? t("存活 {count}/3", { count: SLOTS.filter((slot) => team.ships?.[slot]?.alive).length }) : "—";
-      panel.querySelector(".spectator-formation").textContent = preparing ? (player?.playerId ? player.ready ? t("已就绪") : t("未就绪") : t("等待加入")) : team ? splitLabel(team.splitLevel) : "—";
-      for (const { row, slot, img, name, state: stateLabel, hull, energy, skill } of ships) {
-        const ship = team?.ships?.[slot];
-        const characterId = ship?.characterId || team?.loadout?.[slot] || player?.loadout?.[slot];
-        name.textContent = characterId ? characterName(characterId) : "—";
-        name.title = name.textContent;
-        if (img.dataset.character !== (characterId || "")) {
-          img.dataset.character = characterId || "";
-          img.hidden = !characterId;
-          if (characterId) img.src = getPortraitAssetUrl(characterId, seat === "A" ? "blue" : "red");
-          else img.removeAttribute("src");
-        }
-        row.classList.toggle("is-destroyed", Boolean(ship && !ship.alive));
-        row.classList.toggle("is-selected", Boolean(ship?.alive && state?.selectedShips?.[seat] === slot));
-        const specialState = Boolean(ship?.alive && (ship.stunRemaining > 0 || ship.silenced || ship.koizumiOrb?.active || (slot === "main" && team.future1096Form)));
-        const stateText = shipState(ship, team, slot);
-        stateLabel.textContent = stateText;
-        renderStatusEffects(row.querySelector(".status-effects"), ship);
-        renderBunnyReadout(row.querySelector(".bunny-readout"), ship);
-        updateGauge(hull, ship?.alive ? ship.hp : 0, ship?.maxHp, Boolean(ship));
-        updateGauge(energy, ship?.alive ? ship.fleetEnergy ?? ship.energy : 0, ship?.fleetMaxEnergy ?? ship?.maxEnergy, Boolean(ship));
-        const info = spectatorSkillState(team, ship, slot, characterId);
-        const mobileState = skill.querySelector(".spectator-mobile-state");
-        mobileState.textContent = stateText;
-        mobileState.hidden = !specialState || stateText === info.status;
-        skill.dataset.tone = info.tone;
-        const skillName = skill.querySelector(".spectator-skill-name");
-        const mode = slot === "main" ? "flagship" : "sub";
-        const label = characterId ? skillText(characterId, mode) : "—";
-        const description = characterId ? skillText(characterId, mode, "description") : "";
-        // 冷却每帧更新，静态说明不重写，避免悬浮阅读期间闪烁或重置。
-        if (skillName.textContent !== label) skillName.textContent = label;
-        if (skillName.dataset.description !== description) {
-          skillName.dataset.description = description;
-          if (tooltipTrigger === skillName) {
-            if (description) showTooltip(skillName);
-            else hideTooltip();
-          }
-        }
-        skillName.disabled = !description;
-        skill.querySelector("strong").textContent = info.status;
-        const cooldown = skill.querySelector(".spectator-cooldown");
-        cooldown.hidden = !ship?.alive || info.remaining <= 0 || info.tone === "cooldown";
-        cooldown.textContent = `${info.remaining.toFixed(1)}s`;
-        skill.querySelector("i").style.width = `${info.progress * 100}%`;
+
+    const roster = resolveSpectatorRoster(room, state);
+    const useMulti = !roster.isLegacy;
+    battleView.classList.toggle("spectator-multi", useMulti);
+
+    if (!useMulti) {
+      sideColumns.left.column.hidden = true;
+      sideColumns.right.column.hidden = true;
+      for (const ref of legacyPanels) {
+        ref.panel.hidden = false;
+        const entry = roster.entries.find((item) => item.seat === ref.seat)
+          || { seat: ref.seat, sideId: ref.seat === "A" ? "side1" : "side2", portraitColor: ref.seat === "A" ? "blue" : "red", team: null };
+        updateTeamPanel(ref, entry, { room, state, preparing, multi: false });
       }
+      return;
+    }
+
+    for (const { panel } of legacyPanels) panel.hidden = true;
+    sideColumns.left.column.hidden = false;
+    sideColumns.right.column.hidden = false;
+
+    const groups = partitionMultiFleetEntries(roster.entries);
+    const nextSignature = [
+      groups.left.entries.map((e) => `${e.seat}:${e.sideId}`).join(","),
+      groups.right.entries.map((e) => `${e.seat}:${e.sideId}`).join(","),
+    ].join("|");
+    if (nextSignature !== multiSignature) {
+      multiSignature = nextSignature;
+      rebuildMultiPanels(groups);
+    } else {
+      syncMultiColumnVisibility("left", groups.left.entries);
+      syncMultiColumnVisibility("right", groups.right.entries);
+    }
+
+    for (const entry of roster.entries) {
+      const ref = multiPanelsBySeat.get(entry.seat);
+      if (!ref) continue;
+      updateTeamPanel(ref, entry, { room, state, preparing, multi: true });
     }
   }
-  return { update, updateCamera, destroy() { hideTooltip(); tooltipEvents.abort(); tooltip.remove(); } };
+
+  return {
+    update,
+    updateCamera,
+    selectSeat,
+    getInspectedSeats: () => ({ left: activeSeatBySlot.left, right: activeSeatBySlot.right }),
+    destroy() {
+      hideTooltip();
+      tooltipEvents.abort();
+      tooltip.remove();
+      sideColumns.left.column.remove();
+      sideColumns.right.column.remove();
+    },
+  };
 }

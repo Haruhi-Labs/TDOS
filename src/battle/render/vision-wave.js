@@ -3,8 +3,10 @@ import { clamp } from "../../../shared/game/foundation/math.js";
 
 const TAU = Math.PI * 2;
 
-function wavePalette(team, wave) {
+function wavePalette(team, wave, waveColorBySeat = null) {
   if (wave?.kind === "koizumi") return { band: "#ff526f" };
+  const mapped = waveColorBySeat instanceof Map && team?.seat ? waveColorBySeat.get(team.seat) : null;
+  if (mapped) return { band: mapped };
   return team?.seat === "B"
     ? { band: "#ff6f9f" }
     : { band: "#5ec8ff" };
@@ -30,10 +32,10 @@ function traceCircle(ctx, wave, radius) {
   ctx.arc(wave.x, wave.y, Math.max(0, radius), 0, TAU);
 }
 
-function drawWave(ctx, team, wave, elapsed) {
+function drawWave(ctx, team, wave, elapsed, waveColorBySeat = null) {
   const frame = waveFrame(wave, elapsed);
   if (!frame || frame.radius <= 1 || frame.alpha <= 0) return;
-  const palette = wavePalette(team, wave);
+  const palette = wavePalette(team, wave, waveColorBySeat);
   const phase = frame.age * 5.4 + (Number(wave.id) || 0) * 1.37;
   const breath = 0.5 + Math.sin(phase) * 0.5;
 
@@ -49,16 +51,17 @@ function drawWave(ctx, team, wave, elapsed) {
   ctx.restore();
 }
 
-export function drawAsakuraVisionWaves(ctx, teams, elapsed, worldSize = DEFAULT_WORLD_SIZE) {
+export function drawAsakuraVisionWaves(ctx, teams, elapsed, worldSize = DEFAULT_WORLD_SIZE, options = {}) {
   const activeTeams = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
   if (activeTeams.length === 0) return;
+  const waveColorBySeat = options?.waveColorBySeat || null;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, worldSize, worldSize);
   ctx.clip();
   for (const team of activeTeams) {
     for (const wave of [...(team.visionWaves || []), ...(team.koizumiImpactWaves || [])]) {
-      drawWave(ctx, team, wave, elapsed);
+      drawWave(ctx, team, wave, elapsed, waveColorBySeat);
     }
   }
   ctx.restore();
@@ -70,9 +73,11 @@ export function drawAsakuraVisionWavesMinimap(
   elapsed,
   rect,
   worldSize = DEFAULT_WORLD_SIZE,
+  options = {},
 ) {
   if (!rect) return;
   const activeTeams = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
+  const waveColorBySeat = options?.waveColorBySeat || null;
   const scaleX = rect.width / worldSize;
   const scaleY = rect.height / worldSize;
   const radiusScale = Math.min(scaleX, scaleY);
@@ -83,7 +88,7 @@ export function drawAsakuraVisionWavesMinimap(
   ctx.globalCompositeOperation = "screen";
   for (const team of activeTeams) {
     for (const wave of [...(team.visionWaves || []), ...(team.koizumiImpactWaves || [])]) {
-      const palette = wavePalette(team, wave);
+      const palette = wavePalette(team, wave, waveColorBySeat);
       const frame = waveFrame(wave, elapsed);
       if (!frame || frame.radius <= 1 || frame.alpha <= 0) continue;
       const x = rect.x + wave.x * scaleX;

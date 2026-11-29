@@ -1,21 +1,27 @@
 import { DEFAULT_WORLD_SIZE } from "../../../shared/game/foundation/constants.js";
+import { ensureBattleView } from "../battle-view.js";
 
 const TAU = Math.PI * 2;
 const allShips = (team) => [...Object.values(team?.ships || {}), ...(team?.extraShips || [])];
 
 export function bunnyShipVisible(frame, team, ship) {
-  return Boolean(ship?.alive && (team?.seat === frame.ownTeam?.seat || frame.spectating
-    || frame.state?.phase === "finished" || frame.visibleEnemyIds?.has(ship.id)));
+  return ensureBattleView(frame).isShipVisible(team, ship);
 }
 
 /** 主战场与小地图共用权威圆和来源可见性，不根据头像或客户端视野重算。 */
 export function bunnyStagesForFrame(frame) {
-  return Object.values(frame.state?.teams || {}).filter((team) => team.bunnyStage
-    && bunnyShipVisible(frame, team, team.ships?.main)).map((team) => team.bunnyStage);
+  const battleView = ensureBattleView(frame);
+  return battleView.teams
+    .filter((entry) => entry.team?.bunnyStage && battleView.isShipVisible(entry.team, entry.team.ships?.main))
+    .map((entry) => ({
+      ...entry.team.bunnyStage,
+      stageColor: entry.stageColor,
+    }));
 }
 
 export function drawBunnyStages(ctx, frame, rect = null) {
-  const size = frame.state?.world?.size || DEFAULT_WORLD_SIZE;
+  const battleView = ensureBattleView(frame);
+  const size = battleView.state?.world?.size || DEFAULT_WORLD_SIZE;
   ctx.save();
   if (rect) { ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.width, rect.height); ctx.clip(); }
   for (const stage of bunnyStagesForFrame(frame)) {
@@ -23,7 +29,7 @@ export function drawBunnyStages(ctx, frame, rect = null) {
     const sy = rect ? rect.height / size : 1;
     const x = (rect?.x || 0) + stage.x * sx;
     const y = (rect?.y || 0) + stage.y * sy;
-    ctx.strokeStyle = stage.seat === "A" ? "#b6edff" : "#ffc2ba";
+    ctx.strokeStyle = stage.stageColor || (stage.seat === "A" ? "#b6edff" : "#ffc2ba");
     ctx.lineWidth = rect ? 1 : 1.5;
     ctx.setLineDash(rect ? [3, 3] : [8, 8]);
     ctx.beginPath();
@@ -42,13 +48,14 @@ export function drawBunnyStages(ctx, frame, rect = null) {
 }
 
 export function drawBunnyMarkers(ctx, frame, rect = null) {
-  const teams = Object.values(frame.state?.teams || {});
+  const battleView = ensureBattleView(frame);
+  const teams = battleView.orderedTeams;
   const ships = teams.flatMap((team) => allShips(team).map((ship) => ({ team, ship })));
-  const size = frame.state?.world?.size || DEFAULT_WORLD_SIZE;
+  const size = battleView.state?.world?.size || DEFAULT_WORLD_SIZE;
   ctx.save();
   if (rect) { ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.width, rect.height); ctx.clip(); }
   for (const { team, ship } of ships) {
-    if (!bunnyShipVisible(frame, team, ship)) continue;
+    if (!battleView.isShipVisible(team, ship)) continue;
     const form = ship.bunnyHaruhi;
     const companion = ship.bunnyCompanion;
     const stage = ship.bunnyStageExposure;
@@ -61,7 +68,7 @@ export function drawBunnyMarkers(ctx, frame, rect = null) {
     if (companion) {
       if (!rect) {
         const owner = ships.find((entry) => entry.ship.id === companion.ownerShipId);
-        if (owner && bunnyShipVisible(frame, owner.team, owner.ship)) {
+        if (owner && battleView.isShipVisible(owner.team, owner.ship)) {
           ctx.globalAlpha = 0.45;
           ctx.setLineDash([3, 6]);
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(owner.ship.x, owner.ship.y); ctx.stroke();

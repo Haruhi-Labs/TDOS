@@ -1,3 +1,5 @@
+import { ensureBattleView } from "../battle-view.js";
+
 const TAU = Math.PI * 2;
 
 function clamp(value, min, max) {
@@ -9,33 +11,37 @@ function allShips(team) {
   return [...Object.values(team.ships), ...(team.extraShips || [])];
 }
 
-function shipById(state, id) {
-  if (!state?.teams || !Number.isFinite(id)) return null;
-  for (const team of [state.teams.A, state.teams.B]) {
-    const ship = allShips(team).find((candidate) => candidate?.id === id);
-    if (ship) return ship;
+function findShipOwner(battleView, id) {
+  if (!Number.isFinite(id)) return null;
+  for (const entry of battleView.teams) {
+    const ship = allShips(entry.team).find((candidate) => candidate?.id === id);
+    if (ship) return { team: entry.team, entry, ship };
   }
   return null;
 }
 
-// 普通玩家同时看到己方施加的猎杀标记和敌方落在己方舰船上的标记；观战视角同样展示双方。
-// 这里只读取双方已经公开的标记目标，不读取 visibleEnemyIds：猎杀方在迷雾中仍能追踪标记，
-// 被猎杀方也能识别己方哪艘舰被标记，但双方舰体和名字仍由真实视野规则决定是否绘制。
+// 普通玩家看到己方施加的猎杀标记、落在友方舰船上的标记，以及落在视野内敌舰上的标记；
+// 敌方在迷雾中猎杀另一支视野外敌队时不会向第三方泄漏。观战与终局展示全部标记。
 export function shamisenHuntMarkersForFrame(frame) {
-  const state = frame?.state;
-  if (!state?.teams) return [];
-  const hunterTeams = frame.spectating
-    ? [state.teams.A, state.teams.B]
-    : [frame.ownTeam, frame.enemyTeam];
+  const battleView = ensureBattleView(frame);
+  if (!battleView.state?.teams) return [];
   const markers = [];
-  for (const hunter of hunterTeams) {
+  for (const hunterEntry of battleView.teams) {
+    const hunter = hunterEntry.team;
     const targetId = hunter?.shamisenHunt?.targetId;
-    const target = shipById(state, targetId);
-    if (!target?.alive) continue;
+    const found = findShipOwner(battleView, targetId);
+    if (!found?.ship?.alive) continue;
+    const visible = battleView.revealAll
+      || (battleView.controlledSeat !== null && (
+        hunterEntry.seat === battleView.controlledSeat
+        || battleView.isTeamVisibleWithoutFog(found.entry.seat)
+        || battleView.visibleEnemyIds.has(found.ship.id)
+      ));
+    if (!visible) continue;
     markers.push({
-      hunterSeat: hunter.seat,
+      hunterSeat: hunterEntry.seat,
       sequence: Number(hunter.shamisenHunt?.sequence) || 0,
-      target,
+      target: found.ship,
     });
   }
   return markers;

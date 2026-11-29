@@ -1,6 +1,7 @@
 import { DEFAULT_WORLD_SIZE } from "../../../shared/game/foundation/constants.js";
 import { clamp } from "../../../shared/game/foundation/math.js";
 import { characterShortName } from "../../i18n.js";
+import { ensureBattleView } from "../battle-view.js";
 
 const TAU = Math.PI * 2;
 const LOGICAL = DEFAULT_WORLD_SIZE;
@@ -160,21 +161,33 @@ function drawRadarAfterimage(ctx, contact, elapsed, alpha) {
   ctx.restore();
 }
 
-// 玩家雷达消费私有 frame.radar；观战只消费双方公开 radarSweep。
-// 私有回波不进入观战，也不参与 visibleEnemyIds。
+// 玩家雷达消费私有消息头 radar；观战只消费各舰队公开 radarSweep。
+// 私有回波不进入观战，也不跨队友合并或参与 visibleEnemyIds。
 export function drawYukiRadar(ctx, frame) {
-  const { state, ownTeam, spectating = false, radar } = frame;
+  const battleView = ensureBattleView(frame);
+  const state = battleView.state;
+  const spectating = Boolean(frame?.radarSweepOnly ? false : battleView.spectating);
   if (spectating) {
-    // 观战同时呈现双方公开扫线，不读取私有回波，也不叠加虚假舰影。
-    for (const team of [state?.teams?.A, state?.teams?.B]) {
-      drawYukiRadar(ctx, { ...frame, ownTeam: team, radar: team?.radarSweep, spectating: false, radarSweepOnly: true });
+    // 观战同时呈现全部舰队的公开扫线，不读取任何私有回波，也不叠加虚假舰影。
+    for (const team of battleView.orderedTeams) {
+      if (!team?.radarSweep) continue;
+      drawYukiRadar(ctx, {
+        ...frame,
+        battleView,
+        ownTeam: team,
+        radar: team.radarSweep,
+        spectating: false,
+        radarSweepOnly: true,
+      });
     }
     return;
   }
-  if (!state || state.phase === "finished" || !radar?.active || !ownTeam?.ships?.main?.alive) {
+  const sourceTeam = frame?.radarSweepOnly ? frame.ownTeam : battleView.controlledTeam;
+  const radar = frame?.radarSweepOnly ? frame.radar : battleView.radar;
+  if (!state || state.phase === "finished" || !radar?.active || !sourceTeam?.ships?.main?.alive) {
     return;
   }
-  const source = ownTeam.ships.main;
+  const source = sourceTeam.ships.main;
   const elapsed = Number(state.elapsed) || 0;
   const angle = radarAngleAt(radar, elapsed);
   const edge = rayToRectEdge(source.x, source.y, angle, 0, 0, LOGICAL, LOGICAL);
@@ -266,7 +279,7 @@ export function drawYukiRadar(ctx, frame) {
   ctx.restore();
 
   if (frame.radarSweepOnly) return;
-  const visibleEnemyIds = frame.visibleEnemyIds || new Set();
+  const visibleEnemyIds = battleView.visibleEnemyIds || new Set();
   for (const contact of radar.contacts || []) {
     if (!contact || visibleEnemyIds.has(contact.targetId)) {
       continue;
@@ -286,9 +299,12 @@ export function drawYukiRadar(ctx, frame) {
 // 移动端镜头一次只覆盖局部战场，因此在小地图保留克制的雷达扫线与回波。
 // 小地图只把矩形映射交给雷达模块；私有几何与回波淡出逻辑不向通用渲染层泄漏。
 export function drawYukiRadarMinimap(ctx, frame, rect) {
-  const { state, ownTeam, spectating = false, radar } = frame;
+  const battleView = ensureBattleView(frame);
+  const state = battleView.state;
+  const ownTeam = battleView.controlledTeam;
+  const radar = battleView.radar;
   if (
-    spectating ||
+    battleView.spectating ||
     !state ||
     state.phase === "finished" ||
     !radar?.active ||
@@ -298,7 +314,7 @@ export function drawYukiRadarMinimap(ctx, frame, rect) {
     return;
   }
 
-  const visibleEnemyIds = frame.visibleEnemyIds || new Set();
+  const visibleEnemyIds = battleView.visibleEnemyIds || new Set();
   const source = ownTeam.ships.main;
   const elapsed = Number(state.elapsed) || 0;
   const sourceX = rect.x + (source.x / LOGICAL) * rect.width;

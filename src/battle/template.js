@@ -78,6 +78,11 @@ ${fleetRowHTML("sub2", t("副二"))}
             <button id="splitTwoBtn">${t("二级分离")}</button>
           </div></div>
         </section>
+        <section id="allyFleetSection" class="controls slim-controls ally-fleet-section" hidden>
+          <div class="command-section-head"><h2>${t("队友舰况")}</h2><span>${t("只读查看")}</span></div>
+          <div id="allyFleetRoster" class="ally-fleet-roster" role="list"></div>
+          <div id="allyInspectDetail" class="ally-inspect-detail" hidden></div>
+        </section>
         <div class="command-legacy" hidden aria-hidden="true">
           <strong id="hullValue">100%</strong><strong id="energyValue">100%</strong>
           <div id="shipQuickSwitch" class="ship-switch">

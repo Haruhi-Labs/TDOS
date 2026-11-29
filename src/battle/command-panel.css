@@ -119,3 +119,26 @@
 .mobile-battle-hud .bunny-readout { max-height: 90px; }
 .battle-shell .bunny-transform .command-action-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .battle-shell .bunny-transform .command-action-cost { white-space: normal; overflow-wrap: anywhere; }
+/* 多人组队队友只读查看区：仅在存在盟友席位时显现，与自身操作台隔离。 */
+.ally-fleet-section[hidden], .ally-inspect-detail[hidden] { display: none; }
+.ally-fleet-section .command-section-head { margin-bottom: 5px; }
+.ally-fleet-roster { display: grid; gap: 4px; }
+.battle-shell .battle-panel .ally-fleet-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; padding: 4px 7px; border: 1px solid #5ce1d640; border-radius: 3px;
+  background: #0a1727b0; color: var(--ivory-soft); font: .7rem var(--font-cn); text-align: left; box-shadow: none;
+}
+.battle-shell .battle-panel .ally-fleet-btn:hover { border-color: #5ce1d699; background: #14283e; }
+.battle-shell .battle-panel .ally-fleet-btn.active { border-color: #5ce1d6; background: #163448; box-shadow: inset 2px 0 #5ce1d6; color: var(--ivory); }
+.ally-fleet-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ally-fleet-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.ally-fleet-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ally-fleet-summary { color: var(--text-muted); font-size: .64rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ally-inspect-detail {
+  margin-top: 6px; padding: 6px 8px; border: 1px solid #5ce1d638; border-radius: 3px;
+  background: #071220cc; font: .68rem/1.5 var(--font-cn); color: var(--ivory-soft);
+}
+.ally-inspect-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--gilt-pale); }
+.ally-inspect-ships { display: grid; gap: 3px; }
+.ally-inspect-ship { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.ally-inspect-ship.is-destroyed { color: var(--text-muted); opacity: .7; }

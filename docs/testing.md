@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `npm run check:static` | 相对导入、已声明的依赖边界、循环依赖、单人/联机绘制副本守卫 | 不证明运行时行为或完整架构正确 |
 | `npm run test:logic` | 规则/AI/教程、协议、权威回放、插值、房间/运行时模块、统计存储、票据验签和表现辅助函数 | 不运行浏览器或真实远程服务 |
-| `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
+| `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、观战、比赛房、结算、多舰队显示、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
 | `npm run test:integration` | 本地真实 WebSocket 服务的协议、容量门禁、版本和公开字段隔离 | 不证明生产容量或部署成功 |
 | `npm run test:ai:simulation` | 18 局固定种子的 AI 对抗回归 | 不证明所有阵容平衡 |
 | `npm run test:all` | 以上各层的完整回归 | 不包含生产构建、独立容量压测或人工验收 |
@@ -58,8 +58,8 @@
 | 规则、角色数值、AI、教程 | 对应 `test:core:rules` / `test:core:ai` / `test:core:tutorial`；权威行为加 `test:authority`、`test:ruleset`，AI 加 `test:ai:simulation`；构建 | 规则语义变化更新版本；检查受影响技能和模式，模拟统计不替代平衡判断 |
 | 动作、固定时钟、服务端执行链 | `test:actions`、`test:authority`、`test:server:runtime`，协议变化加 `test:ruleset`、`test:network:guards`；构建 | 真实多客户端输入、倒计时、结算及退出 |
 | 快照、房间、网络协议 | `test:network`、`test:online:components`、`test:server:rooms`、`test:server:runtime`、`test:network:guards`；构建 | 断连、观战、乱序/恢复；容量参数变化另做隔离压测 |
-| 插值或联机显示 | `test:online:state`、`test:online:components`；构建 | 延迟下的移动、换挡与航线确认，显示不得写回模拟 |
-| 战场视觉或 WebGL | `check:static`、`test:ui:webgl`，古泉效果加 `test:ui:koizumi`；构建 | 单人/联机/观战受影响画面、WebGL1/2 及失效回退 |
+| 插值或联机显示 | `test:online:state`、`test:online:components`、`test:ui:multifleet`；构建 | 延迟下的移动、换挡与航线确认，多舰队协议校验、权限隔离与阵营结算，显示不得写回模拟 |
+| 战场视觉或 WebGL | `check:static`、`test:ui:webgl`、`test:ui:multifleet`，古泉效果加 `test:ui:koizumi`；构建 | 单人/联机/观战受影响画面、多席绘制与隐私边界、WebGL1/2 及失效回退 |
 | 普通页面、移动交互 | 对应 `test:ui:interaction` / `test:ui:command` / `test:ui:skills` / `test:mobile:scout` / `test:ui:cooldown`；构建 | 受影响桌面/窄屏路径；无现成测试时直接验证实际页面 |
 | 更新日志或多语言内容 | `test:changelog`、`test:ui:changelog`；构建 | 非日志页面翻译另查实际页面，日志测试不覆盖全部词典 |
 | 身份链路 | `test:identity`、`test:ui:identity`，服务端接入变化加 `test:network:guards`；构建 | 修改 SSO 流程时使用隔离身份环境走真实登录及游客降级 |
@@ -123,6 +123,8 @@ env -u NETWORK_WS_URL npm run test:network:load
 - `node scripts/measure-solo-session.mjs`：按需离线对照原始 dev 基线和当前单人帧管线，独立进程交替五轮，各 1,800 个 60Hz 显示帧；逐帧比较权威及插值结果，计时包含模拟、序列化和插值，排除摘要计算、DOM、Canvas 与 GPU。保留混合帧指标，并额外按权威时间是否推进分类记录模拟帧、仅插值帧和结束帧的数量、中位数、p95、均值及总耗时；分类在计时区间外，不能替换原指标。结果连同 CPU、Git 提交和前后负载保存在忽略目录 `bench/architecture-acceptance/solo-session-performance.json`。5% 是建议线，超过时保留结果并解释，不改阈值或重刷行为基线。
 
 `test:ui:result` 自建回环前端并夹具化 API/WebSocket，覆盖玩家/观战、桌面/触屏的胜者和双侧阵容、重复终局不重建视图、关闭倒计时与返回大厅清理。它已加入浏览器门禁；不会连接现有游戏、身份或统计服务。
+
+`test:ui:multifleet` 已加入 `test:browser`，分五部分验证多舰队共享显示管线：纯 Node 夹具检查 `legacy-v1` 与 2v2/3v3/4 人 FFA 的读模型及权威状态非变异性；Chromium 覆盖 2v2 玩家禁控拒绝、只读队友查看不改受控席位、淘汰后不自动转观战、权威 `win` 终局快照与 `room_state.outcome` 阵营结算、未知协议拒绝；覆盖 3v3 六席十八舰加额外舰船观战在五种桌面/矮屏/移动视口下的零溢出与零战斗指令；对比 WebGL2、WebGL1 与 Canvas2D 的多席特效绘制、迷雾/私有雷达/第三方猎杀隐私边界及真实 `webgl2 -> webgl1 -> canvas2d` 回退；并自启真实本地回环 `server/server.js` 与临时统计目录，验证真实浏览器通过 `protocol_hello` 协商 `stateSchemas`/`roomFormats` 后加入等待中 2v2 房并观战运行中 2v2 房的 `multi-fleet-v1` 权威快照。同时，`test:online:state` 补充六席多舰队插值、跨队转移缓存重置与本席航线隔离断言；`test:online:components` 补充握手能力校验、`legacy-v1` 多余席位与非法 `seatOrder` 拒绝、权威终局校验与多舰队阵营结算视图测试。上述验证均使用本机回环和临时目录，不连接远程服务，也不替代真实多设备联机与线上验收。
 
 `test:architecture` 通过 `verify-character-boundaries.mjs` 追加角色内部边界检查：九角色轮换主副舰的重复只读查询、基础移动/属性/射击的能力替换、命中扩展与基础承伤顺序、投影不推进生命周期、侦察机出生采样与策反能力保持、专属变身与普通技能成功提交次数，以及破盾资格和消费失败。使用内存对局，不访问身份/统计存储或外部服务；它不证明全部角色状态已经私有，也不替代原基线回放及真实页面验收。
 

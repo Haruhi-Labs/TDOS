@@ -38,7 +38,12 @@ import {
   prefersMobileBattleMode,
 } from "./battle/camera.js";
 import { routeHandleAtPoint, zoneFromPoint } from "./battle/input.js";
-import { isShipControlLocked, isShipSelectable, resolveSelectedShipKey } from "./battle/ship-selection.js";
+import {
+  isControlledShipKey,
+  isShipControlLocked,
+  isShipSelectable,
+  resolveSelectedShipKey,
+} from "./battle/ship-selection.js";
 import {
   syncThrottleGearControls,
   throttleGearFromShortcut,
@@ -48,6 +53,7 @@ import {
   currentFlagshipMeta,
   currentSubMeta,
   energyPercentForShip,
+  renderAllyRoster,
   renderFleetRoster,
   syncMobileHud,
   updateSkillButtons,
@@ -63,9 +69,15 @@ import {
   drawNoDataHint,
 } from "./battle/render.js";
 import {
+  createBattleView,
+  isTeamEliminated,
+  teamBySeatStrict,
+} from "./battle/battle-view.js";
+import {
   formatClockTime,
   shipCharacterName,
   shipDisplayName,
+  sideLabel,
   splitLabel as localizedSplitLabel,
   t,
   translateServerText,
@@ -171,6 +183,9 @@ function cacheDom() {
     enFill: row.querySelector(".fleet-fill-energy"),
     enPct: row.querySelector(".fleet-pct-energy"),
   })),
+  allyFleetSection: document.getElementById("allyFleetSection"),
+  allyFleetRoster: document.getElementById("allyFleetRoster"),
+  allyInspectDetail: document.getElementById("allyInspectDetail"),
   overlay: document.getElementById("overlay"),
   overlayTitle: document.getElementById("overlayTitle"),
   overlayActionBtn: document.getElementById("overlayActionBtn"),
@@ -214,6 +229,8 @@ function initApp() {
   playerId: null,
   room: null,
   seat: null,
+  sideId: null,
+  inspectedSeat: null,
   spectating: false,
   isRoomHost: false,
   supportsTournamentRooms: false,
@@ -230,6 +247,7 @@ function initApp() {
   pendingSubSkillAim: null,
   destructionEffects: createShipDestructionEffects(),
   lastWinnerSeat: null,
+  lastOutcome: null,
   connectAttemptId: 0,
   playerLoadout: readStoredLoadout(),
   pointer: { x: LOGICAL * 0.5, y: LOGICAL * 0.5 },
@@ -247,32 +265,47 @@ function initApp() {
   });
   resultView = createOnlineResultView({
     getContext: resultContext,
-    onWinner: (winner) => { app.lastWinnerSeat = winner; },
+    onWinner: (winner) => {
+      if (winner && typeof winner === "object") {
+        app.lastOutcome = winner;
+      } else {
+        app.lastWinnerSeat = winner;
+      }
+    },
     ui,
     log,
     now: () => stateSync?.estimateServerNowMs?.() ?? Date.now(),
   });
   lobbyView = createOnlineLobbyView({ getContext: lobbyContext, ui, socketSend, syncLoadoutToServer, isRulesetCompatible: () => snapshotTransport.state.rulesetCompatible });
-  snapshotTransport = createOnlineSnapshotTransport({ nowMs, socketSend, updateConnectionUi, log, isConnected: () => app.connected, onPlayerId: (id) => { app.playerId = id; } });
+  snapshotTransport = createOnlineSnapshotTransport({
+    nowMs,
+    socketSend,
+    updateConnectionUi,
+    log,
+    isConnected: () => app.connected,
+    onPlayerId: (id) => { app.playerId = id; },
+    onStateSchemaError: () => {
+      app.drag = null;
+      app.routeOverrides.clear();
+      app.pendingSubSkillAim = null;
+      app.lastRenderState = null;
+      app.inspectedSeat = null;
+      setBattleControlsEnabled(false);
+      updateConnectionUi();
+    },
+  });
   throttleCommandState = createThrottleCommandState();
   stateSync = createOnlineStateSync({
     timeline: snapshotTransport.state,
     pruneBefore: snapshotTransport.pruneBefore,
-    getSeat: () => app.seat,
+    getSeat: () => (app.spectating ? null : app.seat),
     getRouteOverride: (key) => app.routeOverrides.get(key),
     nowMs,
     worldSize: LOGICAL,
     maxExtrapolateMs: MAX_EXTRAPOLATE_MS,
   });
   actionTransport = createRemoteBattleActionTransport({
-    canSend: () => Boolean(
-      app.room &&
-      app.room.status === "running" &&
-      app.connected &&
-      snapshotTransport.state.rulesetCompatible &&
-      app.seat &&
-      !app.spectating
-    ),
+    canSend: () => canControlBattle(),
     nextSequence: () => {
       app.seq += 1;
       return app.seq;
@@ -368,12 +401,46 @@ function isSpectatorMode() {
   return Boolean(app && app.spectating);
 }
 
+function latestAuthorityState() {
+  return snapshotTransport?.state?.latestSnapshot?.state || null;
+}
+
+function latestControlledTeam() {
+  if (!app || app.spectating || !app.seat) {
+    return null;
+  }
+  return teamBySeatStrict(latestAuthorityState(), app.seat);
+}
+
 function canControlBattle() {
-  return Boolean(app && app.connected && snapshotTransport.state.rulesetCompatible && app.room && app.room.status === "running" && app.seat && !app.spectating);
+  if (
+    !app
+    || !app.connected
+    || !snapshotTransport.state.rulesetCompatible
+    || !snapshotTransport.state.schemaCompatible
+    || !app.room
+    || app.room.status !== "running"
+    || !app.seat
+    || app.spectating
+  ) {
+    return false;
+  }
+  const authorityState = latestAuthorityState();
+  if (!authorityState) {
+    return true;
+  }
+  if (authorityState.phase === "finished") {
+    return false;
+  }
+  const own = teamBySeatStrict(authorityState, app.seat);
+  if (!own || isTeamEliminated(own)) {
+    return false;
+  }
+  return true;
 }
 
 function validShipKey(shipKey) {
-  return shipKey === "main" || shipKey === "sub1" || shipKey === "sub2" ? shipKey : "main";
+  return isControlledShipKey(shipKey) ? shipKey : "main";
 }
 
 function selectedShipKeyForSeat(state, seat) {
@@ -430,9 +497,18 @@ function lobbyContext() {
 }
 
 function resultContext() {
+  const authority = latestAuthorityState();
+  const ownTeam = teamBySeat(authority, app.seat);
+  const roomOutcome = app.room?.outcome || null;
+  const stateOutcome = authority?.outcome || null;
   return freezePlainData(copyPlainData({
-    room: app.room, seat: app.seat, spectating: app.spectating, playerLoadout: app.playerLoadout,
-    endReason: snapshotTransport.state.latestSnapshot?.state?.endReason || app.room?.endReason,
+    room: app.room,
+    seat: app.seat,
+    sideId: app.sideId || ownTeam?.sideId || null,
+    spectating: app.spectating,
+    playerLoadout: app.playerLoadout,
+    outcome: stateOutcome || roomOutcome || app.lastOutcome || null,
+    endReason: authority?.endReason || app.room?.endReason,
   }));
 }
 
@@ -442,6 +518,7 @@ function clearMatchRuntime() {
   app.routeOverrides.clear();
   throttleCommandState.clear();
   app.drag = null;
+  app.inspectedSeat = null;
   app.lastRenderState = null;
   app.lastMatchPhase = null;
   spectatorCameraInput?.cancel();
@@ -450,6 +527,7 @@ function clearMatchRuntime() {
   app.pendingSubSkillAim = null;
   resetShipDestructionEffects(app.destructionEffects);
   app.lastWinnerSeat = null;
+  app.lastOutcome = null;
   resultView?.reset();
 }
 
@@ -533,6 +611,7 @@ async function connectServer() {
       app.playerId = null;
       app.room = null;
       app.seat = null;
+      app.sideId = null;
       app.spectating = false;
       app.isRoomHost = false;
       app.supportsTournamentRooms = false;
@@ -583,6 +662,7 @@ function applyRoomState(message) {
   app.spectating = Boolean(message.self && message.self.spectating);
   app.isRoomHost = Boolean(message.self?.isHost);
   app.seat = app.spectating ? null : message.self ? message.self.seat : null;
+  app.sideId = app.spectating ? null : (message.self?.sideId || null);
   if (app.room && (app.room.roomId !== previousRoomId || app.spectating !== previousSpectating)) {
     clearMatchRuntime();
   }
@@ -617,6 +697,9 @@ function applyRoomState(message) {
     ui.seatValue.textContent = t("A位（左翼舰队）");
   } else if (app.seat === "B") {
     ui.seatValue.textContent = t("B位（右翼舰队）");
+  } else if (app.seat) {
+    const selfSide = message.self?.sideId ? sideLabel(message.self.sideId) : "";
+    ui.seatValue.textContent = selfSide ? `${app.seat} (${selfSide})` : app.seat;
   } else if (app.spectating) {
     ui.seatValue.textContent = t("观战");
   } else {
@@ -624,11 +707,16 @@ function applyRoomState(message) {
   }
 
   if (isFinished) {
+    if (app.room && app.room.outcome) {
+      app.lastOutcome = app.room.outcome;
+    }
     if (app.room && app.room.winnerSeat) {
       app.lastWinnerSeat = app.room.winnerSeat;
     }
-    const latestWinner = snapshotTransport.state.latestSnapshot && snapshotTransport.state.latestSnapshot.state ? snapshotTransport.state.latestSnapshot.state.winnerSeat : null;
-    resultView.show(latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
+    const latestState = snapshotTransport.state.latestSnapshot?.state || null;
+    const finalOutcome = latestState?.outcome || app.room?.outcome || app.lastOutcome || null;
+    const latestWinner = latestState ? latestState.winnerSeat : null;
+    resultView.show(finalOutcome || latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
   } else if (!canBattle && !isCountdown) {
     clearMatchRuntime();
     resultView.close();
@@ -663,6 +751,7 @@ function handleRoomClosed(message) {
   log(reason);
   app.room = null;
   app.seat = null;
+  app.sideId = null;
   app.spectating = false;
   app.isRoomHost = false;
   if (charSelect) { charSelect.hide(); charSelect = null; }
@@ -677,20 +766,39 @@ function handleRoomClosed(message) {
 }
 
 function teamBySeat(state, seat) {
-  if (!state || !state.teams) {
-    return null;
-  }
-  if (seat === "A") {
-    return state.teams.A || null;
-  }
-  if (seat === "B") {
-    return state.teams.B || null;
-  }
-  return state.teams.A || null;
+  return teamBySeatStrict(state, seat);
 }
 
-function enemySeat(seat) {
-  return seat === "A" ? "B" : "A";
+function inspectAllySeat(seat) {
+  if (isSpectatorMode() || !app.seat) {
+    app.inspectedSeat = null;
+    return false;
+  }
+  const state = latestAuthorityState() || currentBattleState();
+  if (!state) {
+    app.inspectedSeat = null;
+    return false;
+  }
+  const battleView = createBattleView({
+    state,
+    controlledSeat: app.seat,
+    inspectedSeat: app.inspectedSeat,
+    spectating: false,
+  });
+  if (!seat || seat === app.inspectedSeat || !battleView.alliedSeats.includes(seat)) {
+    app.inspectedSeat = null;
+  } else {
+    app.inspectedSeat = seat;
+    const allyTeam = battleView.teamBySeat(seat);
+    const focusShip = allyTeam?.ships
+      ? [allyTeam.ships.main, allyTeam.ships.sub1, allyTeam.ships.sub2].find((ship) => ship?.alive)
+      : null;
+    if (focusShip && (app.mobileMode || camera.zoom > CAMERA_ZOOM_MIN + 1e-3)) {
+      camera.centerCameraOn(focusShip.x, focusShip.y, true);
+    }
+  }
+  updateBattleStatus(state);
+  return true;
 }
 
 function syncShipSelectOptions(team) {
@@ -735,12 +843,14 @@ function syncPowerFromSelectedShip(team) {
   app.throttle = throttleValueForGear(gear);
 }
 
-function selectShip(shipKey, state = snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null) {
-  if (!shipKey || isSpectatorMode()) {
+function selectShip(shipKey, state = latestAuthorityState()) {
+  if (!isControlledShipKey(shipKey) || isSpectatorMode() || !app.seat) {
     return false;
   }
-  const own = teamBySeat(state, app.seat);
-  if (!own || !own.ships) {
+  // 选舰资格只看最新权威快照中的自身三舰，防止旧插值帧或淘汰状态误切舰或发指令。
+  const authorityState = latestAuthorityState() || state;
+  const own = teamBySeat(authorityState, app.seat);
+  if (!own || !own.ships || isTeamEliminated(own)) {
     return false;
   }
   const ship = own.ships[shipKey];
@@ -778,7 +888,18 @@ function updateBattleStatus(state) {
     updateSpectatorBattleStatus(state);
     return;
   }
-  const own = teamBySeat(state, app.seat);
+  const battleView = state
+    ? createBattleView({
+        state,
+        controlledSeat: app.seat,
+        inspectedSeat: app.inspectedSeat,
+        spectating: false,
+      })
+    : null;
+  if (app.inspectedSeat && (!battleView || !battleView.alliedSeats.includes(app.inspectedSeat))) {
+    app.inspectedSeat = null;
+  }
+  const own = battleView?.controlledTeam || null;
   if (!own) {
     ui.hullValue.textContent = "-";
     ui.energyValue.textContent = "-";
@@ -790,9 +911,12 @@ function updateBattleStatus(state) {
     ui.zoomInBtn.disabled = camera.zoom >= CAMERA_ZOOM_MAX - 1e-3;
     refreshSkillButtons(null);
     renderFleetRoster(ui, null, {});
+    renderAllyRoster(ui, null, {});
     return;
   }
 
+  const eliminated = isTeamEliminated(own);
+  setBattleControlsEnabled(Boolean(canControlBattle() && !eliminated));
   ui.hullValue.textContent = `${Math.round((own.hullRatio || 0) * 100)}%`;
   ui.splitValue.textContent = localizedSplitLabel(own.splitLevel);
   ui.zoneValue.textContent = t("战区 {zone}", { zone: app.selectedZoneId });
@@ -809,12 +933,13 @@ function updateBattleStatus(state) {
           Number(selectedShip.fleetMaxEnergy) || 1,
         )}`
       : t("无");
-  ui.splitOneBtn.disabled = own.splitLevel >= 1;
-  ui.splitTwoBtn.disabled = own.splitLevel < 1 || own.splitLevel >= 2;
+  ui.splitOneBtn.disabled = eliminated || own.splitLevel >= 1;
+  ui.splitTwoBtn.disabled = eliminated || own.splitLevel < 1 || own.splitLevel >= 2;
   refreshSkillButtons(own);
   renderFleetRoster(ui, own, { selectedShipKey: app.selectedShipKey, portraitColor: getFaction() });
+  renderAllyRoster(ui, battleView, { onInspectSeat: inspectAllySeat });
   syncMobileHud(ui, own, {
-    visible: app.mobileMode && Boolean(app.room && app.room.status === "running") && !app.spectating,
+    visible: app.mobileMode && Boolean(app.room && app.room.status === "running") && !app.spectating && !eliminated,
     selected: selectedShip,
     selectedShipKey: app.selectedShipKey,
     selectedZoneId: app.selectedZoneId,
@@ -850,20 +975,29 @@ function handleSnapshot(message) {
     syncPowerFromSelectedShip(ownTeam);
   }
 
+  if (app.drag && !getLatestOwnShip(app.drag.shipKey)?.canControl) {
+    app.drag = null;
+  }
+
   const phase = snapshot.state ? snapshot.state.phase : null;
+  const outcome = snapshot.state?.outcome || app.room?.outcome || null;
   const winner = snapshot.state ? snapshot.state.winnerSeat : null;
+  if (outcome) {
+    app.lastOutcome = outcome;
+  }
   if (winner) {
     app.lastWinnerSeat = winner;
   }
+  const resultPayload = outcome || app.lastOutcome || winner || app.lastWinnerSeat || null;
   if (phase !== app.lastMatchPhase) {
     app.lastMatchPhase = phase;
     if (phase === "finished") {
-      resultView.show(winner || app.lastWinnerSeat || null);
+      resultView.show(resultPayload);
     } else {
       resultView.close();
     }
   } else if (phase === "finished" && ui.overlay.classList.contains("hidden")) {
-    resultView.show(winner || app.lastWinnerSeat || null);
+    resultView.show(resultPayload);
   }
 }
 
@@ -939,12 +1073,18 @@ function handleServerMessage(raw) {
 }
 
 function sendAction(action) {
+  if (!canControlBattle()) return null;
   // 指令权限只看最新权威快照，插值中的旧状态不能放行禁控动作或本地航线预测。
-  if (SHIP_CONTROL_ACTIONS.has(action.type) && !getLatestOwnShip(action.shipKey || "main")?.canControl) return null;
+  if (SHIP_CONTROL_ACTIONS.has(action.type)) {
+    const key = action.shipKey || "main";
+    if (!isControlledShipKey(key) || !getLatestOwnShip(key)?.canControl) return null;
+  }
   if (action.type === MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL && !getLatestOwnShip("main")?.canControl) return null;
   if (action.type === MATCH_ACTION_TYPES.LAUNCH_SCOUT) {
-    const source = getLatestOwnShip(action.shipKey || "main");
-    if (isShipControlLocked(source) || source?.bunnyHaruhi?.scoutsDisabled) return null;
+    const key = action.shipKey || "main";
+    if (!isControlledShipKey(key)) return null;
+    const source = getLatestOwnShip(key);
+    if (!source?.alive || isShipControlLocked(source) || source?.bunnyHaruhi?.scoutsDisabled) return null;
   }
   return actionTransport ? actionTransport.send(action) : null;
 }
@@ -1177,8 +1317,7 @@ function getSelectedShipFromState(state) {
 }
 
 function syncAutoScoutZoneOnline() {
-  const state = currentBattleState();
-  const own = teamBySeat(state, app.seat);
+  const own = latestControlledTeam();
   if (!own?.autoScout?.enabled) {
     return null;
   }
@@ -1202,9 +1341,8 @@ function setSelectedZoneId(zoneId, { allowLog = true } = {}) {
 }
 
 function toggleAutoScoutOnline() {
-  const state = currentBattleState();
-  const own = teamBySeat(state, app.seat);
-  if (!own) {
+  const own = latestControlledTeam();
+  if (!own || isTeamEliminated(own)) {
     return null;
   }
   const enabled = !own.autoScout?.enabled;
@@ -1268,7 +1406,11 @@ function renderBattleFrame() {
   if (!state) {
     drawBackground(ctx, app.stars, elapsed || 0);
     ctx.restore();
-    if (!isTournamentPreparing()) drawNoDataHint(ctx);
+    if (snapshotTransport.state.schemaError) {
+      drawNoDataHint(ctx, snapshotTransport.state.schemaError.message);
+    } else if (!isTournamentPreparing()) {
+      drawNoDataHint(ctx);
+    }
     if (app.room?.status === "countdown") {
       drawBattleCountdown(ctx, Number(app.room.countdownEndsAt || 0) - stateSync.estimateServerNowMs());
     }
@@ -1278,23 +1420,26 @@ function renderBattleFrame() {
   }
 
   // 战场本体全部交给共享渲染层(src/battle/render.js);
-  // 在线只负责喂「插值快照 + 本地航线覆盖」合并后的显示状态
-  const ownSeat = app.seat || "A";
-  const ownTeam = teamBySeat(state, ownSeat);
-  const enemyTeam = teamBySeat(state, enemySeat(ownSeat));
+  // 在页面装配边界统一生成 BattleView，消除未知席位回退 A 与双席假设。
   const spectating = isSpectatorMode();
-  const frame = {
+  const controlledSeat = spectating ? null : app.seat;
+  const battleView = createBattleView({
     state,
-    ownTeam,
-    enemyTeam,
+    controlledSeat,
+    inspectedSeat: spectating ? null : app.inspectedSeat,
     spectating,
     radar: spectating ? null : snapshotTransport.state.latestSnapshot?.radar || null,
-    visibleEnemyIds: new Set((ownTeam && ownTeam.visibleEnemyIds) || []),
-    // 观战:按快照内各座位的选中舰高亮;对战:己方取本地选中,敌方不高亮
+  });
+  const ownTeam = battleView.controlledTeam;
+  const frame = {
+    battleView,
+    state,
+    spectating,
+    // 观战:按快照内各座位的选中舰高亮;对战:仅自己受控舰队高亮，队友与敌方不高亮
     selectedKeyForTeam: (team) =>
       spectating
         ? selectedShipKeyForSeat(state, team && team.seat)
-        : team === ownTeam
+        : team && team === ownTeam
           ? app.selectedShipKey
           : null,
     // 在此合并本地航线预测覆盖,渲染层拿到的即最终显示航线
@@ -1310,8 +1455,8 @@ function renderBattleFrame() {
   ctx.restore();
 
   // 观战立绘已移到双方展板，战场中央完整留给交战信息。
-  if (!spectating) {
-    const activeShip = ownTeam && ownTeam.ships ? ownTeam.ships[app.selectedShipKey] : null;
+  if (!spectating && ownTeam) {
+    const activeShip = ownTeam.ships ? ownTeam.ships[app.selectedShipKey] : null;
     if (activeShip && activeShip.alive) {
       drawInGamePortrait(ctx, activeShip.characterId, LOGICAL, LOGICAL, 0.14, getFaction());
     }
@@ -1513,6 +1658,7 @@ function bindUiEvents() {
       }
       app.room = null;
       app.seat = null;
+      app.sideId = null;
       app.spectating = false;
       lobbyView.updateRoomSummary();
       updateConnectionUi();
@@ -1654,22 +1800,23 @@ function bindUiEvents() {
     if (!state) {
       return;
     }
-    const ship = getSelectedShipFromState(state);
+    const authorityShip = getLatestOwnShip(app.selectedShipKey);
+    const displayShip = getSelectedShipFromState(state);
 
-    // 左键:抓取航线手柄拖拽 —— 控制点=调曲率,端点=调路径。没抓到手柄则交给 click 选战区。
+    // 左键:抓取航线手柄拖拽 —— 控制资格必须读最新权威状态，避免旧插值帧放行禁控操作。
     if (event.button === 0) {
-      if (!ship || !ship.alive || !ship.canControl) {
+      if (!authorityShip || !authorityShip.alive || !authorityShip.canControl || !displayShip) {
         return;
       }
       const ownTeam = teamBySeat(state, app.seat);
-      const route = stateSync.getDisplayRouteForShip(ownTeam, ship);
+      const route = stateSync.getDisplayRouteForShip(ownTeam, displayShip);
       if (!route) {
         return;
       }
       const pos = camera.pointerFromEvent(event);
       const handle = routeHandleAtPoint(route, pos.x, pos.y);
       if (handle) {
-        app.drag = { handle, shipKey: ship.key, lastSentAt: 0 };
+        app.drag = { handle, shipKey: authorityShip.key, lastSentAt: 0 };
       }
       return;
     }
@@ -1677,22 +1824,22 @@ function bindUiEvents() {
     // 右键:在落点创建路径点(设目标,默认曲率;之后用左键拖控制点调曲率)
     if (event.button === 2) {
       event.preventDefault();
-      if (!ship || !ship.alive || !ship.canControl) {
+      if (!authorityShip || !authorityShip.alive || !authorityShip.canControl) {
         log(t("当前舰船不可操作"));
         return;
       }
       const pos = camera.pointerFromEvent(event);
       app.pointer = pos;
       const seq = sendAction(matchActions.setRoute({
-        shipKey: ship.key,
+        shipKey: authorityShip.key,
         endX: pos.x,
         endY: pos.y,
-        throttle: throttleForShipCommand(ship),
-        anchorToMain: ship.key === "main",
+        throttle: throttleForShipCommand(authorityShip),
+        anchorToMain: authorityShip.key === "main",
       }));
       if (seq !== null) {
-        applySetRouteOverride(ship.key, seq, pos.x, pos.y);
-        log(t("{ship} 已设定航线(左键拖控制点调曲率/端点调路径)", { ship: shipDisplayName(ship) }));
+        applySetRouteOverride(authorityShip.key, seq, pos.x, pos.y);
+        log(t("{ship} 已设定航线(左键拖控制点调曲率/端点调路径)", { ship: shipDisplayName(authorityShip) }));
       }
     }
   });
@@ -1874,8 +2021,8 @@ function bindUiEvents() {
       camera.setCameraZoom(CAMERA_ZOOM_MIN);
       return;
     }
-    // 观战保留 Tab 的原生焦点导航，不沿用切舰、战区与施放快捷键。
-    if (isSpectatorMode()) return;
+    // 观战与已淘汰玩家保留 Tab 原生焦点导航，不沿用切舰、战区与施放快捷键。
+    if (isSpectatorMode() || !canControlBattle()) return;
 
     const throttleGear = throttleGearFromShortcut(event, app.throttle);
     if (throttleGear !== null) {

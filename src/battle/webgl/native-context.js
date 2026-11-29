@@ -431,8 +431,8 @@ export class NativeBattleContext {
     );
   }
 
-  drawProjectileBatch(projectiles, ownSeat) {
-    drawNativeProjectileBatch(this, projectiles, ownSeat);
+  drawProjectileBatch(projectiles, ownSeat, projectileColorBySeat = null) {
+    drawNativeProjectileBatch(this, projectiles, ownSeat, projectileColorBySeat);
   }
 
   drawRadarSweep(sourceX, sourceY, edgeX, edgeY) {

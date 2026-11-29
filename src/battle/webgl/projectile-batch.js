@@ -83,13 +83,16 @@ function appendCatPaw(context, target, projectile, angle, color) {
 
 // 弹体是3v3压力下数量增长最快的图元。所有尾迹合成一个颜色批次，所有普通弹/猫爪
 // 合成一个程序化圆点纹理批次，避免每颗弹体产生独立 draw call 或纹理上传。
-export function drawNativeProjectileBatch(context, projectiles, ownSeat) {
+export function drawNativeProjectileBatch(context, projectiles, ownSeat, projectileColorBySeat = null) {
   const tails = [];
   const bodies = [];
   for (const projectile of projectiles || []) {
     if (!projectile?.alive) continue;
+    const mappedColor = projectileColorBySeat instanceof Map && projectile.visualKind !== "cat_paw"
+      ? projectileColorBySeat.get(projectile.teamSeat)
+      : null;
     const color = parseColor(
-      projectile.color || (projectile.teamSeat === ownSeat ? "#9be8ff" : "#ffc0bd"),
+      mappedColor || projectile.color || (projectile.teamSeat === ownSeat ? "#9be8ff" : "#ffc0bd"),
     );
     color[3] *= context.state.globalAlpha;
     const dx = (projectile.targetX ?? projectile.x) - projectile.x;

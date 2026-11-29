@@ -311,3 +311,135 @@ export function renderFleetRoster(ui, own, opts = {}) {
     cell.enPct.textContent = `${energy}%`;
   }
 }
+
+// 队友只读舰况：仅展示同阵营盟友状态并切换只读查看焦点 inspectedSeat，绝不改变操控席位或自身选舰。
+export function renderAllyRoster(ui, battleView, opts = {}) {
+  const section = ui.allyFleetSection;
+  const roster = ui.allyFleetRoster;
+  const detail = ui.allyInspectDetail;
+  if (!section || !roster) {
+    return;
+  }
+  const allyEntries = !battleView || battleView.spectating
+    ? []
+    : battleView.teams.filter((entry) => entry.isAlly);
+  if (allyEntries.length === 0) {
+    section.hidden = true;
+    roster.innerHTML = "";
+    if (detail) {
+      detail.hidden = true;
+      detail.innerHTML = "";
+    }
+    return;
+  }
+
+  section.hidden = false;
+  const inspectedSeat = battleView.inspectedSeat && battleView.inspectedSeat !== battleView.controlledSeat
+    ? battleView.inspectedSeat
+    : null;
+  const onInspectSeat = typeof opts.onInspectSeat === "function" ? opts.onInspectSeat : null;
+  const existingKeys = Array.from(roster.children).map((node) => node.dataset.allySeat);
+  const nextKeys = allyEntries.map((entry) => entry.seat);
+  const structureChanged = existingKeys.length !== nextKeys.length
+    || existingKeys.some((seat, index) => seat !== nextKeys[index]);
+
+  if (structureChanged) {
+    roster.innerHTML = "";
+    for (const entry of allyEntries) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ally-fleet-btn";
+      button.dataset.allySeat = entry.seat;
+      button.setAttribute("role", "listitem");
+      const meta = document.createElement("span");
+      meta.className = "ally-fleet-meta";
+      const dot = document.createElement("span");
+      dot.className = "ally-fleet-dot";
+      const name = document.createElement("span");
+      name.className = "ally-fleet-name";
+      meta.append(dot, name);
+      const summary = document.createElement("span");
+      summary.className = "ally-fleet-summary";
+      button.append(meta, summary);
+      if (onInspectSeat) {
+        button.addEventListener("click", () => onInspectSeat(entry.seat));
+      }
+      roster.append(button);
+    }
+  }
+
+  for (let index = 0; index < allyEntries.length; index += 1) {
+    const entry = allyEntries[index];
+    const button = roster.children[index];
+    if (!button) continue;
+    const team = entry.team;
+    const aliveCount = ["main", "sub1", "sub2"].filter((key) => team?.ships?.[key]?.alive).length;
+    const hullPct = Math.round((Number(team?.hullRatio) || 0) * 100);
+    const active = inspectedSeat === entry.seat;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+    const dot = button.querySelector(".ally-fleet-dot");
+    if (dot) dot.style.background = entry.color;
+    const nameEl = button.querySelector(".ally-fleet-name");
+    if (nameEl) nameEl.textContent = `${entry.seat} · ${team?.name || entry.seat}`;
+    const summaryEl = button.querySelector(".ally-fleet-summary");
+    if (summaryEl) summaryEl.textContent = `${aliveCount}/3 · ${hullPct}%`;
+  }
+
+  if (!detail) return;
+  const inspectedEntry = inspectedSeat ? allyEntries.find((entry) => entry.seat === inspectedSeat) : null;
+  if (!inspectedEntry) {
+    detail.hidden = true;
+    detail.innerHTML = "";
+    return;
+  }
+
+  detail.hidden = false;
+  detail.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "ally-inspect-head";
+  const title = document.createElement("strong");
+  title.textContent = `${inspectedEntry.seat} · ${inspectedEntry.team?.name || inspectedEntry.seat}`;
+  const tag = document.createElement("span");
+  tag.textContent = t("只读");
+  head.append(title, tag);
+  detail.append(head);
+
+  const list = document.createElement("div");
+  list.className = "ally-inspect-ships";
+  for (const slotKey of ["main", "sub1", "sub2"]) {
+    const ship = inspectedEntry.team?.ships?.[slotKey];
+    const row = document.createElement("div");
+    row.className = "ally-inspect-ship";
+    row.dataset.slot = slotKey;
+    const dead = !ship?.alive;
+    row.classList.toggle("is-destroyed", dead);
+    const left = document.createElement("span");
+    left.textContent = `${fleetSlotLabel(slotKey)} ${ship ? shipCharacterName(ship) : "—"}`;
+    const right = document.createElement("span");
+    if (!ship) {
+      right.textContent = "—";
+    } else if (dead) {
+      right.textContent = t("已击沉");
+    } else {
+      const hpPct = Math.round((Number(ship.hp) / Math.max(1, Number(ship.maxHp))) * 100);
+      right.textContent = `${t("舰体")}${hpPct}% · ${t("能量")}${energyPercentForShip(ship)}%`;
+    }
+    row.append(left, right);
+    list.append(row);
+  }
+  for (const extra of inspectedEntry.team?.extraShips || []) {
+    if (!extra?.alive) continue;
+    const row = document.createElement("div");
+    row.className = "ally-inspect-ship";
+    row.dataset.extraShipId = String(extra.id ?? "");
+    const left = document.createElement("span");
+    left.textContent = `${t("额外")} ${shipCharacterName(extra)}`;
+    const right = document.createElement("span");
+    const hpPct = Math.round((Number(extra.hp) / Math.max(1, Number(extra.maxHp))) * 100);
+    right.textContent = `${t("舰体")}${hpPct}%`;
+    row.append(left, right);
+    list.append(row);
+  }
+  detail.append(list);
+}

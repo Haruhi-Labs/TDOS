@@ -41,6 +41,7 @@ import {
   drawMinimap,
   drawPauseOverlay,
 } from "./battle/render.js";
+import { createBattleView } from "./battle/battle-view.js";
 import {
   CAMERA_ZOOM_MIN,
   CAMERA_ZOOM_MAX,
@@ -859,15 +860,17 @@ function renderBattleState(state = app.state) {
   ); // 世界/相机空间
 
   // 战场本体全部交给共享渲染层(src/battle/render.js),单人只负责喂本地仿真状态
-  const own = state.teams?.A || null;
-  const enemy = state.teams?.B || null;
-  const frame = {
+  const battleView = createBattleView({
     state,
-    ownTeam: own,
-    enemyTeam: enemy,
+    controlledSeat: "A",
     spectating: false,
     radar: soloSession.radarForSeat("A"),
-    visibleEnemyIds: new Set((own && own.visibleEnemyIds) || []),
+  });
+  const own = battleView.controlledTeam;
+  const frame = {
+    battleView,
+    state,
+    spectating: false,
     selectedKeyForTeam: (team) => (team === own ? app.selectedShipKey : null),
     mobileMode: app.mobileMode,
     stars: app.stars,

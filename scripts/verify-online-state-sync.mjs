@@ -287,3 +287,128 @@ const cancelledBeam = sync.interpolateSnapshotState({ tick: 600, state: beamChar
 assert.equal(cancelledBeam.teams.A.beams.length, 0, "已取消的蓄力被错误补成仍在施法");
 
 console.log("在线显示状态校验通过：航线覆盖、舰船/光球/能量圈/猎杀与勇者之力特效插值、额外舰船、弹体与边界外推、双方短特效自然淡出均保持一致。");
+
+// 多舰队（四席与六席）连续插值、外推、平滑、伴随舰跨队转移与路由覆盖隔离校验。
+{
+  const seatDefs = [
+    ["P1", "side1", 100],
+    ["P2", "side1", 200],
+    ["P3", "side1", 300],
+    ["P4", "side2", 400],
+    ["P5", "side2", 500],
+    ["P6", "side2", 600],
+  ];
+  const makeMultiTeam = (seat, sideId, baseId, shiftX = 0, extras = []) => ({
+    ...team(baseId),
+    seat,
+    sideId,
+    name: `舰队-${seat}`,
+    ships: {
+      main: ship(baseId + 1, 10 + shiftX, { key: "main", y: 20 + baseId * 0.05 }),
+      sub1: ship(baseId + 2, 12 + shiftX, { key: "sub1", y: 24 + baseId * 0.05 }),
+      sub2: ship(baseId + 3, 14 + shiftX, { key: "sub2", y: 28 + baseId * 0.05 }),
+    },
+    extraShips: extras,
+  });
+  const makeMultiState = (elapsed, shiftX, extrasBySeat = {}, overrides = {}) => ({
+    schema: "multi-fleet-v1",
+    battleMode: "team_elimination",
+    formatId: "3v3",
+    seatOrder: seatDefs.map(([seat]) => seat),
+    elapsed,
+    phase: "running",
+    outcome: null,
+    projectiles: [],
+    bursts: [],
+    haruhiHeroPowerEffects: [],
+    shamisenHuntKillEffects: [],
+    koizumiBarrierImpacts: [],
+    floatingTexts: [],
+    teams: Object.fromEntries(
+      seatDefs.map(([seat, sideId, baseId]) => [
+        seat,
+        makeMultiTeam(seat, sideId, baseId, shiftX, extrasBySeat[seat] || []),
+      ]),
+    ),
+    ...overrides,
+  });
+
+  const multiApp = {
+    routeOverrides: new Map(),
+    clockReady: false,
+    clockOffsetMs: 0,
+    snapshots: [],
+    seat: "P2",
+    serverTickRate: 30,
+    interpDelayMs: 0,
+  };
+  let multiNow = 20_000;
+  const multiSync = createOnlineStateSync({
+    timeline: multiApp,
+    getSeat: () => multiApp.seat,
+    getRouteOverride: (key) => multiApp.routeOverrides.get(key),
+    nowMs: () => multiNow,
+    worldSize: 1440,
+    maxExtrapolateMs: 180,
+  });
+
+  const prev6 = makeMultiState(10, 0, {
+    P1: [ship(9001, 120, { key: "bunny_kyon", entityRole: "bunny_kyon" })],
+  });
+  prev6.teams.P5.beams = [{ id: 8801, phase: "fire", x1: 10, y1: 10, x2: 80, y2: 80, life: 0.09, maxLife: 0.26 }];
+  prev6.teams.P6.visionWaves = [{ id: 8802, emittedAt: 9, expiresAt: 10.09, speed: 200 }];
+
+  const next6 = makeMultiState(10 + 4 / 30, 20, {
+    // 伴随舰 9001 从 P1 临时策反转移至 P4。
+    P4: [ship(9001, 460, { key: "bunny_kyon", entityRole: "bunny_kyon" })],
+  }, {
+    phase: "finished",
+    outcome: { type: "win", winnerSideId: "side1", winnerSeats: ["P1", "P2", "P3"] },
+  });
+
+  const prevFrozenCopy = structuredClone(prev6);
+  const interp6 = multiSync.interpolateSnapshotState(
+    { tick: 300, state: prev6 },
+    { tick: 304, state: next6 },
+    0.25,
+  );
+  assert.deepEqual(Object.keys(interp6.teams), ["P1", "P2", "P3", "P4", "P5", "P6"], "六席插值必须保留全部席位与顺序");
+  for (const [seat, sideId, baseId] of seatDefs) {
+    assert.equal(interp6.teams[seat].sideId, sideId, `${seat} 阵营标识不得错配`);
+    assert.equal(interp6.teams[seat].ships.main.id, baseId + 1, `${seat} 主舰实体 ID 不得错配`);
+    assert.equal(interp6.teams[seat].ships.main.x, 15, `${seat} 主舰插值坐标异常`);
+  }
+  assert.equal(interp6.teams.P1.extraShips.length, 0, "策反离开的伴随舰不得在旧舰队残留");
+  assert.equal(interp6.teams.P4.extraShips.length, 1, "策反进入的新舰队应保留伴随舰");
+  assert.equal(interp6.teams.P4.extraShips[0].x, 460, "跨队转移实体不得与旧队位置混合插值");
+  assert.equal(interp6.teams.P5.beams.length, 1, "第 5 席短寿命激光在淡出期内不应提前消失");
+  assert.equal(interp6.teams.P6.visionWaves.length, 1, "第 6 席视野波在到期前不应提前消失");
+  assert.equal(interp6.phase, "finished", "阶段必须读取最新权威帧");
+  assert.deepEqual(interp6.outcome, next6.outcome, "终局结果必须读取最新权威帧且不插值");
+  assert.deepEqual(prev6, prevFrozenCopy, "六席插值不得回写源状态");
+
+  const extrap6 = multiSync.extrapolateState(prev6, 0.1);
+  assert.deepEqual(Object.keys(extrap6.teams), ["P1", "P2", "P3", "P4", "P5", "P6"], "六席外推必须保留全部席位");
+  assert.equal(extrap6.teams.P6.ships.main.x, 11, "第 6 席主舰外推位置异常");
+
+  // 本地预测航线只作用于自己受控席位 P2，不污染队友 P1 或敌方 P4。
+  multiApp.routeOverrides.set("main", {
+    route: { anchorToMain: true, p0: { x: 0, y: 0 }, p1: { x: 50, y: 50 }, p2: { x: 99, y: 99 }, t: 0 },
+  });
+  const ownOverride = multiSync.getDisplayRouteForShip(prev6.teams.P2, prev6.teams.P2.ships.main);
+  const allyNoOverride = multiSync.getDisplayRouteForShip(prev6.teams.P1, prev6.teams.P1.ships.main);
+  assert.deepEqual(ownOverride?.p2, { x: 99, y: 99 }, "自身受控席位应使用本地预测航线");
+  assert.equal(allyNoOverride, null, "本地预测航线绝不能泄漏到队友舰船");
+
+  // 连续渲染平滑：伴随舰从 P1 换队到 P4 后应立即重置平滑坐标，不跨图拖尾。
+  multiApp.snapshots = [{ tick: 300, state: prev6, serverTimeMs: 20_000, receivedAtMs: 20_000 }];
+  multiNow = 20_000;
+  const firstRender = multiSync.getRenderState();
+  assert.equal(firstRender.teams.P1.extraShips[0].x, 120);
+  multiApp.snapshots = [{ tick: 304, state: next6, serverTimeMs: 20_100, receivedAtMs: 20_100 }];
+  multiNow = 20_100;
+  const transferRender = multiSync.getRenderState();
+  assert.equal(transferRender.teams.P1.extraShips.length, 0);
+  assert.equal(transferRender.teams.P4.extraShips[0].x, 460, "伴随舰转移至新舰队后平滑缓存必须重置");
+}
+console.log("多舰队显示状态同步校验通过：六席插值/外推/平滑、跨队转移隔离与本席航线覆盖隔离一致。");
