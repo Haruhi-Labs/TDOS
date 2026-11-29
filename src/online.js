@@ -32,6 +32,7 @@ import { getFaction } from "./profile.js";
 import { createCharacterSelect, drawInGamePortrait } from "./character-select.js";
 import { startStarfield } from "./starfield.js";
 import { showConfirm } from "./confirm-dialog.js";
+import { enhanceCustomSelect } from "./custom-select.js";
 import {
   createShipDestructionEffects,
   resetShipDestructionEffects,
@@ -115,6 +116,7 @@ let spectatorView = null; // 独立观战展板，只读取房间资料和权威
 let spectatorCameraInput = null;
 let tournamentView = null;
 let statusEffectTooltip = null;
+let roomFormatDropdown = null;
 
 const SHIP_CONTROL_ACTIONS = new Set([
   MATCH_ACTION_TYPES.SET_ROUTE, MATCH_ACTION_TYPES.ROUTE_CONTROL, MATCH_ACTION_TYPES.ROUTE_END,
@@ -141,6 +143,7 @@ function cacheDom() {
   interpValue: document.getElementById("interpValue"),
   playerNameInput: document.getElementById("playerNameInput"),
   applyNameBtn: document.getElementById("applyNameBtn"),
+  roomFormatDropdown: document.getElementById("roomFormatDropdown"),
   roomFormatSelect: document.getElementById("roomFormatSelect"),
   roomFormatMeta: document.getElementById("roomFormatMeta"),
   lobbyNotice: document.getElementById("lobbyNotice"),
@@ -390,6 +393,7 @@ function syncFormatControls() {
   if (!available.includes(app.selectedFormatId)) {
     app.selectedFormatId = available[0] || "";
   }
+  const displayFormatId = app.room?.formatId || app.selectedFormatId;
   if (ui.roomFormatSelect) {
     const existing = Array.from(ui.roomFormatSelect.options).map((option) => option.value);
     const sameOptions = existing.length === available.length
@@ -403,9 +407,9 @@ function syncFormatControls() {
         ui.roomFormatSelect.append(option);
       }
     }
-    ui.roomFormatSelect.value = app.selectedFormatId;
+    ui.roomFormatSelect.value = displayFormatId;
   }
-  const format = getRoomFormat(app.selectedFormatId);
+  const format = getRoomFormat(displayFormatId);
   if (ui.roomFormatMeta) {
     if (!format) {
       ui.roomFormatMeta.textContent = t("不支持的房间玩法格式");
@@ -442,6 +446,7 @@ function updateConnectionUi() {
   ui.disconnectBtn.disabled = !app.connected;
   const lobbyActionsDisabled = !app.connected || !snapshotTransport.state.rulesetCompatible || Boolean(app.room) || !selectedFormat;
   if (ui.roomFormatSelect) ui.roomFormatSelect.disabled = lobbyActionsDisabled;
+  roomFormatDropdown?.sync();
   ui.createPublicBtn.disabled = lobbyActionsDisabled;
   ui.createPrivateBtn.disabled = lobbyActionsDisabled;
   ui.createAiRoomBtn.disabled = lobbyActionsDisabled || !selectedFormat?.supportsAi;
@@ -615,9 +620,37 @@ function resultContext() {
   }));
 }
 
-function updateEliminatedBanner(visible) {
+function updateEliminatedBanner(visible, own = null) {
   if (!ui?.battleEliminatedBanner) return;
   ui.battleEliminatedBanner.hidden = !visible;
+  if (!visible) return;
+  const title = ui.battleEliminatedBanner.querySelector("strong");
+  const detail = ui.battleEliminatedBanner.querySelector("span");
+  title.textContent = t("主副舰已击沉 · 无法继续操作");
+  if (app.room?.formatId === "ffa") {
+    const remaining = [own?.extraShips, own?.scouts, own?.wingmen]
+      .some((units) => Array.isArray(units) && units.some((unit) => unit?.alive));
+    detail.textContent = remaining
+      ? t("剩余舰机仍在交战，等待本局结果")
+      : t("己方已出局，等待其他玩家决出胜负");
+  } else {
+    detail.textContent = (app.room?.formatId || "duel") === "duel"
+      ? t("等待本局结算")
+      : t("同阵营获胜后己方仍计胜利");
+  }
+}
+
+function updateBattleDisconnectNotice() {
+  if (!ui?.battleDisconnectNotice) return;
+  const disconnected = app.room?.status === "running"
+    ? (app.room.players || []).filter((row) => row.connected === false && row.seat)
+    : [];
+  ui.battleDisconnectNotice.hidden = disconnected.length === 0;
+  if (disconnected.length > 0) {
+    ui.battleDisconnectNotice.textContent = t("参战玩家离线：{names} · 对局继续", {
+      names: disconnected.map((row) => row.name).join("、"),
+    });
+  }
 }
 
 function clearMatchRuntime() {
@@ -640,6 +673,7 @@ function clearMatchRuntime() {
   app.lastWinnerSeat = null;
   app.lastOutcome = null;
   updateEliminatedBanner(false);
+  updateBattleDisconnectNotice();
   resultView?.reset();
 }
 
@@ -669,6 +703,7 @@ function leaveRoomToLobby({ sendLeave = true, notice = null, noticeTone = "info"
   refreshSkillButtons(null);
   lobbyView.updateRoomSummary();
   updateConnectionUi();
+  updateBattleDisconnectNotice();
   setRoomHudVisible(true);
   if (notice !== null) {
     showLobbyNotice(notice, noticeTone);
@@ -809,13 +844,14 @@ function applyRoomState(message) {
 
   lobbyView.updateRoomSummary();
   updateConnectionUi();
+  updateBattleDisconnectNotice();
 
   const roomStatus = app.room ? app.room.status : null;
   const isCountdown = roomStatus === "countdown";
   const canBattle = roomStatus === "running";
   const isFinished = roomStatus === "finished";
   const showBattleView = isTournamentPreparing() || isCountdown || canBattle || isFinished;
-  setBattleControlsEnabled(Boolean(canBattle && !app.spectating && snapshotTransport.state.rulesetCompatible));
+  setBattleControlsEnabled(canControlBattle());
   setRoomHudVisible(!showBattleView);
   syncResponsiveMode();
   // 战斗页刚由 hidden 显示时,首次测量可能拿到 0 宽 → 下一帧布局就绪后再校准画布清晰度
@@ -1045,7 +1081,7 @@ function updateBattleStatus(state) {
 
   const eliminated = isTeamEliminated(own);
   setBattleControlsEnabled(Boolean(canControlBattle() && !eliminated));
-  updateEliminatedBanner(Boolean(eliminated && !app.spectating && app.room?.status === "running" && state?.phase !== "finished"));
+  updateEliminatedBanner(Boolean(eliminated && !app.spectating && app.room?.status === "running" && state?.phase !== "finished"), own);
   ui.hullValue.textContent = `${Math.round((own.hullRatio || 0) * 100)}%`;
   ui.splitValue.textContent = localizedSplitLabel(own.splitLevel);
   ui.zoneValue.textContent = t("战区 {zone}", { zone: app.selectedZoneId });
@@ -1448,7 +1484,7 @@ function syncResponsiveMode() {
     camera.releaseManual();
   }
   if (ui.mobileBattleHud) {
-    ui.mobileBattleHud.hidden = !app.mobileMode || !(app.room && app.room.status === "running") || app.spectating;
+    ui.mobileBattleHud.hidden = !app.mobileMode || !canControlBattle();
   }
   camera.resizeCanvas(); // 显示尺寸/方向变化时同步 backing store 到设备像素,保持清晰
 }
@@ -2369,11 +2405,12 @@ export function mount(root) {
     gameWrap.insertAdjacentHTML(
       "beforeend",
       `<div id="battleEliminatedBanner" class="battle-eliminated-banner" role="status" aria-live="polite" hidden>` +
-      `<strong>${t("己方舰队已全灭 · 等待本阵营决出胜负")}</strong>` +
-      `<span>${t("同阵营仍有存活队友时，阵营获胜后己方仍计胜利")}</span>` +
+      `<strong></strong><span></span>` +
       `</div>`,
     );
     ui.battleEliminatedBanner = document.getElementById("battleEliminatedBanner");
+    gameWrap.insertAdjacentHTML("beforeend", '<div id="battleDisconnectNotice" class="battle-disconnect-notice" role="status" aria-live="polite" hidden></div>');
+    ui.battleDisconnectNotice = document.getElementById("battleDisconnectNotice");
   }
   statusEffectTooltip = createStatusEffectTooltip(ui.battleView);
   camera = createBattleCamera({
@@ -2390,6 +2427,11 @@ export function mount(root) {
     },
   });
   ac = new AbortController();
+  roomFormatDropdown = enhanceCustomSelect(ui.roomFormatDropdown, {
+    signal: ac.signal,
+    listId: "room-format-options",
+    optionIdPrefix: "room-format-option",
+  });
   running = true;
   startStarfield(root.querySelector(".page-stars"), ac.signal);
   setBattleControlsEnabled(false);
@@ -2417,6 +2459,7 @@ function unmount() {
   disconnectServer();
   if (ac) ac.abort();
   ac = null;
+  roomFormatDropdown = null;
   if (charSelect && typeof charSelect.hide === "function") {
     charSelect.hide();
   }
@@ -2478,10 +2521,12 @@ function onlineTemplate() {
 
               <h2 class="lobby-card-title">${t("开房 / 加入")}</h2>
               <div class="room-format-picker">
-                <label class="room-format-field" for="roomFormatSelect">
-                  <span>${t("玩法格式")}</span>
-                  <select id="roomFormatSelect" aria-label="${t("玩法格式")}"></select>
-                </label>
+                <div class="room-format-field">
+                  <span id="roomFormatLabel">${t("玩法格式")}</span>
+                  <div id="roomFormatDropdown" class="ui-select-dropdown room-format-dropdown">
+                    <select id="roomFormatSelect" aria-labelledby="roomFormatLabel" aria-label="${t("玩法格式")}"></select>
+                  </div>
+                </div>
                 <div id="roomFormatMeta" class="room-format-meta"></div>
               </div>
               <div class="btn-row">

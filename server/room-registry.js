@@ -371,7 +371,9 @@ export function createRoomRegistry({
           sides: [...room.format.sides],
           spectatorCount: spectatorCount(room),
           hostName: host ? host.name : resultHost ? resultHost.name : "未知",
-          combatants: rows.map(({ seat, sideId, name, isBot }) => ({ seat, sideId, name, isBot })),
+          combatants: rows.map(({ seat, sideId, name, isBot, playerId }) => ({
+            seat, sideId, name, isBot, occupied: Boolean(playerId),
+          })),
           createdAt: room.createdAt,
         });
       }

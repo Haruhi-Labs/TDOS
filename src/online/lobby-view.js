@@ -426,7 +426,7 @@ export function createOnlineLobbyView({
         for (let index = 0; index < sides.length; index += 1) {
           const sideId = sides[index];
           const occupied = (room.combatants || []).filter(
-            (row) => row.sideId === sideId && row.name && row.name !== "空位",
+            (row) => row.sideId === sideId && row.occupied,
           ).length;
           const sideBtn = document.createElement("button");
           sideBtn.type = "button";

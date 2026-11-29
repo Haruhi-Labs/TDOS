@@ -1640,6 +1640,20 @@ button.toggle-active {
   font-size: 0.84rem;
   color: var(--text-soft);
 }
+.room-format-dropdown {
+  width: 100%;
+}
+.room-format-dropdown select {
+  width: 100%;
+  min-width: 0;
+}
+.room-format-dropdown .ui-select-options {
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  font-size: 0.84rem;
+}
 .room-format-meta {
   font-size: 0.76rem;
   line-height: 1.45;
@@ -1832,6 +1846,24 @@ button.toggle-active {
 .battle-eliminated-banner[hidden] { display: none; }
 .battle-eliminated-banner strong { font-size: 0.82rem; color: #ffbfc2; }
 .battle-eliminated-banner span { font-size: 0.72rem; color: #dfc0c0; }
+
+.battle-disconnect-notice {
+  position: absolute;
+  left: 50%;
+  top: 84px;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: min(460px, calc(100% - 24px));
+  padding: 6px 12px;
+  border: 1px solid #b68b4b;
+  border-radius: 6px;
+  background: #1a1820e8;
+  color: #f1d7ad;
+  font-size: 0.72rem;
+  text-align: center;
+  pointer-events: none;
+}
+.battle-disconnect-notice[hidden], #mobileBattleHud[hidden] { display: none; }
 
 .room-summary {
   border: 1px solid var(--brass-dark);
@@ -4030,35 +4062,64 @@ button.cs-mode-link { appearance: none; -webkit-appearance: none; background: no
 .ts-language-corner { gap: 0; min-width: 0; }
 .ts-language-corner > span { display: none; } /* 隐藏「语言」字样,地球图标已表意 */
 .ts-language-corner select { min-width: 80px; max-width: 132px; }
-.ts-language-dropdown { position: relative; display: inline-flex; min-width: 0; }
+.ts-language-dropdown,
+.ui-select-dropdown {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.ui-select-dropdown.is-open { z-index: 40; }
 /* 原生控件负责显示；透明交互层打开自定义菜单，避免重复维护外观。 */
-.ts-language-dropdown.is-enhanced select { pointer-events: none; }
-.ts-language-trigger {
+.ts-language-dropdown.is-enhanced select,
+.ui-select-dropdown.is-enhanced select { pointer-events: none; }
+.ui-select-dropdown.is-open select { border-color: var(--gilt); }
+.ui-select-dropdown.is-disabled select {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+.ts-language-trigger,
+.ui-select-trigger {
   position: absolute;
   inset: 0;
   opacity: 0;
   cursor: pointer;
   user-select: none;
 }
-.ts-language-dropdown:has(.ts-language-trigger:focus-visible) select {
+.ui-select-dropdown.is-disabled .ui-select-trigger {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.ts-language-dropdown:has(.ts-language-trigger:focus-visible) select,
+.ui-select-dropdown:has(.ui-select-trigger:focus-visible) select {
   outline: 1px solid var(--gilt);
   outline-offset: 2px;
 }
-.ts-language-options {
+@media (hover: hover) and (pointer: fine) {
+  .ui-select-dropdown:not(.is-disabled):hover select {
+    border-color: var(--gilt);
+  }
+}
+.ts-language-options,
+.ui-select-options {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
+  z-index: 40;
   width: max(100%, 148px);
   padding: 6px 9px 6px 6px;
   border: 1px solid var(--brass-dark);
   border-radius: 8px;
   background: var(--leather-deep);
+  box-shadow: 0 12px 26px rgba(2, 6, 14, 0.72);
   font-family: var(--font-cn);
   font-size: 0.78rem;
   letter-spacing: 0.04em;
 }
-.ts-language-options[hidden] { display: none; }
-.ts-language-option {
+.ts-language-options[hidden],
+.ui-select-options[hidden] { display: none; }
+.ts-language-option,
+.ui-select-option {
   position: relative;
   padding: 10px 26px 10px 10px;
   border-left: 2px solid transparent;
@@ -4068,13 +4129,15 @@ button.cs-mode-link { appearance: none; -webkit-appearance: none; background: no
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
-.ts-language-option[aria-selected="true"]::after {
+.ts-language-option[aria-selected="true"]::after,
+.ui-select-option[aria-selected="true"]::after {
   content: "✓";
   position: absolute;
   right: 10px;
   color: var(--gilt);
 }
-.ts-language-option.is-active {
+.ts-language-option.is-active,
+.ui-select-option.is-active {
   background: var(--menu-item-highlight);
   border-left-color: var(--gilt);
   color: var(--gilt-bright);
@@ -4082,8 +4145,10 @@ button.cs-mode-link { appearance: none; -webkit-appearance: none; background: no
   transform: translateX(3px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ts-language-option { transition: none; }
-  .ts-language-option.is-active { transform: none; }
+  .ts-language-option,
+  .ui-select-option { transition: none; }
+  .ts-language-option.is-active,
+  .ui-select-option.is-active { transform: none; }
 }
 @media (max-width: 980px) {
   .ts-lang-corner { padding: 3px 7px 3px 10px; gap: 6px; }

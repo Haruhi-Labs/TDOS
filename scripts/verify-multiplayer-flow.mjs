@@ -288,7 +288,7 @@ try {
   // ── 1. 2v2 四独立浏览器建房与开局（含触屏端、换阵营、换阵容取消就绪、越权拒绝、倒计时锁定、独立输入确认、观众隔离、运行期离房） ──
   {
     const p1 = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "队战甲", errors });
-    const p2 = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "队战乙", errors });
+    const p2 = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "空位", errors });
     const p3 = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "队战丙", errors });
     const p4 = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "队战丁", mobile: true, errors });
     const spectator = await openBrowserPlayer(browser, baseUrl, server.wsUrl, { name: "二对二观众", errors });
@@ -319,10 +319,13 @@ try {
     await cardOf(p2).locator('[data-join-side="side1"]').click();
     await p2.page.locator("#roomStagingPanel").waitFor({ state: "visible" });
     assert.equal(p2.roomState().self.sideId, "side1");
+    assert.equal(await p2.page.locator("#roomFormatSelect").inputValue(), "2v2", "加入房间后玩法格式必须显示服务端确认的格式");
     assert.equal(p2.roomState().self.isOwner, false);
     assert.equal(await p2.page.locator('[data-room-action="start"]').count(), 0, "普通队员不得显示开始对局按钮");
 
     await cardOf(p3).waitFor({ state: "visible" });
+    await until(() => p3.incoming.some((m) => m.type === "lobby" && m.rooms?.find((room) => room.roomId === roomId)?.count === 2), "第二名玩家加入后大厅更新人数");
+    assert.equal(await cardOf(p3).locator('[data-join-side="side1"]').isDisabled(), true, "昵称为占位文案的真实玩家仍应占用阵营席位");
     await cardOf(p3).locator('[data-join-side="side2"]').click();
     await p3.page.locator("#roomStagingPanel").waitFor({ state: "visible" });
     assert.equal(p3.roomState().self.sideId, "side2");
@@ -448,9 +451,12 @@ try {
     }, "四端主舰航线终点同步到权威快照");
 
     // 运行期 P2 退出房间：不提前解散房间、不误报胜利、标记已离线；全员离开后房间关闭。
+    const departingSeat = p2.roomState().self.seat;
     await p2.sendRaw({ type: "leave_room" });
-    await until(() => p1.roomState().room.players.find((row) => row.name === "队战乙")?.connected === false, "P2 运行期离房被标记为离线");
+    await until(() => p1.roomState().room.players.find((row) => row.seat === departingSeat)?.connected === false, "P2 运行期离房被标记为离线");
     assert.equal(p1.roomState().room.status, "running", "多席运行期单人离房不得直接结束或解散房间");
+    await p1.page.locator("#battleDisconnectNotice").waitFor({ state: "visible" });
+    assert.match(await p1.page.locator("#battleDisconnectNotice").textContent(), /空位.*对局继续/, "运行期离线玩家应在战场内实时显示");
 
     for (const member of [p1, p3, p4, spectator]) {
       await member.sendRaw({ type: "leave_room" });
@@ -744,8 +750,15 @@ try {
     eliminatedP1State.teams.P1.hullRatio = 0;
     push({ type: "snapshot", roomId: "res-2v2", snapshotSeq: 1, tick: 30, simTime: 1, serverTime: Date.now(), state: eliminatedP1State });
     await page.locator("#battleEliminatedBanner").waitFor({ state: "visible" });
+    assert.match(await page.locator("#battleEliminatedBanner").textContent(), /同阵营获胜后己方仍计胜利/, "组队淘汰提示应说明阵营结算");
     assert.equal(await page.locator("#battleControls").evaluate((el) => el.classList.contains("disabled-panel")), true, "淘汰后必须锁定战斗操作");
     assert.equal(await page.locator(".spectator-toolbar").isVisible(), false, "淘汰后不得自动提升为全视野观战");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.locator("#mobileBattleHud").isVisible(), false, "淘汰后旋转或调整视口不得恢复移动操作栏");
+    push({ type: "room_state", room: { ...roomObj, players: playersList.map((row) => row.seat === "P2" ? { ...row, connected: false } : row) }, self: { playerId: "id-P1", seat: "P1", sideId: "side1", spectating: false, loadout: fleets2v2[0].loadout } });
+    await page.locator("#battleDisconnectNotice").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#mobileBattleHud").isVisible(), false, "淘汰后房间状态刷新不得恢复移动操作栏");
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     const winOutcome = evaluateSideEliminationOutcome({
       elapsed: 40,
@@ -782,6 +795,7 @@ try {
     await page.locator("#lobbyView").waitFor({ state: "visible" });
     assert.equal(await page.locator("#overlay").evaluate((el) => el.classList.contains("hidden")), true);
     assert.equal(await page.locator("#battleEliminatedBanner").isVisible(), false, "返回大厅后淘汰横幅必须清空");
+    assert.equal(await page.locator("#battleDisconnectNotice").isVisible(), false, "返回大厅后离线提示必须清空");
 
     // 4b. 同帧双方全灭 → 平局。
     const drawOutcome = evaluateSideEliminationOutcome({
@@ -806,6 +820,33 @@ try {
     assert.equal(await page.locator("#overlayTitle").textContent(), "结算数据异常");
     await page.locator("#overlayActionBtn").click();
     await page.locator("#lobbyView").waitFor({ state: "visible" });
+
+    // 混战淘汰者没有队友；提示必须说明已出局，不能沿用组队文案。
+    const ffaSpawns = defaultFfaSpawns(3, DEFAULT_WORLD_SIZE);
+    const ffaFleets = fleets2v2.slice(0, 3).map((fleet, index) => ({
+      ...fleet, sideId: `side${index + 1}`, spawn: ffaSpawns[index],
+    }));
+    const ffaSim = new MatchSimulation({ mode: "pvp", battleMode: "ffa_elimination", formatId: "ffa", worldSize: DEFAULT_WORLD_SIZE, seed: 2027, fleets: ffaFleets });
+    ffaSim.update(1 / 30);
+    const ffaState = structuredClone(ffaSim.serializeState());
+    for (const key of ["main", "sub1", "sub2"]) {
+      ffaState.teams.P1.ships[key].alive = false;
+      ffaState.teams.P1.ships[key].hp = 0;
+    }
+    ffaState.teams.P1.hullRatio = 0;
+    const ffaRoom = {
+      ...roomObj, roomId: "res-ffa-eliminated", formatId: "ffa", capacity: 6,
+      players: ffaFleets.map((fleet) => ({
+        seat: fleet.seat, sideId: fleet.sideId, name: fleet.name,
+        playerId: `id-${fleet.seat}`, loadout: fleet.loadout, connected: true,
+      })),
+    };
+    push({ type: "room_state", room: ffaRoom, self: { playerId: "id-P1", seat: "P1", sideId: "side1", spectating: false, loadout: ffaFleets[0].loadout } });
+    push({ type: "snapshot", roomId: ffaRoom.roomId, snapshotSeq: 1, tick: 30, simTime: 1, serverTime: Date.now(), state: ffaState });
+    await page.locator("#battleEliminatedBanner").waitFor({ state: "visible" });
+    const ffaBanner = await page.locator("#battleEliminatedBanner").textContent();
+    assert.match(ffaBanner, /己方已出局/);
+    assert.doesNotMatch(ffaBanner, /队友|同阵营|本阵营/);
     await context.close();
 
     // 4d. 新客户端连接仅支持 duel 的旧服务端夹具：大厅只展示 duel，屏蔽未公布的多席格式。
