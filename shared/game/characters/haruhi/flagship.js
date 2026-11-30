@@ -1,4 +1,5 @@
-import { distance, linePointDistance } from "../../foundation/math.js";
+import { linePointDistance } from "../../foundation/math.js";
+import { projectileStepEnd } from "../../rules/contact-geometry.js";
 import {
   HARUHI_SUPPORTS, createSupportState, tickSupportSource,
   supportOrbGeometry, supportOtherworlderReady, triggerSupportOtherworlder,
@@ -82,28 +83,18 @@ export function triggerHaruhiOtherworlder(team) {
   return triggerSupportOtherworlder(flagshipSupportSource(team), team.match.elapsed);
 }
 
-export function projectileAbsorptionPoint(projectile, dt, orb) {
+export function projectileAbsorptionPoint(projectile, dt, orb, stepEnd = null) {
   if (!projectile?.alive || !orb) {
     return null;
   }
-  const dx = projectile.targetX - projectile.x;
-  const dy = projectile.targetY - projectile.y;
-  const remaining = Math.hypot(dx, dy);
-  if (remaining < 1e-6) {
-    return distance(projectile.x, projectile.y, orb.x, orb.y) <= orb.absorbRadius
-      ? { x: projectile.x, y: projectile.y }
-      : null;
-  }
-  const step = Math.min(remaining, Math.max(0, Number(projectile.speed) || 0) * Math.max(0, Number(dt) || 0));
-  const nextX = projectile.x + (dx / remaining) * step;
-  const nextY = projectile.y + (dy / remaining) * step;
-  const probe = linePointDistance(projectile.x, projectile.y, nextX, nextY, orb.x, orb.y);
+  const end = stepEnd ?? projectileStepEnd(projectile, dt);
+  const probe = linePointDistance(projectile.x, projectile.y, end.x, end.y, orb.x, orb.y);
   if (probe.dist > orb.absorbRadius) {
     return null;
   }
   return {
-    x: projectile.x + (nextX - projectile.x) * probe.t,
-    y: projectile.y + (nextY - projectile.y) * probe.t,
+    x: projectile.x + (end.x - projectile.x) * probe.t,
+    y: projectile.y + (end.y - projectile.y) * probe.t,
   };
 }
 

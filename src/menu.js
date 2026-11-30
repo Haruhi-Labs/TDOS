@@ -11,6 +11,7 @@ import { isMobile } from "./mobile.js";
 import { startMenuHero } from "./menu-hero.js";
 import { bindLanguageSelector, languageSelectorHTML, t } from "./i18n.js";
 import { CURRENT_VERSION_LABEL } from "./changelog/meta.js";
+import { enhanceCustomSelect } from "./custom-select.js";
 
 const ITEMS = [
   { href: "/play", no: "I", label: "单人游戏", sub: "选择战役，指挥舰队迎击 AI" },
@@ -56,104 +57,20 @@ function languageCornerHTML() {
 
 function bindMenuLanguage(root, signal) {
   const dropdown = root.querySelector(".ts-language-dropdown");
-  const select = dropdown.querySelector("select");
-  const options = Array.from(select.options);
-  const trigger = document.createElement("div");
-  trigger.className = "ts-language-trigger";
-  trigger.tabIndex = 0;
-  trigger.setAttribute("role", "combobox");
-  trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
-  trigger.setAttribute("aria-haspopup", "listbox");
-  trigger.setAttribute("aria-controls", "menu-language-options");
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.textContent = options[select.selectedIndex].textContent;
-
-  const list = document.createElement("div");
-  list.id = "menu-language-options";
-  list.className = "ts-language-options";
-  list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", select.getAttribute("aria-label"));
-  list.hidden = true;
-  const rows = options.map((option, index) => {
-    const row = document.createElement("div");
-    row.id = `menu-language-option-${option.value}`;
-    row.className = "ts-language-option";
-    row.setAttribute("role", "option");
-    row.setAttribute("aria-selected", String(option.selected));
-    row.textContent = option.textContent;
-    row.addEventListener("pointerenter", () => activate(index), { signal });
-    row.addEventListener("click", () => choose(index, false), { signal });
-    list.append(row);
-    return row;
+  enhanceCustomSelect(dropdown, {
+    signal,
+    listId: "menu-language-options",
+    optionIdPrefix: "menu-language-option",
+    triggerClassName: "ts-language-trigger",
+    listClassName: "ts-language-options",
+    optionClassName: "ts-language-option",
+    onChoose: ({ changed, restoreFocus }) => {
+      // 切换语言会重新挂载首页，将键盘焦点交还给新控件。
+      if (changed && restoreFocus) {
+        requestAnimationFrame(() => root.querySelector(".ts-language-trigger")?.focus());
+      }
+    },
   });
-  dropdown.append(trigger, list);
-  select.tabIndex = -1;
-  select.setAttribute("aria-hidden", "true");
-  dropdown.classList.add("is-enhanced");
-  let activeIndex = select.selectedIndex;
-
-  function activate(index) {
-    activeIndex = (index + rows.length) % rows.length;
-    rows.forEach((row, i) => row.classList.toggle("is-active", i === activeIndex));
-    trigger.setAttribute("aria-activedescendant", rows[activeIndex].id);
-  }
-  function open() {
-    list.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
-    activate(select.selectedIndex);
-  }
-  function close() {
-    list.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    trigger.removeAttribute("aria-activedescendant");
-  }
-  function choose(index, restoreFocus) {
-    const changed = select.selectedIndex !== index;
-    select.selectedIndex = index;
-    trigger.textContent = options[index].textContent;
-    rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === index)));
-    close();
-    if (changed) select.dispatchEvent(new Event("change", { bubbles: true }));
-    // 切换语言会重新挂载首页，将键盘焦点交还给新控件。
-    if (changed && restoreFocus) requestAnimationFrame(() => root.querySelector(".ts-language-trigger")?.focus());
-  }
-  list.addEventListener("pointerdown", (event) => event.preventDefault(), { signal });
-  trigger.addEventListener("click", () => list.hidden ? open() : close(), { signal });
-  trigger.addEventListener("keydown", (event) => {
-    event.stopPropagation();
-    if (event.key === "Tab") {
-      close();
-      return;
-    }
-    if (["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Escape"].includes(event.key)) {
-      event.preventDefault();
-      if (event.key === "Escape") close();
-      else if (event.key === "Enter" || event.key === " ") {
-        if (list.hidden) open();
-        else choose(activeIndex, true);
-      } else {
-        const wasClosed = list.hidden;
-        if (wasClosed) open();
-        if (event.key === "Home") activate(0);
-        else if (event.key === "End") activate(rows.length - 1);
-        else if (!wasClosed) activate(activeIndex + (event.key === "ArrowDown" ? 1 : -1));
-      }
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const index = options.findIndex((option) => option.textContent.toLowerCase().startsWith(event.key.toLowerCase()));
-      if (index >= 0) {
-        event.preventDefault();
-        if (list.hidden) open();
-        activate(index);
-      }
-    }
-  }, { signal });
-  dropdown.addEventListener("focusout", (event) => {
-    if (!dropdown.contains(event.relatedTarget)) close();
-  }, { signal });
-  document.addEventListener("pointerdown", (event) => {
-    if (!dropdown.contains(event.target)) close();
-  }, { signal });
-  window.addEventListener("blur", close, { signal });
 }
 
 function menuItemsHTML() {

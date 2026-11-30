@@ -97,7 +97,7 @@ export function renderCommandShip(row, ship, key, team, portraitColor) {
   const img = row.querySelector?.(".command-portrait img");
   if (!img) return;
   const character = ship?.characterId || "";
-  const color = portraitColor || (team?.seat === "B" ? "red" : "blue");
+  const color = portraitColor || ((team?.seat === "B" || team?.sideId === "side2") ? "red" : "blue");
   const asset = character ? getPortraitAssetUrl(character, color) : "";
   if (img.getAttribute("src") !== asset) {
     if (asset) img.src = asset;

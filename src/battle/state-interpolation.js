@@ -1,4 +1,5 @@
 import { clamp, lerp, shortestAngleDelta } from "../../shared/game/foundation/math.js";
+import { resolveStateSeatOrder, teamBySeatStrict } from "./battle-view.js";
 import { interpolateStatusEffects } from "./status-effect-timing.js";
 
 function clonePoint(point) {
@@ -61,6 +62,9 @@ function interpolateRoute(previous, current, ratio) {
 function interpolateShip(previous, current, ratio) {
   if (!previous || !current) {
     return current || previous || null;
+  }
+  if (previous.id !== undefined && current.id !== undefined && previous.id !== current.id) {
+    return current;
   }
 
   if (!previous.alive || !current.alive) {
@@ -270,8 +274,15 @@ function interpolateHaruhiHeroPowerList(previousList, currentList, ratio, spanSe
 }
 
 function interpolateTeam(previous, current, ratio, spanSeconds, elapsed) {
-  if (!previous || !current) {
-    return current || previous || null;
+  if (!current) {
+    return null;
+  }
+  if (
+    !previous
+    || (previous.seat && current.seat && previous.seat !== current.seat)
+    || (previous.sideId && current.sideId && previous.sideId !== current.sideId)
+  ) {
+    return { ...current };
   }
 
   return {
@@ -354,11 +365,23 @@ export function interpolateBattleState(previousState, currentState, ratio, { spa
   const safeRatio = clamp(Number(ratio) || 0, 0, 1);
   const safeSpanSeconds = Math.max(0, Number(spanSeconds) || 0);
   const elapsed = lerp(previousState.elapsed, currentState.elapsed, safeRatio);
+  const seatOrder = resolveStateSeatOrder(currentState);
+  const teams = {};
+  for (const seat of seatOrder) {
+    teams[seat] = interpolateTeam(
+      teamBySeatStrict(previousState, seat),
+      teamBySeatStrict(currentState, seat),
+      safeRatio,
+      safeSpanSeconds,
+      elapsed,
+    );
+  }
   return {
     ...currentState,
     elapsed,
     phase: currentState.phase,
-    winnerSeat: currentState.winnerSeat,
+    ...(Object.hasOwn(currentState, "winnerSeat") ? { winnerSeat: currentState.winnerSeat } : {}),
+    ...(Object.hasOwn(currentState, "outcome") ? { outcome: currentState.outcome } : {}),
     projectiles: interpolateProjectileList(
       previousState.projectiles,
       currentState.projectiles,
@@ -385,9 +408,6 @@ export function interpolateBattleState(previousState, currentState, ratio, { spa
       safeSpanSeconds,
     ),
     floatingTexts: interpolateVisualList(previousState.floatingTexts, currentState.floatingTexts, safeRatio, safeSpanSeconds),
-    teams: {
-      A: interpolateTeam(previousState.teams.A, currentState.teams.A, safeRatio, safeSpanSeconds, elapsed),
-      B: interpolateTeam(previousState.teams.B, currentState.teams.B, safeRatio, safeSpanSeconds, elapsed),
-    },
+    teams,
   };
 }

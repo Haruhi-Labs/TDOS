@@ -268,3 +268,17 @@ await import("./verify-match-outcome.mjs");
 await import("./verify-simulation-time.mjs");
 
 await import("./verify-battle-mode.mjs");
+
+await import("./verify-match-topology.mjs");
+
+await import("./verify-fleet-registry.mjs");
+
+await import("./verify-multifleet-combat.mjs");
+
+await import("./verify-multifleet-effects.mjs");
+
+await import("./verify-multifleet-bunny.mjs");
+
+await import("./verify-multifleet-ai.mjs");
+
+await import("./verify-side-outcome.mjs");

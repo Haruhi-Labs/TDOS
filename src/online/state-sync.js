@@ -1,4 +1,5 @@
 import { clamp, distance, lerp, shortestAngleDelta } from "../../shared/game/foundation/math.js";
+import { resolveStateSeatOrder, teamBySeatStrict } from "../battle/battle-view.js";
 import { advanceStatusEffects } from "../battle/status-effect-timing.js";
 import {
   advanceProjectile,
@@ -26,19 +27,23 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return clamp(y, padding, LOGICAL - padding);
   }
 
-  function getRouteForShip(ship) {
+  function getRouteForShip(team, ship) {
     if (!ship) {
       return null;
     }
-    const override = getRouteOverride(ship.key);
-    if (override && override.route) {
-      return override.route;
+    const controlledSeat = getSeat() || null;
+    const allowOverride = !team?.seat || (controlledSeat !== null && team.seat === controlledSeat);
+    if (allowOverride) {
+      const override = getRouteOverride(ship.key);
+      if (override && override.route) {
+        return override.route;
+      }
     }
     return ship.route || null;
   }
   
   function getDisplayRouteForShip(team, ship) {
-    const route = getRouteForShip(ship);
+    const route = getRouteForShip(team, ship);
     if (!route) {
       return null;
     }
@@ -66,12 +71,35 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
   
+  function extrapolateTeam(team, safeDt) {
+    if (!team) {
+      return team;
+    }
+    return {
+      ...team,
+      beams: (team.beams || []).map((beam) => advanceVisualEffect(beam, safeDt)),
+      ships: {
+        main: extrapolateShip(team.ships?.main, safeDt),
+        sub1: extrapolateShip(team.ships?.sub1, safeDt),
+        sub2: extrapolateShip(team.ships?.sub2, safeDt),
+      },
+      extraShips: Array.isArray(team.extraShips)
+        ? team.extraShips.map((ship) => extrapolateShip(ship, safeDt))
+        : [],
+    };
+  }
+
   function extrapolateState(state, dt) {
     if (!state || !state.teams) {
       return state;
     }
   
     const safeDt = clamp(dt, 0, MAX_EXTRAPOLATE_MS / 1000);
+    const seatOrder = resolveStateSeatOrder(state);
+    const teams = {};
+    for (const seat of seatOrder) {
+      teams[seat] = extrapolateTeam(teamBySeatStrict(state, seat), safeDt);
+    }
     return {
       ...state,
       elapsed: state.elapsed + safeDt,
@@ -103,32 +131,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
       floatingTexts: Array.isArray(state.floatingTexts)
         ? state.floatingTexts.map((f) => ({ ...f, life: Math.max(0, (Number(f.life) || 0) - safeDt) }))
         : state.floatingTexts,
-      teams: {
-        A: {
-          ...state.teams.A,
-          beams: (state.teams.A.beams || []).map((beam) => advanceVisualEffect(beam, safeDt)),
-          ships: {
-            main: extrapolateShip(state.teams.A.ships.main, safeDt),
-            sub1: extrapolateShip(state.teams.A.ships.sub1, safeDt),
-            sub2: extrapolateShip(state.teams.A.ships.sub2, safeDt),
-          },
-          extraShips: Array.isArray(state.teams.A.extraShips)
-            ? state.teams.A.extraShips.map((ship) => extrapolateShip(ship, safeDt))
-            : [],
-        },
-        B: {
-          ...state.teams.B,
-          beams: (state.teams.B.beams || []).map((beam) => advanceVisualEffect(beam, safeDt)),
-          ships: {
-            main: extrapolateShip(state.teams.B.ships.main, safeDt),
-            sub1: extrapolateShip(state.teams.B.ships.sub1, safeDt),
-            sub2: extrapolateShip(state.teams.B.ships.sub2, safeDt),
-          },
-          extraShips: Array.isArray(state.teams.B.extraShips)
-            ? state.teams.B.extraShips.map((ship) => extrapolateShip(ship, safeDt))
-            : [],
-        },
-      },
+      teams,
     };
   }
   
@@ -150,15 +153,15 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
   
     const cache = smoothEntities.get(entity.id);
     const seenAt = nowMs();
-    // 只有新伴随舰需要换队隔离；旧飞行器保留原平滑行为。
-    const companion = entity.entityRole === "bunny_kyon";
-    if (!cache || (companion && cache.teamSeat !== teamSeat)) {
+    // 跨舰队转移（如伴随舰策反与归还）时重置平滑缓存，避免残留旧队位置或跨越拖尾。
+    const teamChanged = Boolean(cache && teamSeat !== undefined && cache.teamSeat !== undefined && cache.teamSeat !== teamSeat);
+    if (!cache || teamChanged) {
       smoothEntities.set(entity.id, {
         x: entity.x,
         y: entity.y,
         angle: entity.angle || 0,
         seenAt,
-        ...(companion ? { teamSeat } : {}),
+        ...(teamSeat !== undefined ? { teamSeat } : {}),
       });
       return entity;
     }
@@ -170,7 +173,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
         y: entity.y,
         angle: entity.angle || 0,
         seenAt,
-        ...(companion ? { teamSeat } : {}),
+        ...(teamSeat !== undefined ? { teamSeat } : {}),
       });
       return entity;
     }
@@ -187,7 +190,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
       y,
       angle,
       seenAt,
-      ...(companion ? { teamSeat } : {}),
+      ...(teamSeat !== undefined ? { teamSeat } : {}),
     });
     return {
       ...entity,
@@ -203,18 +206,19 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     }
     const followRate = isOwnTeam ? 18 : 13;
     const teleportDistance = isOwnTeam ? 160 : 230;
+    const seat = team.seat;
     return {
       ...team,
       ships: {
-        main: smoothEntity(team.ships.main, dt, followRate, teleportDistance),
-        sub1: smoothEntity(team.ships.sub1, dt, followRate, teleportDistance),
-        sub2: smoothEntity(team.ships.sub2, dt, followRate, teleportDistance),
+        main: smoothEntity(team.ships?.main, dt, followRate, teleportDistance, seat),
+        sub1: smoothEntity(team.ships?.sub1, dt, followRate, teleportDistance, seat),
+        sub2: smoothEntity(team.ships?.sub2, dt, followRate, teleportDistance, seat),
       },
       extraShips: Array.isArray(team.extraShips)
-        ? team.extraShips.map((ship) => smoothEntity(ship, dt, followRate, teleportDistance, team.seat))
+        ? team.extraShips.map((ship) => smoothEntity(ship, dt, followRate, teleportDistance, seat))
         : [],
-      scouts: Array.isArray(team.scouts) ? team.scouts.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9)) : [],
-      wingmen: Array.isArray(team.wingmen) ? team.wingmen.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9)) : [],
+      scouts: Array.isArray(team.scouts) ? team.scouts.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9, seat)) : [],
+      wingmen: Array.isArray(team.wingmen) ? team.wingmen.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9, seat)) : [],
     };
   }
   
@@ -232,13 +236,19 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
       }
     }
   
-    const ownSeat = getSeat() || "A";
+    const controlledSeat = getSeat() || null;
+    const seatOrder = resolveStateSeatOrder(state);
+    const teams = {};
+    for (const seat of seatOrder) {
+      teams[seat] = smoothTeamState(
+        teamBySeatStrict(state, seat),
+        controlledSeat !== null && seat === controlledSeat,
+        dt,
+      );
+    }
     return {
       ...state,
-      teams: {
-        A: smoothTeamState(state.teams.A, ownSeat === "A", dt),
-        B: smoothTeamState(state.teams.B, ownSeat === "B", dt),
-      },
+      teams,
     };
   }
   

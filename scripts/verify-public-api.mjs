@@ -25,8 +25,8 @@ const contracts = new Map([
   ["../src/i18n.js", [
     "SUPPORTED_LOCALES", "bindLanguageSelector", "characterName", "characterShortName",
     "characterText", "fleetSideLabel", "formatClockTime", "formatSeconds", "getLocale", "getLocaleInfo",
-    "initI18n", "languageSelectorHTML", "localizeFloatingText", "seatLabel", "setLocale",
-    "shipCharacterName", "shipDisplayName", "skillText", "slotLabel", "splitLabel", "t", "translateServerText",
+    "initI18n", "languageSelectorHTML", "localizeFloatingText", "roomFormatLabel", "seatLabel", "setLocale",
+    "shipCharacterName", "shipDisplayName", "sideLabel", "skillText", "slotLabel", "splitLabel", "t", "translateServerText",
   ]],
   ["../src/character-presentation.js", ["characterPresentation", "skillPresentation"]],
   ["../src/character-select.js", [

@@ -15,6 +15,7 @@ import { CHARACTER_DEFS } from "../../shared/game/characters/catalog.js";
 const BLADE_QUEEN_RANGE_MULTIPLIER = CHARACTER_DEFS.asakura.subSkill.rangeMultiplier;
 import { characterShortName, localizeFloatingText, t } from "../i18n.js";
 import { drawShipDestructionEffects, syncShipDestructionEffects } from "../ship-destruction-effects.js";
+import { ensureBattleView } from "./battle-view.js";
 import { drawYukiRadar, drawYukiRadarMinimap } from "./render/radar.js";
 import {
   drawAsakuraVisionWaves,
@@ -382,13 +383,14 @@ function drawHaruhiEsperOrb(ctx, orb, still = false) {
 }
 
 // 舰船下方的科技感角色名牌:半透明深色托底 + 队伍色 HUD 顶边线 + 辉光亮字 + 字距,大写更硬朗
-// accent = 该舰队伍色(己方青/敌方红),用于边框与辉光,区分敌我
-export function drawShipNameLabel(ctx, ship, accent) {
+// accent = 该舰队伍色(己方青/敌方红或多舰队配色),用于边框与辉光,区分阵营与玩家
+export function drawShipNameLabel(ctx, ship, accent, prefixTag = "") {
   const name = characterShortName(ship.characterId, ship.characterName || ship.name || "");
   if (!name) {
     return;
   }
-  const label = String(ship.bunnyCompanion ? `${name} · ${t("伴随舰")}` : name).toUpperCase();
+  const base = ship.bunnyCompanion ? `${name} · ${t("伴随舰")}` : name;
+  const label = String(prefixTag ? `${prefixTag} · ${base}` : base).toUpperCase();
   const cx = ship.x;
   const topY = ship.y + ship.radius + 9; // 舰体正下方,避开上方血条/能量条
   const fontSize = 12;
@@ -497,8 +499,8 @@ function drawSilenceIndicator(ctx, ship) {
   ctx.restore();
 }
 
-// forceName:观战模式下双方名牌常驻(观众没有"己方",需要清楚看到每艘舰是谁)
-export function drawShip(ctx, ship, color, selected, attached, isEnemy = false, forceName = false) {
+// forceName:观战模式下全部名牌常驻(观众没有"己方",需要清楚看到每艘舰是谁)
+export function drawShip(ctx, ship, color, selected, attached, isEnemy = false, forceName = false, prefixTag = "") {
   if (!ship || !ship.alive) {
     return;
   }
@@ -558,21 +560,24 @@ export function drawShip(ctx, ship, color, selected, attached, isEnemy = false, 
   drawSilenceIndicator(ctx, ship);
   drawHaruhiHeroPowerShockIndicator(ctx, ship);
 
-  // 名牌:己方「已出列/独立」舰船常驻显示(附着编队内的副舰不显示,避免挤成一团);
+  // 名牌:己方与盟友「已出列/独立」舰船常驻显示(附着编队内的副舰不显示,避免挤成一团);
   // 敌方默认隐藏名字,仅当其角色名已永久确认(视野内施放技能或被长门雷达扫中)时才显示。
   if (forceName || (!attached && (!isEnemy || ship.nameRevealed))) {
-    drawShipNameLabel(ctx, ship, color);
+    drawShipNameLabel(ctx, ship, color, prefixTag);
   }
 }
 
-export function drawScout(ctx, scout, isOwnTeam) {
+export function drawScout(ctx, scout, isOwnTeam, customColor = null) {
   if (!scout || !scout.alive) {
     return;
   }
 
+  const strokeVision = customColor ? `${customColor}40` : (isOwnTeam ? "#8adfff40" : "#ffb7c040");
+  const fillColor = customColor || (isOwnTeam ? "#9de8ff" : "#ffb7c0");
+
   if (Number.isFinite(scout.vision) && scout.vision > 0) {
     ctx.save();
-    ctx.strokeStyle = isOwnTeam ? "#8adfff40" : "#ffb7c040";
+    ctx.strokeStyle = strokeVision;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(scout.x, scout.y, scout.vision, 0, TAU);
@@ -583,7 +588,7 @@ export function drawScout(ctx, scout, isOwnTeam) {
   ctx.save();
   ctx.translate(scout.x, scout.y);
   ctx.rotate(scout.angle || 0);
-  ctx.fillStyle = isOwnTeam ? "#9de8ff" : "#ffb7c0";
+  ctx.fillStyle = fillColor;
   ctx.beginPath();
   ctx.moveTo(5, 0);
   ctx.lineTo(0, -3);
@@ -594,14 +599,14 @@ export function drawScout(ctx, scout, isOwnTeam) {
   ctx.restore();
 }
 
-export function drawWingman(ctx, wingman, isOwnTeam) {
+export function drawWingman(ctx, wingman, isOwnTeam, customColor = null) {
   if (!wingman || !wingman.alive) {
     return;
   }
   ctx.save();
   ctx.translate(wingman.x, wingman.y);
   ctx.rotate(wingman.angle || 0);
-  ctx.fillStyle = isOwnTeam ? "#ffe7aa" : "#ffc6b3";
+  ctx.fillStyle = customColor || (isOwnTeam ? "#ffe7aa" : "#ffc6b3");
   ctx.beginPath();
   ctx.moveTo(6, 0);
   ctx.lineTo(-4, -3);
@@ -670,11 +675,13 @@ export function drawBeam(ctx, beam) {
   ctx.restore();
 }
 
-export function drawProjectile(ctx, projectile, isOwnTeam) {
+export function drawProjectile(ctx, projectile, isOwnTeam, mappedColor = null) {
   if (!projectile || !projectile.alive) {
     return;
   }
-  const color = projectile.color || (isOwnTeam ? "#9be8ff" : "#ffc0bd");
+  const color = (mappedColor && projectile.visualKind !== "cat_paw")
+    ? mappedColor
+    : (projectile.color || (isOwnTeam ? "#9be8ff" : "#ffc0bd"));
   ctx.save();
 
   // 弹道尾迹:沿飞行反方向拖一段渐隐短线,高速弹更长;让 20Hz 快照下的子弹运动读起来连贯
@@ -724,14 +731,17 @@ export function drawProjectile(ctx, projectile, isOwnTeam) {
   ctx.restore();
 }
 
-function drawProjectiles(ctx, projectiles, ownSeat) {
+function drawProjectiles(ctx, projectiles, ownSeat, projectileColorBySeat = null) {
   if (ctx?.nativeWebGL && typeof ctx.drawProjectileBatch === "function") {
-    ctx.drawProjectileBatch(projectiles, ownSeat);
+    ctx.drawProjectileBatch(projectiles, ownSeat, projectileColorBySeat);
     return;
   }
   for (const projectile of projectiles || []) {
     if (!projectile?.alive) continue;
-    drawProjectile(ctx, projectile, projectile.teamSeat === ownSeat);
+    const mappedColor = projectileColorBySeat instanceof Map
+      ? projectileColorBySeat.get(projectile.teamSeat) || null
+      : null;
+    drawProjectile(ctx, projectile, projectile.teamSeat === ownSeat, mappedColor);
   }
 }
 
@@ -918,16 +928,35 @@ export function drawSubSkillAimHint(ctx, team, pendingAim, pointer) {
   ctx.restore();
 }
 
-// 移动端小地图:战区网格 + 敌我舰点(敌方按视野裁剪,观战全显)+ 当前镜头框。
+function drawInspectedTeamFocus(ctx, team, color) {
+  if (!team?.ships) return;
+  const focusShip = [team.ships.main, team.ships.sub1, team.ships.sub2].find((ship) => ship?.alive);
+  if (!focusShip) return;
+  ctx.save();
+  ctx.strokeStyle = color || "#5ce1d6";
+  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.arc(focusShip.x, focusShip.y, (focusShip.radius || 10) + 12, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// 移动端小地图:战区网格 + 多舰队舰点(敌方按视野裁剪,观战全显)+ 当前镜头框。
 // rect 来自各模式的 minimapRect(),view 来自 currentViewState(),均为屏幕/逻辑坐标。
 export function drawMinimap(ctx, frame, rect, view) {
-  const { state, ownTeam, enemyTeam, spectating = false } = frame;
+  const battleView = ensureBattleView(frame);
+  const state = battleView.state;
   if (!frame.mobileMode || !state || !rect || !view) {
     return;
   }
+  const viewFrame = frame.battleView === battleView ? frame : { ...frame, battleView };
   const selectedKeyForTeam = frame.selectedKeyForTeam || (() => null);
-  const visibleEnemyIds = frame.visibleEnemyIds || new Set();
-  const revealAll = spectating || state.phase === "finished";
+  const waveColorBySeat = battleView.isLegacy
+    ? null
+    : new Map(battleView.teams.map((entry) => [entry.seat, entry.waveColor]));
 
   ctx.save();
   ctx.fillStyle = "#06121fda";
@@ -948,16 +977,16 @@ export function drawMinimap(ctx, frame, rect, view) {
     }
   }
 
-  const visionWaveTeams = [state.teams?.A, state.teams?.B];
   drawAsakuraVisionWavesMinimap(
     ctx,
-    visionWaveTeams,
+    battleView.orderedTeams,
     Number(state.elapsed) || 0,
     rect,
     Number(state.world?.size) || LOGICAL,
+    { waveColorBySeat },
   );
-  drawYukiRadarMinimap(ctx, frame, rect);
-  drawBunnyStages(ctx, frame, rect);
+  drawYukiRadarMinimap(ctx, viewFrame, rect);
+  drawBunnyStages(ctx, viewFrame, rect);
 
   const plotShip = (ship, color) => {
     if (!ship || !ship.alive) {
@@ -971,23 +1000,22 @@ export function drawMinimap(ctx, frame, rect, view) {
     ctx.fill();
   };
 
-  const ownSelectedKey = selectedKeyForTeam(ownTeam);
-  for (const ship of teamAllShips(ownTeam)) {
-    plotShip(ship, ship.key === ownSelectedKey ? "#ffe184" : "#79dcff");
-  }
-  const enemySelectedKey = selectedKeyForTeam(enemyTeam);
-  for (const ship of teamAllShips(enemyTeam)) {
-    if (!revealAll && !visibleEnemyIds.has(ship.id)) {
-      continue;
+  for (const entry of battleView.teams) {
+    const selectedKey = selectedKeyForTeam(entry.team);
+    const hideFogged = !battleView.isTeamVisibleWithoutFog(entry.seat);
+    for (const ship of teamAllShips(entry.team)) {
+      if (hideFogged && !battleView.isEnemyVisible(ship.id)) {
+        continue;
+      }
+      plotShip(ship, ship.key === selectedKey ? "#ffe184" : entry.minimapColor);
     }
-    plotShip(ship, ship.key === enemySelectedKey ? "#ffe184" : "#ff95a0");
   }
 
   // 小地图只补猎杀图标，不把目标加入敌舰点集合，保持“可追踪但没有真实视野”的语义。
-  drawBunnyMarkers(ctx, frame, rect);
+  drawBunnyMarkers(ctx, viewFrame, rect);
   drawShamisenHuntMarkersMinimap(
     ctx,
-    frame,
+    viewFrame,
     rect,
     Number(state.world?.size) || LOGICAL,
   );
@@ -1008,12 +1036,12 @@ export function drawMinimap(ctx, frame, rect, view) {
 }
 
 // 在线模式:快照缓冲尚未就绪时的等待提示
-export function drawNoDataHint(ctx) {
+export function drawNoDataHint(ctx, message = "") {
   ctx.save();
   ctx.fillStyle = "#c4dbf6";
   ctx.font = "16px 'Noto Sans SC', 'PingFang SC', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(t("等待网络同步数据..."), LOGICAL * 0.5, LOGICAL * 0.5);
+  ctx.fillText(message || t("等待网络同步数据..."), LOGICAL * 0.5, LOGICAL * 0.5);
   ctx.restore();
 }
 
@@ -1073,55 +1101,53 @@ export function drawPauseOverlay(ctx) {
   ctx.restore();
 }
 
-// 世界空间的整帧战场绘制(调用方已设好相机变换)。frame 字段:
-//   state              显示状态(单人=本地仿真序列化;在线=插值快照)
-//   ownTeam/enemyTeam  己方/敌方队伍(观战时 own 取 A 视角)
-//   spectating         观战:无迷雾、双方航线/视野圈、名牌常驻
-//   visibleEnemyIds    己方可见敌单位 id 集合(Set)
-//   selectedKeyForTeam(team) → 该队高亮舰 key;非观战时敌方应返回 null
-//   routeForShip(team, ship) → 该舰待显示航线(在线在此合并本地预测覆盖;缺省取 ship.route)
-//   radar              己方长门旗舰的私有雷达状态；对手与观战帧必须为空
-//   visionWaves        位于各队序列化状态中；所有视角都绘制双方，但只有施放方获得波带视野
-//   koizumiImpactWaves 位于各队序列化状态中；所有视角都绘制撞击能量波，不提供视野
-//   koizumiBarrier     位于各队序列化状态中；敌方本体不可见时，仅显示落入己方真实视野的圆弧
-//   mobileMode         移动端:不画航线曲度旋钮
-//   stars / destructionEffects / selectedZoneId / pendingSubSkillAim / pointer
+// 世界空间的整帧战场绘制(调用方已设好相机变换)。
+// 统一消费 BattleView（或由入口归一化），按注册席位遍历全部舰队、盟友、敌方与观战视角。
 export function drawBattleWorld(ctx, frame) {
-  const { state, ownTeam, enemyTeam, spectating = false } = frame;
+  const battleView = ensureBattleView(frame);
+  const state = battleView.state;
   if (!state) {
     return;
   }
+  const viewFrame = frame.battleView === battleView ? frame : { ...frame, battleView };
+  const spectating = battleView.spectating;
   const elapsed = state.elapsed || 0;
-  const visibleEnemyIds = frame.visibleEnemyIds || new Set();
-  const enemyVisible = (id) => spectating || state.phase === "finished" || visibleEnemyIds.has(id);
+  const controlledSeat = battleView.controlledSeat;
+  const controlledTeam = battleView.controlledTeam;
   const selectedKeyForTeam = frame.selectedKeyForTeam || (() => null);
   const routeForShip = frame.routeForShip || ((team, ship) => ship.route || null);
-  const ownSeat = ownTeam?.seat || "A";
-  // 观战与单人/普通对战共用内核队色，不另设观战专用色板。
-  const ownColor = ownTeam?.color || "#65d9ff";
-  const enemyColor = enemyTeam?.color || "#ff8692";
+  const waveColorBySeat = battleView.isLegacy
+    ? null
+    : new Map(battleView.teams.map((entry) => [entry.seat, entry.waveColor]));
 
   drawBackground(ctx, frame.stars, elapsed);
   drawZones(ctx, state, frame.selectedZoneId);
-  drawBunnyStages(ctx, frame);
+  drawBunnyStages(ctx, viewFrame);
   drawAsakuraVisionWaves(
     ctx,
-    [state.teams?.A, state.teams?.B],
+    battleView.orderedTeams,
     elapsed,
     Number(state.world?.size) || LOGICAL,
+    { waveColorBySeat },
   );
-  drawYukiRadar(ctx, frame);
+  drawYukiRadar(ctx, viewFrame);
 
-  const ownObserverUnits = [
-    ...teamAllShips(ownTeam),
-    ...(ownTeam?.scouts || []),
-    ...(ownTeam?.wingmen || []),
-  ].filter((unit) => unit?.alive);
+  const ownObserverUnits = controlledTeam
+    ? [
+        ...teamAllShips(controlledTeam),
+        ...(controlledTeam.scouts || []),
+        ...(controlledTeam.wingmen || []),
+      ].filter((unit) => unit?.alive)
+    : [];
   drawHaruhiHeroPowerEffects(
     ctx,
     state.haruhiHeroPowerEffects,
     (effect) => {
-      if (spectating || effect.teamSeat === ownSeat || enemyVisible(effect.casterShipId)) {
+      if (
+        battleView.revealAll
+        || battleView.isTeamVisibleWithoutFog(effect.teamSeat)
+        || battleView.isEnemyVisible(effect.casterShipId)
+      ) {
         return true;
       }
       if (effect.phase === "charge") {
@@ -1133,39 +1159,43 @@ export function drawBattleWorld(ctx, frame) {
     },
   );
 
-  drawKoizumiBarrier(ctx, ownTeam, elapsed);
-  const enemyBarrierMainId = enemyTeam?.ships?.main?.id;
-  if (spectating || (enemyBarrierMainId && enemyVisible(enemyBarrierMainId))) {
-    drawKoizumiBarrier(ctx, enemyTeam, elapsed);
-  } else {
-    drawKoizumiBarrier(ctx, enemyTeam, elapsed, {
-      visibleArcs: koizumiBarrierVisibleArcs(enemyTeam, ownTeam, elapsed),
-    });
+  for (const entry of battleView.teams) {
+    const team = entry.team;
+    const mainId = team?.ships?.main?.id;
+    if (battleView.isTeamVisibleWithoutFog(entry.seat) || (mainId && battleView.isEnemyVisible(mainId))) {
+      drawKoizumiBarrier(ctx, team, elapsed);
+    } else if (controlledTeam) {
+      drawKoizumiBarrier(ctx, team, elapsed, {
+        visibleArcs: koizumiBarrierVisibleArcs(team, controlledTeam, elapsed),
+      });
+    }
   }
 
-  // 击毁粒子:先按最新状态同步存活/触发(敌方按视野裁剪),粒子本体在世界元素之后绘制
-  syncShipDestructionEffects(frame.destructionEffects, [
-    {
-      seat: ownSeat,
-      color: ownColor,
-      ships: teamAllShips(ownTeam),
-    },
-    {
-      seat: enemyTeam?.seat || (ownSeat === "A" ? "B" : "A"),
-      color: enemyColor,
-      ships: teamAllShips(enemyTeam),
-      isVisible: (ship) => enemyVisible(ship.id),
-    },
-  ]);
+  // 击毁粒子:按最新状态同步全部舰队存活/触发(敌方按接收者视野裁剪),粒子本体在世界元素之后绘制
+  syncShipDestructionEffects(
+    frame.destructionEffects,
+    battleView.teams.map((entry) => ({
+      seat: entry.seat,
+      color: entry.color,
+      ships: teamAllShips(entry.team),
+      ...(battleView.isTeamVisibleWithoutFog(entry.seat)
+        ? {}
+        : { isVisible: (ship) => battleView.isEnemyVisible(ship.id) }),
+    })),
+  );
 
   if (spectating) {
-    drawTeamVisionCircles(ctx, state.teams?.A, "#79dcff26");
-    drawTeamVisionCircles(ctx, state.teams?.B, "#ff95a026");
+    for (const entry of battleView.teams) {
+      drawTeamVisionCircles(ctx, entry.team, entry.visionCircleColor);
+    }
   }
 
-  // 观战呈现双方完整航线；选中舰高亮，其余航线沿用低透明表现。
-  const routeTeams = spectating ? [state.teams?.A, state.teams?.B] : [ownTeam];
-  for (const team of routeTeams) {
+  // 观战呈现全部舰队完整航线；玩家模式只呈现自己受控舰队的航线。
+  const routeEntries = spectating
+    ? battleView.teams
+    : battleView.teams.filter((entry) => entry.isControlled);
+  for (const entry of routeEntries) {
+    const team = entry.team;
     if (!team || !team.ships) {
       continue;
     }
@@ -1182,66 +1212,79 @@ export function drawBattleWorld(ctx, frame) {
     }
   }
 
-  for (const beam of ownTeam?.beams || []) {
-    drawBeam(ctx, beam);
-  }
-  for (const beam of enemyTeam?.beams || []) {
-    drawBeam(ctx, beam);
-  }
-
-  drawHaruhiEsperOrb(ctx, ownTeam?.haruhiFlagship?.esperOrb);
-  for (const team of Object.values(state.teams || {})) {
-    for (const ship of Object.values(team.ships || {})) {
-      if (ship.bunnyHaruhi?.esperOrb && bunnyShipVisible(frame, team, ship)) drawHaruhiEsperOrb(ctx, ship.bunnyHaruhi.esperOrb, true);
+  for (const entry of battleView.teams) {
+    for (const beam of entry.team?.beams || []) {
+      drawBeam(ctx, beam);
     }
   }
-  const enemyMainId = enemyTeam?.ships?.main?.id;
-  if (spectating || (enemyMainId && enemyVisible(enemyMainId))) {
-    drawHaruhiEsperOrb(ctx, enemyTeam?.haruhiFlagship?.esperOrb);
+
+  for (const entry of battleView.teams) {
+    const team = entry.team;
+    const mainId = team?.ships?.main?.id;
+    if (battleView.isTeamVisibleWithoutFog(entry.seat) || (mainId && battleView.isEnemyVisible(mainId))) {
+      drawHaruhiEsperOrb(ctx, team?.haruhiFlagship?.esperOrb);
+    }
+    for (const ship of Object.values(team?.ships || {})) {
+      if (ship?.bunnyHaruhi?.esperOrb && bunnyShipVisible(viewFrame, team, ship)) {
+        drawHaruhiEsperOrb(ctx, ship.bunnyHaruhi.esperOrb, true);
+      }
+    }
   }
 
   if (Array.isArray(state.projectiles)) {
-    drawProjectiles(ctx, state.projectiles, ownSeat);
+    drawProjectiles(
+      ctx,
+      state.projectiles,
+      controlledSeat || (battleView.isLegacy ? "A" : null),
+      battleView.isLegacy ? null : battleView.projectileColorBySeat,
+    );
   }
 
-  const ownSelectedKey = selectedKeyForTeam(ownTeam);
-  for (const ship of teamAllShips(ownTeam)) {
-    if (!ship || !ship.alive) {
-      continue;
+  for (const entry of battleView.teams) {
+    const team = entry.team;
+    const selectedKey = selectedKeyForTeam(team);
+    const visibleWithoutFog = battleView.isTeamVisibleWithoutFog(entry.seat);
+    for (const ship of teamAllShips(team)) {
+      if (!ship || !ship.alive) {
+        continue;
+      }
+      if (!visibleWithoutFog && !battleView.isEnemyVisible(ship.id)) {
+        continue;
+      }
+      drawShip(
+        ctx,
+        ship,
+        entry.color,
+        ship.key === selectedKey,
+        ship.attached,
+        !visibleWithoutFog,
+        spectating,
+        entry.labelTag,
+      );
     }
-    drawShip(ctx, ship, ownColor, ship.key === ownSelectedKey, ship.attached, false, spectating);
   }
 
-  const enemySelectedKey = selectedKeyForTeam(enemyTeam);
-  for (const ship of teamAllShips(enemyTeam)) {
-    if (!ship || !ship.alive || !enemyVisible(ship.id)) {
-      continue;
+  // 猎杀方、被猎杀方与可见目标绘制标记；迷雾中只画标记，不会补画敌方舰体或名字。
+  drawBunnyMarkers(ctx, viewFrame);
+  drawShamisenHuntMarkers(ctx, viewFrame);
+
+  for (const entry of battleView.teams) {
+    const team = entry.team;
+    const visibleWithoutFog = battleView.isTeamVisibleWithoutFog(entry.seat);
+    const isFriendlyColor = battleView.isLegacy ? entry.seat === (controlledSeat || "A") : entry.isFriendly;
+    const customUnitColor = battleView.isLegacy ? null : entry.color;
+    for (const scout of team?.scouts || []) {
+      if (!visibleWithoutFog && !battleView.isEnemyVisible(scout.id)) {
+        continue;
+      }
+      drawScout(ctx, scout, isFriendlyColor, customUnitColor);
     }
-    drawShip(ctx, ship, enemyColor, ship.key === enemySelectedKey, ship.attached, true, spectating);
-  }
-
-  // 猎杀方与被猎杀方都能看见目标标记；迷雾中只画标记，不会补画敌方舰体或名字。
-  drawBunnyMarkers(ctx, frame);
-  drawShamisenHuntMarkers(ctx, frame);
-
-  for (const scout of ownTeam?.scouts || []) {
-    drawScout(ctx, scout, true);
-  }
-  for (const scout of enemyTeam?.scouts || []) {
-    if (!enemyVisible(scout.id)) {
-      continue;
+    for (const wingman of team?.wingmen || []) {
+      if (!visibleWithoutFog && !battleView.isEnemyVisible(wingman.id)) {
+        continue;
+      }
+      drawWingman(ctx, wingman, isFriendlyColor, customUnitColor);
     }
-    drawScout(ctx, scout, false);
-  }
-
-  for (const wingman of ownTeam?.wingmen || []) {
-    drawWingman(ctx, wingman, true);
-  }
-  for (const wingman of enemyTeam?.wingmen || []) {
-    if (!enemyVisible(wingman.id)) {
-      continue;
-    }
-    drawWingman(ctx, wingman, false);
   }
 
   if (Array.isArray(state.bursts)) {
@@ -1253,11 +1296,15 @@ export function drawBattleWorld(ctx, frame) {
     ctx,
     state.koizumiBarrierImpacts,
     (impact) => {
-      if (spectating || impact.teamSeat === ownSeat || impact.sourceSeat === ownSeat) {
+      if (
+        battleView.revealAll
+        || battleView.isTeamVisibleWithoutFog(impact.teamSeat)
+        || (controlledSeat !== null && impact.sourceSeat === controlledSeat)
+      ) {
         return true;
       }
-      const defendingMainId = state.teams?.[impact.teamSeat]?.ships?.main?.id;
-      return Boolean(defendingMainId && enemyVisible(defendingMainId));
+      const defendingMainId = battleView.teamBySeat(impact.teamSeat)?.ships?.main?.id;
+      return Boolean(defendingMainId && battleView.isEnemyVisible(defendingMainId));
     },
   );
   if (Array.isArray(state.floatingTexts)) {
@@ -1269,18 +1316,22 @@ export function drawBattleWorld(ctx, frame) {
   drawShipDestructionEffects(ctx, frame.destructionEffects);
   drawShamisenHuntKillEffects(ctx, state.shamisenHuntKillEffects);
 
-  // 射界倍率圈只供玩家操作；观战保留双方视野圈，避免扇区与倍率文字遮挡战场。
+  // 射界倍率圈只供玩家操作自身舰队；观战保留全部舰队视野圈，避免扇区与倍率文字遮挡战场。
   if (spectating) {
-    for (const team of [state.teams?.A, state.teams?.B]) {
-      if (!team) {
-        continue;
-      }
-      const key = selectedKeyForTeam(team);
-      drawSelectedVisionCircle(ctx, team, key);
+    for (const entry of battleView.teams) {
+      const key = selectedKeyForTeam(entry.team);
+      drawSelectedVisionCircle(ctx, entry.team, key);
     }
-  } else {
-    drawSelectedFireArc(ctx, ownTeam, ownSelectedKey);
-    drawSelectedVisionCircle(ctx, ownTeam, ownSelectedKey);
-    drawSubSkillAimHint(ctx, ownTeam, frame.pendingSubSkillAim, frame.pointer);
+  } else if (controlledTeam) {
+    const ownSelectedKey = selectedKeyForTeam(controlledTeam);
+    drawSelectedFireArc(ctx, controlledTeam, ownSelectedKey);
+    drawSelectedVisionCircle(ctx, controlledTeam, ownSelectedKey);
+    drawSubSkillAimHint(ctx, controlledTeam, frame.pendingSubSkillAim, frame.pointer);
+    if (battleView.inspectedSeat && battleView.inspectedSeat !== controlledSeat) {
+      const inspectedEntry = battleView.teamEntry(battleView.inspectedSeat);
+      if (inspectedEntry && inspectedEntry.isAlly) {
+        drawInspectedTeamFocus(ctx, inspectedEntry.team, inspectedEntry.color);
+      }
+    }
   }
 }

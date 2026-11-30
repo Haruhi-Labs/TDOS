@@ -1,5 +1,6 @@
 // 跨实体的数值、标识分配和纯辅助规则；不持有对局或实体引用。
 import { CHARACTER_DEFS } from "../characters/catalog.js";
+import { freezePlainData } from "../../data/plain-data.js";
 
 export const TAU = Math.PI * 2;
 export const BEAM_CHARGE_DURATION = 1.05;
@@ -62,6 +63,23 @@ export const TEAM_PROJECTILE_COLORS = {
   B: "#ffc0bd",
 };
 
+export const TEAM_HUNT_COLORS = Object.freeze({
+  A: "#8fe8ff",
+  B: "#ff9eb8",
+});
+
+// 非 A/B 席位按 seatOrder 下标从该固定调色板派生展示色值，不从外部配置注入。
+export const FLEET_PRESENTATION_PALETTE = freezePlainData([
+  { color: TEAM_COLORS.A, projectileColor: TEAM_PROJECTILE_COLORS.A, huntColor: TEAM_HUNT_COLORS.A },
+  { color: TEAM_COLORS.B, projectileColor: TEAM_PROJECTILE_COLORS.B, huntColor: TEAM_HUNT_COLORS.B },
+  { color: "#7ce38b", projectileColor: "#b4f2bd", huntColor: "#9ef0a9" },
+  { color: "#ffd166", projectileColor: "#ffe5a3", huntColor: "#ffdc85" },
+  { color: "#c49bff", projectileColor: "#dec7ff", huntColor: "#d3b5ff" },
+  { color: "#ff9f5a", projectileColor: "#ffc79c", huntColor: "#ffb57d" },
+  { color: "#5ce1d6", projectileColor: "#9ef0e8", huntColor: "#82ebe1" },
+  { color: "#f78fb3", projectileColor: "#fbc0d4", huntColor: "#faa7c4" },
+]);
+
 export const HARUHI_SUPPORT_ANNOUNCEMENT_KEYS = Object.freeze({
   alien: "找到了宇宙人！",
   time_traveler: "找到了未来人！",
@@ -69,7 +87,78 @@ export const HARUHI_SUPPORT_ANNOUNCEMENT_KEYS = Object.freeze({
   esper: "找到了超能力者！",
 });
 
-export function normalizeAiSeats(mode = "pvp", aiSeats) {
+export function normalizeAiSeats(mode = "pvp", aiSeats, registeredSeats, options = {}) {
+  if (registeredSeats !== undefined) {
+    if (!registeredSeats || typeof registeredSeats[Symbol.iterator] !== "function" || typeof registeredSeats === "string") {
+      throw new TypeError("已注册席位集合必须是可迭代对象");
+    }
+    const legacyNormalize = Boolean(options?.legacyNormalize);
+    const orderedSeats = [];
+    const registeredSet = new Set();
+    for (const seat of registeredSeats) {
+      if (typeof seat !== "string" || seat.length === 0) {
+        throw new TypeError("已注册席位必须是非空字符串");
+      }
+      if (!registeredSet.has(seat)) {
+        registeredSet.add(seat);
+        orderedSeats.push(seat);
+      }
+    }
+
+    const resolveCandidateSeat = (rawSeat) => {
+      if (typeof rawSeat !== "string") {
+        throw new Error(`非法 AI 席位：${String(rawSeat)} 不在已注册席位集合中`);
+      }
+      const seat = legacyNormalize ? rawSeat.trim().toUpperCase() : rawSeat;
+      if (!registeredSet.has(seat)) {
+        throw new Error(`非法 AI 席位：${rawSeat} 不在已注册席位集合中`);
+      }
+      return seat;
+    };
+
+    if (aiSeats === undefined) {
+      if (mode === "ai") {
+        if (orderedSeats.length === 2 && orderedSeats[0] === "A" && orderedSeats[1] === "B") {
+          return ["B"];
+        }
+        throw new Error("显式席位拓扑在 ai 模式下必须明确指定 aiSeats");
+      }
+      return [];
+    }
+    if (aiSeats === "all") {
+      return [...orderedSeats];
+    }
+    if (aiSeats === null) {
+      return [];
+    }
+
+    let candidates;
+    if (Array.isArray(aiSeats)) {
+      candidates = aiSeats;
+    } else if (typeof aiSeats === "object") {
+      candidates = [];
+      for (const [rawSeat, enabled] of Object.entries(aiSeats)) {
+        const seat = resolveCandidateSeat(rawSeat);
+        if (Boolean(enabled)) {
+          candidates.push(seat);
+        }
+      }
+    } else {
+      candidates = [aiSeats];
+    }
+
+    const result = [];
+    const seen = new Set();
+    for (const rawSeat of candidates) {
+      const seat = resolveCandidateSeat(rawSeat);
+      if (!seen.has(seat)) {
+        seen.add(seat);
+        result.push(seat);
+      }
+    }
+    return result;
+  }
+
   let source = aiSeats;
   if (source === undefined) {
     source = mode === "ai" ? ["B"] : [];
@@ -96,6 +185,44 @@ export function normalizeAiSeats(mode = "pvp", aiSeats) {
         .filter((seat) => seat === "A" || seat === "B"),
     ),
   );
+}
+
+// 当前版本的内置 AI 策略仅适配精确 A/B 双舰队对立拓扑；多席或非 A/B 拓扑启用 AI 时由入口明确拒绝。
+export function isSupportedAiTopology(topology) {
+  if (!topology || typeof topology !== "object") return false;
+  const seatOrder = topology.seatOrder;
+  const fleets = topology.fleets;
+  if (!Array.isArray(seatOrder) || !Array.isArray(fleets)) return false;
+  if (seatOrder.length !== 2 || fleets.length !== 2) return false;
+  if (seatOrder[0] !== "A" || seatOrder[1] !== "B") return false;
+  const [fleetA, fleetB] = fleets;
+  if (!fleetA || !fleetB || fleetA.seat !== "A" || fleetB.seat !== "B") return false;
+  return typeof fleetA.sideId === "string"
+    && typeof fleetB.sideId === "string"
+    && fleetA.sideId.length > 0
+    && fleetB.sideId.length > 0
+    && fleetA.sideId !== fleetB.sideId;
+}
+
+export function assertSupportedAiSeatsForTopology(topology, aiSeats = []) {
+  if (!topology || !Array.isArray(topology.seatOrder) || topology.seatOrder.length === 0) {
+    throw new TypeError("校验 AI 支持范围时必须提供有效的开局拓扑");
+  }
+  if (!Array.isArray(aiSeats)) {
+    throw new TypeError("aiSeats 必须是席位数组");
+  }
+  const registeredSet = new Set(topology.seatOrder);
+  for (const seat of aiSeats) {
+    if (typeof seat !== "string" || !registeredSet.has(seat)) {
+      throw new Error(`非法 AI 席位：${String(seat)} 不在已注册席位集合中`);
+    }
+  }
+  if (aiSeats.length === 0) {
+    return;
+  }
+  if (!isSupportedAiTopology(topology)) {
+    throw new Error(`当前版本不支持在多席或非 A/B 拓扑下启用 AI（请求席位：${aiSeats.join(", ")}）`);
+  }
 }
 
 let globalEntityId = 1;

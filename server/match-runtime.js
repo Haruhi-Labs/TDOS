@@ -17,8 +17,11 @@ export function createMatchRuntime({
   buildMatchResult,
   closeRoom,
   onMatchFinished = () => {},
+  onTickSample = null,
+  onLoopAdvance = null,
   finishedRoomCloseDelayMs = FINISHED_ROOM_CLOSE_DELAY_MS,
   now = Date.now,
+  highResNow = () => performance.now(),
   schedule = setTimeout,
   tickDt = TICK_DT,
   snapshotInterval = SNAPSHOT_INTERVAL,
@@ -36,6 +39,8 @@ export function createMatchRuntime({
   });
 
   function tickRooms() {
+    const tickStartMs = onTickSample ? highResNow() : 0;
+    let activeRunningRooms = 0;
     for (const room of rooms.values()) {
       const currentTime = now();
       if (
@@ -57,6 +62,7 @@ export function createMatchRuntime({
       }
 
       if (room.status === "running" && room.match) {
+        activeRunningRooms += 1;
         applyQueuedInputs(room);
         room.match.update(tickDt);
 
@@ -71,13 +77,22 @@ export function createMatchRuntime({
           sendSnapshot(room);
           sendRoomStateToMembers(room);
           broadcastLobby();
+        } else if (room.shouldCloseUncontrolledMatch(currentTime)) {
+          closeRoom(room.id, "已无玩家可继续操作，房间已关闭");
         }
       }
+    }
+    if (onTickSample && activeRunningRooms > 0) {
+      onTickSample(Math.max(0, highResNow() - tickStartMs), activeRunningRooms);
     }
   }
 
   function advanceLoop(currentTimeMs = now()) {
-    return clock.advance(currentTimeMs, tickRooms);
+    const executed = clock.advance(currentTimeMs, tickRooms);
+    if (onLoopAdvance && executed > 0) {
+      onLoopAdvance(executed);
+    }
+    return executed;
   }
 
   function runServerLoop() {

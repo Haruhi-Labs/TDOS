@@ -5,6 +5,13 @@ import {
   evaluateRulesetCompatibility,
   RULESET_VERSION,
 } from "../../shared/protocol/ruleset-version.js";
+import { ROOM_FORMAT_IDS } from "../../shared/protocol/room-formats.js";
+import {
+  LEGACY_STATE_SCHEMA,
+  SUPPORTED_STATE_SCHEMAS,
+  validateBattleStateSchema,
+} from "../battle/battle-view.js";
+import { resolveNegotiatedRoomFormats } from "./room-readiness.js";
 import { t } from "../i18n.js";
 
 export const DEFAULT_INTERP_MS = 120;
@@ -14,7 +21,17 @@ const SNAPSHOT_HISTORY_SECONDS = 6;
 const PING_INTERVAL_MS = 1000;
 const SNAPSHOT_ACK_INTERVAL_MS = 250;
 
-export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnectionUi, log, isConnected = () => false, onPlayerId = () => {} }) {
+export function createOnlineSnapshotTransport({
+  nowMs,
+  socketSend,
+  updateConnectionUi,
+  log,
+  isConnected = () => false,
+  onPlayerId = () => {},
+  allowedStateSchemas = SUPPORTED_STATE_SCHEMAS,
+  declaredRoomFormats = ROOM_FORMAT_IDS,
+  onStateSchemaError = () => {},
+}) {
   // 连接时钟、收包历史与差量基线只由传输模块持有。
   const state = { pendingPings: new Map(), pingTimer: null };
 
@@ -34,6 +51,9 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
     state.serverRulesetVersion = "";
     state.rulesetStatus = "pending";
     state.rulesetCompatible = false;
+    state.serverStateSchemas = Object.freeze([LEGACY_STATE_SCHEMA]);
+    state.serverRoomFormats = Object.freeze(["duel"]);
+    state.negotiatedRoomFormats = resolveNegotiatedRoomFormats(["duel"], declaredRoomFormats);
     state.snapshotIntervalMs = 1000 / state.serverSnapshotRate;
   }
 
@@ -44,6 +64,9 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
     state.lastSnapshotSeq = 0;
     state.decodedSnapshotState = null;
     state.decodedSnapshotSeq = 0;
+    state.activeStateSchema = null;
+    state.schemaCompatible = true;
+    state.schemaError = null;
     state.lastSnapshotAckSentAt = 0;
     state.lastAckedSnapshotSeq = 0;
     state.lastSnapshotArriveAtMs = 0;
@@ -160,6 +183,13 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
       }));
     }
     state.networkProtocolVersion = Number.isInteger(protocolVersion) && protocolVersion >= 2 ? protocolVersion : 1;
+    state.serverStateSchemas = Array.isArray(message.stateSchemas) && message.stateSchemas.length > 0
+      ? Object.freeze(message.stateSchemas.filter((item) => typeof item === "string" && item.length > 0))
+      : Object.freeze([LEGACY_STATE_SCHEMA]);
+    state.serverRoomFormats = Array.isArray(message.roomFormats)
+      ? Object.freeze(message.roomFormats.filter((item) => typeof item === "string" && item.length > 0))
+      : Object.freeze(["duel"]);
+    state.negotiatedRoomFormats = resolveNegotiatedRoomFormats(state.serverRoomFormats, declaredRoomFormats);
     if (Number.isFinite(tickRate) && tickRate >= 5) state.serverTickRate = tickRate;
     if (Number.isFinite(snapshotRate) && snapshotRate >= 2) {
       state.serverSnapshotRate = snapshotRate;
@@ -174,11 +204,19 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
       state.clockReady = true;
     }
     if (state.networkProtocolVersion >= 2) {
+      const advertisedSchemas = Array.isArray(allowedStateSchemas)
+        ? allowedStateSchemas.filter((item) => typeof item === "string" && item.length > 0)
+        : [...SUPPORTED_STATE_SCHEMAS];
+      const advertisedFormats = Array.isArray(declaredRoomFormats)
+        ? declaredRoomFormats.filter((item) => typeof item === "string" && item.length > 0)
+        : [...ROOM_FORMAT_IDS];
       socketSend({
         type: "protocol_hello",
         roomKinds: ["standard", "tournament"],
         protocolVersion: 2,
         rulesetVersion: RULESET_VERSION,
+        stateSchemas: advertisedSchemas,
+        roomFormats: advertisedFormats,
       });
     }
     updateInterpolationDelay();
@@ -243,15 +281,42 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
     if (state.snapshots.length > 260) state.snapshots.splice(0, state.snapshots.length - 260);
   }
 
+  function rejectSchemaState(validation) {
+    const schemaError = freezePlainData({
+      code: validation.code || "unsupported_state_schema",
+      schema: validation.schema ?? null,
+      message: validation.message || t("不支持的战斗状态协议版本，请刷新页面"),
+    });
+    state.schemaCompatible = false;
+    state.schemaError = schemaError;
+    state.activeStateSchema = null;
+    state.snapshots = [];
+    state.latestSnapshot = null;
+    state.decodedSnapshotState = null;
+    state.decodedSnapshotSeq = 0;
+    log(t("战斗状态协议不兼容：{message}", { message: schemaError.message }));
+    onStateSchemaError(schemaError);
+    return null;
+  }
+
   function decodeSnapshotState(message) {
     const snapshotSeq = Number(message.snapshotSeq) || 0;
     if (message.type === "snapshot") {
       if (!message.state || typeof message.state !== "object") return null;
+      const validation = validateBattleStateSchema(message.state, { allowedSchemas: allowedStateSchemas });
+      if (!validation.ok) return rejectSchemaState(validation);
       state.decodedSnapshotState = freezePlainData(message.state);
       state.decodedSnapshotSeq = snapshotSeq;
+      state.activeStateSchema = validation.schema;
+      state.schemaCompatible = true;
+      state.schemaError = null;
       return message.state;
     }
     if (message.type !== "snapshot_delta") return null;
+
+    if (!state.schemaCompatible && state.schemaError) {
+      return null;
+    }
 
     const baseSnapshotSeq = Number(message.baseSnapshotSeq) || 0;
     if (!state.decodedSnapshotState || baseSnapshotSeq !== state.decodedSnapshotSeq) {
@@ -259,8 +324,14 @@ export function createOnlineSnapshotTransport({ nowMs, socketSend, updateConnect
       return null;
     }
     try {
-      state.decodedSnapshotState = freezePlainData(applyStatePatch(state.decodedSnapshotState, message.patch ?? null));
+      const patched = applyStatePatch(state.decodedSnapshotState, message.patch ?? null);
+      const validation = validateBattleStateSchema(patched, { allowedSchemas: allowedStateSchemas });
+      if (!validation.ok) return rejectSchemaState(validation);
+      state.decodedSnapshotState = freezePlainData(patched);
       state.decodedSnapshotSeq = snapshotSeq;
+      state.activeStateSchema = validation.schema;
+      state.schemaCompatible = true;
+      state.schemaError = null;
       return state.decodedSnapshotState;
     } catch (_error) {
       state.decodedSnapshotState = null;
