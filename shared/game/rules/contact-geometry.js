@@ -9,6 +9,18 @@ export const HARUHI_OTHERWORLDER_AURA_REAR_RADIUS_MULTIPLIER = 1.45;
 export const HARUHI_OTHERWORLDER_AURA_HALF_WIDTH_RADIUS_MULTIPLIER = 2.25;
 const HARUHI_OTHERWORLDER_AURA_MIN_FORWARD_RADIUS_MULTIPLIER = 0.5;
 
+export function projectileStepEnd(projectile, dt) {
+  const dx = projectile.targetX - projectile.x;
+  const dy = projectile.targetY - projectile.y;
+  const remaining = Math.hypot(dx, dy);
+  const step = Math.max(0, Number(projectile.speed) || 0) * Math.max(0, Number(dt) || 0);
+  if (remaining < 1 || step >= remaining) return { x: projectile.targetX, y: projectile.targetY };
+  return {
+    x: projectile.x + dx / remaining * step,
+    y: projectile.y + dy / remaining * step,
+  };
+}
+
 export function haruhiRamApproachEligible(source, targetX, targetY) {
   const minimumRamSpeed = source.effectiveSpeed() * throttleForGear(HARUHI_RAM_MINIMUM_GEAR);
   if (source.speed + HARUHI_RAM_SPEED_TOLERANCE < minimumRamSpeed) {

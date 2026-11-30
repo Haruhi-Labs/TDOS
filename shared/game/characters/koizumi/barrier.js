@@ -1,6 +1,7 @@
 const states = new WeakMap();
 
 import { clamp } from "../../foundation/math.js";
+import { projectileStepEnd } from "../../rules/contact-geometry.js";
 export const KOIZUMI_BARRIER_DISABLE_SECONDS = 5;
 export const KOIZUMI_BARRIER_MAX_HITS = 15;
 
@@ -69,18 +70,6 @@ export function updateKoizumiBarrierRecovery(team) {
   states.get(team).repairedAt = team.match.elapsed;
 }
 
-function projectileStepEnd(projectile, dt) {
-  const dx = projectile.targetX - projectile.x;
-  const dy = projectile.targetY - projectile.y;
-  const remaining = Math.hypot(dx, dy);
-  const step = remaining < 1 ? remaining
-    : Math.min(remaining, Math.max(0, Number(projectile.speed) || 0) * Math.max(0, Number(dt) || 0));
-  return remaining < 1e-6 ? { x: projectile.x, y: projectile.y } : {
-    x: projectile.x + dx / remaining * step,
-    y: projectile.y + dy / remaining * step,
-  };
-}
-
 function isHostileProjectile(projectile, defendingTeam) {
   const sourceSeat = projectile?.team?.seat;
   const defendingSeat = defendingTeam?.seat;
@@ -92,14 +81,15 @@ function isHostileProjectile(projectile, defendingTeam) {
   return projectile.team !== defendingTeam;
 }
 
-export function trackKoizumiBarrierProjectileCrossing(projectile, dt, team, geometry) {
+export function trackKoizumiBarrierProjectileCrossing(projectile, end, team, geometry, frameFraction) {
   if (!projectile?.alive || !isHostileProjectile(projectile, team) || !geometry || states.get(team).remainingHits > 0) return;
-  const end = projectileStepEnd(projectile, dt);
   const main = team.ships.main;
-  const startX = projectile.x - (Number.isFinite(main.previousX) ? main.previousX : main.x);
-  const startY = projectile.y - (Number.isFinite(main.previousY) ? main.previousY : main.y);
-  const endX = end.x - main.x;
-  const endY = end.y - main.y;
+  const previousX = Number.isFinite(main.previousX) ? main.previousX : main.x;
+  const previousY = Number.isFinite(main.previousY) ? main.previousY : main.y;
+  const startX = projectile.x - previousX;
+  const startY = projectile.y - previousY;
+  const endX = end.x - (previousX + (main.x - previousX) * frameFraction);
+  const endY = end.y - (previousY + (main.y - previousY) * frameFraction);
   const radius = geometry.radius + Math.max(0, Number(projectile.radius) || 0);
   // 破盾后原边界仍参与检测；敌弹从内向外、外向内或一帧贯穿整个圆都重新计时。
   // 相对坐标同时覆盖旗舰移动导致的边界穿越，圈内飞行本身不重置计时。
@@ -262,6 +252,7 @@ export function koizumiBarrierProjectileImpact(
   dt,
   defendingTeam,
   preparedGeometry = undefined,
+  stepEnd = null,
 ) {
   // 炮弹风暴时同一队的护盾几何完全相同，允许调用方每逻辑帧只计算一次。
   const geometry = preparedGeometry === undefined
@@ -276,7 +267,7 @@ export function koizumiBarrierProjectileImpact(
   ) {
     return null;
   }
-  const end = projectileStepEnd(projectile, dt);
+  const end = stepEnd ?? projectileStepEnd(projectile, dt);
   return fixedCircleImpact(
     projectile.x,
     projectile.y,

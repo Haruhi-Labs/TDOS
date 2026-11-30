@@ -494,6 +494,56 @@ function placeShip(ship, x, y, angle = 0) {
   assert.equal(p2.koizumiBarrier.remainingHits, 0, "敌对冲撞技能应击破目标护盾");
 }
 
+// 有拦截的炮弹只重置实际飞过的破盾边界。覆盖支援球、短弹道，以及拦截后的护盾移动。
+for (const { interceptor, boundary, move = 0, crossed } of [
+  { interceptor: "haruhi", boundary: 6, crossed: false },
+  { interceptor: "koizumi", boundary: 6, crossed: false },
+  { interceptor: "koizumi", boundary: 2, crossed: true },
+  { interceptor: "koizumi", boundary: 2, move: -6, crossed: false },
+]) {
+  const topology = normalizeMatchTopology({
+    fleets: ["kyon", "yuki", "koizumi", interceptor].map((main, index) => makeFleetConfig(
+      `P${index + 1}`, index < 2 ? "side1" : "side2", { main, sub1: "asakura", sub2: "tsuruya" },
+      { x: 200 + index * 180, y: 620, facing: 0 },
+    )),
+  });
+  const { host, teams: [p1, , broken, intercepting] } = createMultiFleetEffectsHost(topology, { seed: 433 });
+  const projectileRadius = 2;
+  let startX = 600;
+  let y = 620;
+  if (interceptor === "haruhi") {
+    for (let attempt = 0; attempt < 10 && !haruhiEsperOrb(intercepting); attempt += 1) {
+      activateHaruhiFlagship(intercepting, 16, host.rng.next);
+    }
+    const orb = haruhiEsperOrb(intercepting);
+    assert.ok(orb);
+    startX = orb.x - 2;
+    y = orb.y;
+  } else {
+    const radius = koizumiBarrierGeometry(intercepting).radius;
+    placeShip(intercepting.ships.main, startX + radius + projectileRadius + 4, y);
+  }
+
+  const radius = koizumiBarrierGeometry(broken).radius;
+  const shieldX = startX + radius + projectileRadius + boundary;
+  placeShip(broken.ships.main, shieldX, y);
+  setScenarioField(broken.ships.main, "previousX", shieldX - move);
+  setScenarioField(broken.ships.main, "previousY", y);
+  for (let hit = 0; hit < KOIZUMI_BARRIER_MAX_HITS; hit += 1) {
+    consumeKoizumiBarrierHit(broken, { x: shieldX - radius, y, normalX: -1, normalY: 0 }, p1.seat);
+  }
+  const originalDeadline = broken.koizumiBarrier.disabledUntil;
+  host.elapsed = 4.99;
+  const shot = host.spawnProjectile({
+    team: p1, source: p1.ships.main, x: startX, y, targetX: startX + 10, targetY: y,
+    speed: 600, damage: 10, radius: projectileRadius,
+  });
+  assert.equal(createProjectilePhase(host).intercept(shot, TICK_DT), true);
+  assert.equal(shot.alive, false);
+  assert.equal(broken.koizumiBarrier.disabledUntil, crossed ? host.elapsed + 5 : originalDeadline,
+    `${interceptor} 拦截后只应结算实际穿过的边界（偏移 ${boundary}，护盾位移 ${move}）`);
+}
+
 // =========================================================================
 // 4. 多敌队范围接触（刀锋周期、光球冲击波、春日冲撞与勇者之力）
 // =========================================================================

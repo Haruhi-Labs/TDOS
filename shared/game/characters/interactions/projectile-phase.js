@@ -1,4 +1,5 @@
 import { distance } from "../../foundation/math.js";
+import { projectileStepEnd } from "../../rules/contact-geometry.js";
 import { consumeKoizumiBarrierHit, koizumiBarrierGeometry, koizumiBarrierProjectileImpact,
   trackKoizumiBarrierProjectileCrossing, updateKoizumiBarrierRecovery } from "../koizumi/barrier.js";
 import { haruhiEsperOrb, projectileAbsorptionPoint } from "../haruhi/flagship.js";
@@ -6,6 +7,23 @@ import { bunnyTeamSupportSources } from "../bunny-haruhi/support.js";
 import { supportOrbGeometry } from "../haruhi/support.js";
 
 const INTERCEPT_TIE_EPSILON = 1e-9;
+
+function findSupportAbsorption(projectile, dt, stepEnd, defendingTeams, orbsForTeam) {
+  let bestHit = null;
+  let bestDistance = Infinity;
+  for (const team of defendingTeams) {
+    for (const orb of orbsForTeam(team)) {
+      const hit = projectileAbsorptionPoint(projectile, dt, orb, stepEnd);
+      if (!hit) continue;
+      const travel = distance(projectile.x, projectile.y, hit.x, hit.y);
+      if (travel < bestDistance - INTERCEPT_TIE_EPSILON) {
+        bestDistance = travel;
+        bestHit = hit;
+      }
+    }
+  }
+  return bestHit;
+}
 
 export function createProjectilePhase(match) {
   // 护盾按阶段采样几何，剩余次数仍即时消费；支援几何按每颗弹体实时查询。
@@ -15,24 +33,48 @@ export function createProjectilePhase(match) {
   );
   return {
     intercept(projectile, dt) {
+      if (!projectile?.alive) return false;
       const sourceSeat = projectile?.team?.seat;
       const defendingTeams = sourceSeat ? match.enemyTeamsOf(sourceSeat) : [];
       if (!defendingTeams.length) return false;
 
-      // 保持“护盾先于支援吸收”的既有类型优先级；同类型按沿弹道最早交点选择，等距沿用注册席位顺序。
+      const stepEnd = projectileStepEnd(projectile, dt);
+      // 先选定拦截再提交副作用。护盾、普通春日支援球、兔女郎支援球依次优先，等距沿用注册席位顺序。
       let bestBarrier = null;
       for (const defendingTeam of defendingTeams) {
         const barrier = barrierGeometryBySeat.get(defendingTeam.seat);
-        const barrierImpact = koizumiBarrierProjectileImpact(projectile, dt, defendingTeam, barrier);
+        const barrierImpact = koizumiBarrierProjectileImpact(projectile, dt, defendingTeam, barrier, stepEnd);
         if (!barrierImpact) continue;
         if (!bestBarrier || barrierImpact.t < bestBarrier.impact.t - INTERCEPT_TIE_EPSILON) {
           bestBarrier = { defendingTeam, impact: barrierImpact };
         }
       }
-      const crossingDt = bestBarrier ? dt * bestBarrier.impact.t : dt;
+      let absorbedAt = null;
+      let reached = stepEnd;
+      if (bestBarrier) {
+        const { t } = bestBarrier.impact;
+        // t 是已受目标距离上限约束的线段比例。用它定位弹心，不能直接用它缩短 dt。
+        reached = {
+          x: projectile.x + (stepEnd.x - projectile.x) * t,
+          y: projectile.y + (stepEnd.y - projectile.y) * t,
+        };
+      } else {
+        absorbedAt = findSupportAbsorption(projectile, dt, stepEnd, defendingTeams, (team) => [haruhiEsperOrb(team)]);
+        if (!absorbedAt && match.bunnyHaruhiActive) {
+          absorbedAt = findSupportAbsorption(projectile, dt, stepEnd, defendingTeams,
+            (team) => bunnyTeamSupportSources(team).map(supportOrbGeometry));
+        }
+        if (absorbedAt) reached = absorbedAt;
+      }
+
+      // 拦截同时截断弹心与移动护盾的扫掠。无拦截时保留既有整帧移动护盾规则。
+      const maxTravel = Math.max(0, Number(projectile.speed) || 0) * dt;
+      const frameFraction = bestBarrier || absorbedAt
+        ? (maxTravel > 0 ? Math.min(1, distance(projectile.x, projectile.y, reached.x, reached.y) / maxTravel) : 0)
+        : 1;
       for (const defendingTeam of defendingTeams) {
         const barrier = barrierGeometryBySeat.get(defendingTeam.seat);
-        trackKoizumiBarrierProjectileCrossing(projectile, crossingDt, defendingTeam, barrier);
+        trackKoizumiBarrierProjectileCrossing(projectile, reached, defendingTeam, barrier, frameFraction);
       }
       if (bestBarrier) {
         const { defendingTeam, impact } = bestBarrier;
@@ -47,42 +89,10 @@ export function createProjectilePhase(match) {
         return true;
       }
 
-      let bestEsperHit = null;
-      let bestEsperDist = Infinity;
-      for (const defendingTeam of defendingTeams) {
-        const absorbedAt = projectileAbsorptionPoint(projectile, dt, haruhiEsperOrb(defendingTeam));
-        if (!absorbedAt) continue;
-        const dist = distance(projectile.x, projectile.y, absorbedAt.x, absorbedAt.y);
-        if (dist < bestEsperDist - INTERCEPT_TIE_EPSILON) {
-          bestEsperDist = dist;
-          bestEsperHit = absorbedAt;
-        }
-      }
-      if (bestEsperHit) {
+      if (absorbedAt) {
         projectile.discard();
-        match.spawnBurst(bestEsperHit.x, bestEsperHit.y, "#ff526f", 6);
+        match.spawnBurst(absorbedAt.x, absorbedAt.y, "#ff526f", 6);
         return true;
-      }
-
-      if (match.bunnyHaruhiActive) {
-        let bestBunnyHit = null;
-        let bestBunnyDist = Infinity;
-        for (const defendingTeam of defendingTeams) {
-          for (const source of bunnyTeamSupportSources(defendingTeam)) {
-            const absorbedAt = projectileAbsorptionPoint(projectile, dt, supportOrbGeometry(source));
-            if (!absorbedAt) continue;
-            const dist = distance(projectile.x, projectile.y, absorbedAt.x, absorbedAt.y);
-            if (dist < bestBunnyDist - INTERCEPT_TIE_EPSILON) {
-              bestBunnyDist = dist;
-              bestBunnyHit = absorbedAt;
-            }
-          }
-        }
-        if (bestBunnyHit) {
-          projectile.discard();
-          match.spawnBurst(bestBunnyHit.x, bestBunnyHit.y, "#ff526f", 6);
-          return true;
-        }
       }
       return false;
     },
