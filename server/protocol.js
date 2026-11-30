@@ -56,6 +56,7 @@ const MESSAGE_CODES = {
   "有玩家离开房间，倒计时已取消": "player_left",
   "有玩家断开连接，倒计时已取消": "player_disconnected",
   "所有参战玩家已离线，房间已关闭": "all_players_left",
+  "已无玩家可继续操作，房间已关闭": "no_controllable_fleet",
   "无法恢复或接管已离线的席位": "seat_reclaim_unsupported",
 
   "房间已关闭": "room_closed",

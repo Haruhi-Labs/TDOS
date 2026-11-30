@@ -1,6 +1,7 @@
 import { copyPlainData, freezePlainData } from "../shared/data/plain-data.js";
 import { readonlyIdSet } from "../shared/data/readonly-id-set.js";
 import { getRoomFormat } from "../shared/protocol/room-formats.js";
+import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "./config.js";
 
 class SnapshotSchedule {
   #elapsed = 0;
@@ -35,6 +36,7 @@ export class Room {
   #spectators;
   #disconnectedSeats;
   #matchRoster;
+  #uncontrolledSince = null;
   #schedule = new SnapshotSchedule();
 
   constructor({
@@ -242,6 +244,7 @@ export class Room {
     this.#state.result = null;
     this.#disconnectedSeats = readonlyIdSet([]);
     this.#matchRoster = matchRoster ? freezePlainData(copyPlainData(matchRoster)) : null;
+    this.#uncontrolledSince = null;
     return true;
   }
 
@@ -250,6 +253,20 @@ export class Room {
     this.#state.status = "running";
     this.#state.countdownEndsAt = null;
     return true;
+  }
+
+  shouldCloseUncontrolledMatch(now) {
+    if (this.formatId === "duel" || this.status !== "running" || this.match?.phase !== "running") return false;
+    // 按存活的主副舰区分已淘汰席位与暂时禁控席位，给还能自动行动的舰机留出结算时间。
+    const hasPlayerFleet = this.seatOrder.some((seat) => (
+      this.#seats[seat] && this.match.teamBySeat(seat)?.getPlayerShips().some((ship) => ship.alive)
+    ));
+    if (hasPlayerFleet) {
+      this.#uncontrolledSince = null;
+      return false;
+    }
+    this.#uncontrolledSince ??= now;
+    return now - this.#uncontrolledSince >= UNCONTROLLED_ROOM_CLOSE_DELAY_MS;
   }
 
   finish(now, delay, buildResult) {

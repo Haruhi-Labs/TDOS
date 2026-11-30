@@ -77,6 +77,8 @@ export function createMatchRuntime({
           sendSnapshot(room);
           sendRoomStateToMembers(room);
           broadcastLobby();
+        } else if (room.shouldCloseUncontrolledMatch(currentTime)) {
+          closeRoom(room.id, "已无玩家可继续操作，房间已关闭");
         }
       }
     }

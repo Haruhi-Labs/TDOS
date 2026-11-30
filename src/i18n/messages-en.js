@@ -988,6 +988,7 @@ export const EN_MESSAGES = {
     "有玩家离开房间，倒计时已取消": "A player left the room; countdown cancelled",
     "有玩家断开连接，倒计时已取消": "A player disconnected; countdown cancelled",
     "所有参战玩家已离线，房间已关闭": "All players went offline; room closed",
+    "已无玩家可继续操作，房间已关闭": "The room was closed because no player could continue the match.",
     "无法恢复或接管已离线的席位": "Offline seats cannot be reclaimed or taken over",
     "服务器连接数已满": "Server connection limit reached",
     "服务器房间数已满": "Server room limit reached",
