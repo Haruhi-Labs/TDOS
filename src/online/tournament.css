@@ -7,6 +7,8 @@
 .tournament-side-actions { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
 .tournament-preparation button { min-height: 38px; padding: 7px 13px; font-size: .8rem; }
 .tournament-preparation [aria-pressed="true"] { color: #abdfbd; border-color: #568e70; background: #243b31; }
+.tournament-error { margin: 10px 0 0; color: #ffc1bf; font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; }
+.tournament-error:empty { margin: 0; }
 .tournament-hint { margin: 16px 0 0; color: var(--text-muted); font-size: .7rem; line-height: 1.5; }
 .tournament-waiting .spectator-camera-controls,
 .tournament-waiting .spectator-toolbar time,

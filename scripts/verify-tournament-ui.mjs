@@ -55,7 +55,7 @@ try {
   await new Promise((done) => probe.close(done));
   service = spawn(process.execPath, ["server/server.js"], {
     cwd: resolve(import.meta.dirname, ".."),
-    env: { PATH: process.env.PATH, PORT: String(port), STATS_DATA_DIR: dataDir, NETWORK_METRICS_INTERVAL_MS: "60000" },
+    env: { PATH: process.env.PATH, PORT: String(port), STATS_DATA_DIR: dataDir, NETWORK_METRICS_INTERVAL_MS: "60000", MAX_STREAM_CAPACITY_UNITS: "6" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -200,12 +200,29 @@ try {
   await b.page.setViewportSize({ width: 390, height: 844 });
   await a.page.setViewportSize({ width: 1440, height: 900 });
   await host.page.setViewportSize({ width: 1440, height: 900 });
+  // 两名选手、主持和两名观众共需 7 单位。移除临时观众后，仍可从同一准备台重试开赛。
+  const extraObserver = await enter("临时观众");
+  await roomCard(extraObserver.page).getByRole("button", { name: "观战", exact: true }).click();
+  await until(() => host.state().room.spectatorCount === 3, "临时观众已占用开赛流容量");
+  const startButton = host.page.getByRole("button", { name: "开始比赛", exact: true });
+  const preparationAlert = host.page.locator(".tournament-preparation").getByRole("alert", { includeHidden: true });
+  await startButton.click();
+  await until(() => host.incoming.some((m) => m.code === "server_stream_capacity_limit"), "服务器拒绝开赛");
+  await preparationAlert.getByText("服务器实时流容量已满", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(host.state().room.status, "waiting");
+  assert.equal(await host.page.locator("#lobbyView").isVisible(), false);
+  await assertLayout(host.page, 320, 568);
+  await host.page.setViewportSize({ width: 1440, height: 900 });
+  await extraObserver.context.close();
+  await until(() => host.state().room.spectatorCount === 2, "临时观众离房释放容量");
+  assert.equal(await preparationAlert.textContent(), "服务器实时流容量已满", "无关房间状态刷新不能抹掉开赛错误");
   // 就绪后仍可打开选角；主持开赛时自动关闭，避免遮挡正式战场。
   await a.page.getByRole("button", { name: "更换阵容", exact: true }).click();
   await a.page.locator(".cs-screen.visible").waitFor();
   const beforeStart = Date.now();
-  await host.page.getByRole("button", { name: "开始比赛", exact: true }).click();
+  await startButton.click();
   await until(() => host.state().room.status === "countdown", "主持发起倒计时");
+  assert.equal(await preparationAlert.textContent(), "", "重试或退出准备阶段时清除旧错误");
   const countdown = host.state();
   assert.ok(countdown.room.countdownEndsAt - beforeStart >= 2950 && countdown.room.countdownEndsAt - countdown.receivedAt <= 3050, "开赛必须包含完整3秒倒计时");
   await a.page.locator(".cs-screen").waitFor({ state: "detached" });
@@ -228,7 +245,7 @@ try {
   await observer.page.locator("#createTournamentBtn").waitFor({ state: "visible" });
   assert.equal(await observer.page.locator(".tournament-preparation").isVisible(), false);
   assert.deepEqual(errors, [], "比赛房交互不得有页面错误");
-  console.log("比赛房验收通过：四客户端独立入房、赛前观战、真实换阵容/就绪、越权拒绝、3秒静止倒计时、开赛切换、断线回收与八种视口。");
+  console.log("比赛房验收通过：独立入房、赛前观战、换阵容与就绪、容量拒绝反馈与重试、3秒静止倒计时、断线回收及多视口。");
 } finally {
   await browser?.close();
   await vite?.close();

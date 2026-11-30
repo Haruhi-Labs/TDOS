@@ -386,6 +386,11 @@ function showLobbyNotice(message, tone = "info") {
   ui.lobbyNotice.classList.add(tone === "error" ? "notice-error" : "notice-info");
 }
 
+function showRoomError(message) {
+  if (isTournamentPreparing()) tournamentView.showError(message);
+  else showLobbyNotice(message, "error");
+}
+
 function syncFormatControls() {
   const available = Array.isArray(snapshotTransport?.state?.negotiatedRoomFormats)
     ? [...snapshotTransport.state.negotiatedRoomFormats]
@@ -1213,7 +1218,7 @@ function handleServerMessage(raw) {
     setBattleControlsEnabled(false);
     updateConnectionUi();
     const mismatchMsg = t("规则版本不兼容：客户端与服务器无法进入同一场对战");
-    showLobbyNotice(mismatchMsg, "error");
+    showRoomError(mismatchMsg);
     log(mismatchMsg);
     return;
   }
@@ -1247,7 +1252,7 @@ function handleServerMessage(raw) {
 
   if (type === "error") {
     const errorText = translateServerText(message.message || t("未知错误"), message.code);
-    showLobbyNotice(errorText, "error");
+    showRoomError(errorText);
     log(t("错误：{message}", { message: errorText }));
     return;
   }
