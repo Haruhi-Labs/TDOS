@@ -14,7 +14,7 @@ concurrency:
 jobs:
   verify:
     name: 完整候选校验
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +60,7 @@ jobs:
     name: 部署 dev 到测试服
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: staging
