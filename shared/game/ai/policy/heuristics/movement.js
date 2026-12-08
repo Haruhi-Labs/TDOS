@@ -2,6 +2,7 @@
 // 每个算法显式声明事实和查询输入；执行算法按需重读动作后的事实。
 import { clamp, distance } from "../../../foundation/math.js";
 import { throttleForGear } from "../../../rules/throttle.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 import { bunnyStageRoute } from "../tactics/bunny-stage.js";
 import { applyKoizumiBarrierMainStrategy, clampPointToAnchorRadius, keepDirectiveInsideKoizumiBarrier } from "../tactics/character-counterplay.js";
 import { planShamisenHuntFormation } from "../tactics/shamisen-hunt.js";
@@ -92,6 +93,7 @@ export const movementMethods = {
     obs: readObs,
     projectContact: capProjectContact,
     rememberedMain: readRememberedMain,
+    rememberedMainFor: capRememberedMainFor,
     selectEnemyFocus: capSelectEnemyFocus,
     primaryEnemyEstimate: capPrimaryEnemyEstimate,
     issueShipRoute: capIssueShipRoute,
@@ -108,13 +110,16 @@ export const movementMethods = {
 
     for (const ship of activeOrbs) {
       const barrier = context?.barrierTactics?.enemy;
+      const rawBarrierMain = readObs().privileged
+        ? readRememberedMain()
+        : capRememberedMainFor(context?.focus);
       const knownBarrierMain = barrier?.active
-        ? capProjectContact(readRememberedMain(), 0.8)
+        ? capProjectContact(rawBarrierMain, 0.8)
         : null;
       const estimate = knownBarrierMain
         ? { ...knownBarrierMain, x: barrier.x, y: barrier.y }
         : capSelectEnemyFocus(ship) || context?.focus || capPrimaryEnemyEstimate();
-      if (!estimate || estimate.source === "spawn") continue;
+      if (!estimate || isNonContactPrior(estimate)) continue;
       const dist = distance(ship.x, ship.y, estimate.x, estimate.y);
       const cruiseSpeed = Math.max(120, Number(ship.koizumiOrb.cruiseSpeed) || 164);
       const leadSeconds = clamp(dist / cruiseSpeed, 0.16, 0.72);
@@ -177,7 +182,7 @@ export const movementMethods = {
     const sectorPlan = ((mode === "search" || mode === "cutoff" || mode === "collapse" || mode === "press") && (tactical.trackableIntel || tactical.searchRequired || tactical.isolatedTargetScore > 0.28 || !tactical.intelSolid))
       ? capComputeSectorEncirclement(main, enemyEstimate, searchCenter, tactical.encirclePressure)
       : null;
-    const useSearchSectorPlan = Boolean(sectorPlan && mode === "search" && (tactical.trackableIntel || tactical.focus.source !== "spawn"));
+    const useSearchSectorPlan = Boolean(sectorPlan && mode === "search" && (tactical.trackableIntel || !isNonContactPrior(tactical.focus)));
     const searchAssignments = mode === "search"
       ? (useSearchSectorPlan ? sectorPlan : capComputeSearchAssignments(main, enemyEstimate, searchCenter))
       : null;
@@ -373,7 +378,7 @@ export const movementMethods = {
     const shouldUseDetachedRoles = readObs().self.splitLevel > 0 && (Boolean(shamisenHuntPlan)
       || (
         !(sectorPlan && !tactical.intelSolid && !enemyEstimate.visible && tactical.trackableIntel)
-        && (mode !== "search" || tactical.trackableIntel || tactical.intelSolid || tactical.focus.source !== "spawn")
+        && (mode !== "search" || tactical.trackableIntel || tactical.intelSolid || !isNonContactPrior(tactical.focus))
       ));
     debugPlan.shouldUseDetachedRoles = shouldUseDetachedRoles;
     const routeDetachedShip = (ship) => {

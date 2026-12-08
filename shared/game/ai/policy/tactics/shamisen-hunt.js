@@ -1,5 +1,13 @@
 // 三味线“猫爪印记”的攻守编队。只消费观测中的猎杀标记、可见接触与己方舰船。
 import { clamp, distance } from "../../../foundation/math.js";
+import { readHostileEffects } from "../observation-view.js";
+
+const SLOT_DEFENSE_ORDER = Object.freeze(["main", "sub1", "sub2"]);
+
+function slotDefenseIndex(shipKey) {
+  const index = SLOT_DEFENSE_ORDER.indexOf(shipKey);
+  return index >= 0 ? index : SLOT_DEFENSE_ORDER.length;
+}
 
 const HUNT_TRACK_ADVANCE = 210;
 const HUNT_BREACH_ADVANCE = 270;
@@ -72,13 +80,48 @@ function visibleScreenContact(contacts, center, target, targetId) {
 
 // 猫爪印记目标与己方被猎杀舰都来自观测：前者只有编号和位置，后者是己方舰船。
 function targetForHunt(obs) {
-  const hunt = obs.self.hunt;
-  return hunt ? { id: hunt.targetId, x: hunt.x, y: hunt.y, visible: hunt.visible } : null;
+  const hunt = obs.self?.hunt || readHostileEffects(obs).huntMarks[0] || null;
+  return hunt ? { id: hunt.targetId, x: hunt.x, y: hunt.y, visible: Boolean(hunt.visible) } : null;
 }
 
 function ownHuntedShip(obs, ships) {
-  const hunted = obs.self.hunted;
-  return hunted ? ships.find((ship) => ship?.alive && ship.id === hunted.shipId) || null : null;
+  const huntedEntries = readHostileEffects(obs).huntedBy;
+  if (!Array.isArray(huntedEntries) || huntedEntries.length === 0) {
+    return null;
+  }
+  if (huntedEntries.length === 1) {
+    const hunted = huntedEntries[0];
+    return hunted ? ships.find((ship) => ship?.alive && ship.id === hunted.shipId) || null : null;
+  }
+  const hunterCounts = new Map();
+  for (const entry of huntedEntries) {
+    if (!entry || !Number.isFinite(entry.shipId)) continue;
+    hunterCounts.set(entry.shipId, (hunterCounts.get(entry.shipId) || 0) + 1);
+  }
+  let bestShip = null;
+  let bestRisk = -Infinity;
+  for (const [shipId, hunterCount] of hunterCounts.entries()) {
+    const candidate = ships.find((ship) => ship?.alive && !ship.isAuxiliary && ship.id === shipId);
+    if (!candidate) continue;
+    const hpRatio = clamp(candidate.hp / Math.max(candidate.maxHp, 1), 0, 1);
+    const mainBias = candidate.key === "main" ? 0.35 : 0;
+    const risk = (hunterCount - 1) * 0.5 + (1 - hpRatio) + mainBias;
+    if (
+      !bestShip
+      || risk > bestRisk
+      || (
+        risk === bestRisk
+        && (
+          slotDefenseIndex(candidate.key) < slotDefenseIndex(bestShip.key)
+          || (slotDefenseIndex(candidate.key) === slotDefenseIndex(bestShip.key) && candidate.id < bestShip.id)
+        )
+      )
+    ) {
+      bestRisk = risk;
+      bestShip = candidate;
+    }
+  }
+  return bestShip;
 }
 
 /**

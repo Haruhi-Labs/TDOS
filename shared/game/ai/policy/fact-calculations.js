@@ -11,9 +11,12 @@ export function createFactCalculations(read, invoke) {
     return { valueParams: value(), ships: invoke("ownShips", []), wingmen: self.wingmen, scouts: self.scouts };
   };
   const contacts = (maxAge) => ({ valueParams: value(), contacts: invoke("knownEnemyContacts", [{ maxAge }]) });
-  const arcs = () => {
+  const arcs = (contact = null) => {
     const obs = read("obs");
-    return { worldSize: obs.world.size, ownUniform: obs.self.flags.kyonFlagship, enemyUniform: obs.privileged.enemyHasKyonFlagship };
+    const enemyUniform = obs.privileged
+      ? Boolean(obs.privileged.enemyHasKyonFlagship)
+      : Boolean(invoke("enemyHasUniformFireArcs", [contact]));
+    return { worldSize: obs.world.size, ownUniform: obs.self.flags.kyonFlagship, enemyUniform };
   };
   return Object.freeze({
     zoneForPoint: (x, y) => geometry.zoneForPoint(world().zones, x, y),
@@ -34,8 +37,8 @@ export function createFactCalculations(read, invoke) {
     shipVitality: (ship) => evaluation.shipVitality(value(), ship),
     shipThreatSnapshot: (ship, maxAge = 7) => evaluation.shipThreatSnapshot({ ...friendly(), ...contacts(maxAge) }, ship),
     escapeTargetForShip: (ship, x, y, maxAge = 7) => evaluation.escapeTargetForShip({ ...contacts(maxAge), worldSize: world().size }, ship, x, y),
-    evaluateArcExchange: (...args) => evaluation.evaluateArcExchange(arcs(), ...args),
-    preferredFlankSign: (main, contact) => evaluation.preferredFlankSign({ ...arcs(), searchSign: read("searchSweepSign") }, main, contact),
+    evaluateArcExchange: (ship, enemyEstimate, candidate, exposureWeight) => evaluation.evaluateArcExchange(arcs(enemyEstimate), ship, enemyEstimate, candidate, exposureWeight),
+    preferredFlankSign: (main, contact) => evaluation.preferredFlankSign({ ...arcs(contact), searchSign: read("searchSweepSign") }, main, contact),
     scoreMode: (mode, context) => scoreMode(read("params").mode, mode, context),
     planMode: (context) => planMode({ modeParams: read("params").mode, currentMode: read("mode"), currentTimer: read("modeTimer") }, context, read("rng").range),
   });

@@ -1,3 +1,4 @@
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 import { predictCharacterSkillAim } from "../tactics/character-counterplay.js";
 
 export default {
@@ -14,7 +15,7 @@ export default {
       const aggression = Number(context?.skillAggression) || 0;
       if (!form) {
         return Boolean(
-          estimate.source !== "spawn"
+          !isNonContactPrior(estimate)
           && (estimate.visible || estimate.age <= K.future1096OpenAge)
           && hull > K.future1096OpenHull
           && (aggression > K.future1096OpenAggression || context?.trackableIntel),
@@ -33,7 +34,7 @@ export default {
       }
       return Boolean(
         estimate
-        && estimate.source !== "spawn"
+        && !isNonContactPrior(estimate)
         && (estimate.visible || estimate.age <= K.future1096Age)
         && (((context?.skillAggression) || 0) > K.future1096Aggression || context?.emergencyCommit),
       );
@@ -41,7 +42,7 @@ export default {
     // 光线蓄力期间方向已经锁定；按公开的航向和航速预判落点，
     // 避免高难度 AI 仍把固定射线瞄在移动目标的旧位置。
     target(facts, { T, estimate }) {
-      if (!(estimate && estimate.source !== "spawn" && (estimate.visible || estimate.age <= 1.6))) {
+      if (!(estimate && !isNonContactPrior(estimate) && (estimate.visible || estimate.age <= 1.6))) {
         return null;
       }
       const aim = predictCharacterSkillAim(

@@ -1,4 +1,4 @@
-export const RULESET_VERSION = "ruleset-20261130-01";
+export const RULESET_VERSION = "ruleset-20261208-01";
 
 export function evaluateRulesetCompatibility(remoteVersion, localVersion = RULESET_VERSION) {
   const local = String(localVersion || "").trim();

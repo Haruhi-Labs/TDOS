@@ -18,13 +18,20 @@ import {
   isSupportedAiTopology,
   assertSupportedAiSeatsForTopology,
 } from "../shared/game/model/model-support.js";
-import { normalizeMatchTopology } from "../shared/game/runtime/match-topology.js";
+import {
+  defaultFfaSpawns,
+  defaultTeamSpawns,
+  normalizeMatchTopology,
+} from "../shared/game/runtime/match-topology.js";
 import {
   createFleetRegistry,
   createSeatAiRngMap,
 } from "../shared/game/runtime/fleet-registry.js";
 import { createHostileView } from "../shared/game/adapters/combat-targets.js";
-import { resolveBattleMode } from "../shared/game/runtime/battle-mode.js";
+import { BATTLE_MODE_CAPABILITIES, resolveBattleMode } from "../shared/game/runtime/battle-mode.js";
+import { ROOM_FORMATS } from "../shared/protocol/room-formats.js";
+import { isNonContactPrior } from "../shared/game/ai/policy/algorithms/evaluation.js";
+import { buildShamisenHuntTactics } from "../shared/game/ai/policy/tactics/shamisen-hunt.js";
 import {
   OBSERVATION_SCHEMA,
   MULTI_FLEET_OBSERVATION_SCHEMA,
@@ -575,14 +582,26 @@ function testObservationViewAndLegacyReplayParity() {
   assert.deepEqual(secondRun, firstRun, "相同种子与旧 A/B 席位重放必须产出完全一致的状态、观测、调试摘要与子流");
 }
 
-// 6. 无效席位、缺少本席参数、多席/非 A/B 拓扑 AI 配置按定稿范围明确拒绝，旧单人/双席 AI 保持正常。
-function testInvalidAndUnsupportedAiConfigurations() {
+// 6. 合法多席（2v2、3v3、3～6 席混战）启用 AI 支持，非法拓扑/未注册席位/缺失随机流明确拒绝，房间旧快捷标记保持独立。
+function testSupportedAndInvalidAiConfigurations() {
+  const spawns2v2 = defaultTeamSpawns("2v2", DEFAULT_WORLD_SIZE);
   const fourSeatTopology = normalizeMatchTopology({
     fleets: [
-      makeFleetConfig("P1", "side1", { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, { x: 200, y: 200, facing: 0 }),
-      makeFleetConfig("P2", "side1", { main: "yuki", sub1: "kyon", sub2: "tsuruya" }, { x: 200, y: 600, facing: 0 }),
-      makeFleetConfig("P3", "side2", { main: "koizumi", sub1: "future1096", sub2: "tsuruya" }, { x: 1200, y: 200, facing: Math.PI }),
-      makeFleetConfig("P4", "side2", { main: "kyon", sub1: "asakura", sub2: "shamisen" }, { x: 1200, y: 600, facing: Math.PI }),
+      makeFleetConfig("P1", "side1", { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, spawns2v2.side1[0]),
+      makeFleetConfig("P2", "side1", { main: "yuki", sub1: "kyon", sub2: "tsuruya" }, spawns2v2.side1[1]),
+      makeFleetConfig("P3", "side2", { main: "koizumi", sub1: "future1096", sub2: "tsuruya" }, spawns2v2.side2[0]),
+      makeFleetConfig("P4", "side2", { main: "kyon", sub1: "asakura", sub2: "shamisen" }, spawns2v2.side2[1]),
+    ],
+  });
+  const spawns3v3 = defaultTeamSpawns("3v3", DEFAULT_WORLD_SIZE);
+  const sixSeatTeamTopology = normalizeMatchTopology({
+    fleets: [
+      makeFleetConfig("P1", "side1", { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, spawns3v3.side1[0]),
+      makeFleetConfig("P2", "side1", { main: "yuki", sub1: "kyon", sub2: "tsuruya" }, spawns3v3.side1[1]),
+      makeFleetConfig("P3", "side1", { main: "shamisen", sub1: "future1096", sub2: "kyon" }, spawns3v3.side1[2]),
+      makeFleetConfig("P4", "side2", { main: "koizumi", sub1: "future1096", sub2: "tsuruya" }, spawns3v3.side2[0]),
+      makeFleetConfig("P5", "side2", { main: "kyon", sub1: "asakura", sub2: "shamisen" }, spawns3v3.side2[1]),
+      makeFleetConfig("P6", "side2", { main: "asakura", sub1: "yuki", sub2: "haruhi" }, spawns3v3.side2[2]),
     ],
   });
   const legacyAbTopology = normalizeMatchTopology({});
@@ -592,20 +611,71 @@ function testInvalidAndUnsupportedAiConfigurations() {
       makeFleetConfig("P2", "side2", { main: "kyon", sub1: "tsuruya", sub2: "yuki" }, { x: 1200, y: 200, facing: Math.PI }),
     ],
   });
+  const asymmetricThreeSeatTopology = normalizeMatchTopology({
+    fleets: [
+      makeFleetConfig("P1", "side1", { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, { x: 200, y: 200, facing: 0 }),
+      makeFleetConfig("P2", "side1", { main: "yuki", sub1: "kyon", sub2: "tsuruya" }, { x: 200, y: 600, facing: 0 }),
+      makeFleetConfig("P3", "side2", { main: "koizumi", sub1: "future1096", sub2: "tsuruya" }, { x: 1200, y: 400, facing: Math.PI }),
+    ],
+  });
+  const singleSideTopology = normalizeMatchTopology({
+    fleets: [
+      makeFleetConfig("P1", "side1", { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, { x: 200, y: 200, facing: 0 }),
+      makeFleetConfig("P2", "side1", { main: "yuki", sub1: "kyon", sub2: "tsuruya" }, { x: 200, y: 600, facing: 0 }),
+      makeFleetConfig("P3", "side1", { main: "koizumi", sub1: "future1096", sub2: "tsuruya" }, { x: 1200, y: 200, facing: Math.PI }),
+      makeFleetConfig("P4", "side1", { main: "kyon", sub1: "asakura", sub2: "shamisen" }, { x: 1200, y: 600, facing: Math.PI }),
+    ],
+  });
+  const sevenSeatTopology = normalizeMatchTopology({
+    fleets: Array.from({ length: 7 }, (_, index) => (
+      makeFleetConfig(`P${index + 1}`, `side${index + 1}`, { main: "haruhi", sub1: "koizumi", sub2: "asakura" }, { x: 120 + index * 180, y: 360, facing: 0 })
+    )),
+  });
 
-  // 拓扑支持范围判断与守卫。
+  // 拓扑支持范围判断与守卫：合法 1v1 / 2v2 / 3v3 / 3~6 FFA 均支持，非法拓扑继续拒绝。
   assert.equal(isSupportedAiTopology(legacyAbTopology), true);
-  assert.equal(isSupportedAiTopology(fourSeatTopology), false);
+  assert.equal(isSupportedAiTopology(fourSeatTopology), true);
+  assert.equal(isSupportedAiTopology(sixSeatTeamTopology), true);
+  for (const ffaCount of [3, 4, 5, 6]) {
+    const ffaSpawns = defaultFfaSpawns(ffaCount, DEFAULT_WORLD_SIZE);
+    const ffaTopo = normalizeMatchTopology({
+      fleets: Array.from({ length: ffaCount }, (_, index) => (
+        makeFleetConfig(`P${index + 1}`, `side${index + 1}`, { main: "yuki", sub1: "koizumi", sub2: "asakura" }, ffaSpawns[index])
+      )),
+    });
+    assert.equal(isSupportedAiTopology(ffaTopo), true, `${ffaCount} 席混战拓扑应支持 AI`);
+    assert.doesNotThrow(() => assertSupportedAiSeatsForTopology(ffaTopo, ffaTopo.seatOrder));
+  }
   assert.equal(isSupportedAiTopology(nonAbTwoFleetTopology), false);
+  assert.equal(isSupportedAiTopology(asymmetricThreeSeatTopology), false);
+  assert.equal(isSupportedAiTopology(singleSideTopology), false);
+  assert.equal(isSupportedAiTopology(sevenSeatTopology), false);
 
-  assert.doesNotThrow(() => assertSupportedAiSeatsForTopology(fourSeatTopology, []), "纯真人多席（无 AI 席位）不应被 AI 守卫误拒");
-  assert.throws(() => assertSupportedAiSeatsForTopology(fourSeatTopology, ["P1"]), /不支持.*AI/, "多席拓扑启用 AI 必须明确拒绝");
-  assert.throws(() => assertSupportedAiSeatsForTopology(nonAbTwoFleetTopology, ["P2"]), /不支持.*AI/, "非 A/B 拓扑启用 AI 必须明确拒绝");
+  assert.doesNotThrow(() => assertSupportedAiSeatsForTopology(fourSeatTopology, []));
+  assert.doesNotThrow(() => assertSupportedAiSeatsForTopology(fourSeatTopology, ["P1", "P3"]));
+  assert.doesNotThrow(() => assertSupportedAiSeatsForTopology(sixSeatTeamTopology, sixSeatTeamTopology.seatOrder));
+  assert.throws(() => assertSupportedAiSeatsForTopology(nonAbTwoFleetTopology, ["P2"]), /不支持.*AI/, "非 A/B 两席拓扑启用 AI 必须明确拒绝");
+  assert.throws(() => assertSupportedAiSeatsForTopology(asymmetricThreeSeatTopology, ["P1"]), /不支持.*AI/, "非对称 2v1 拓扑启用 AI 必须明确拒绝");
+  assert.throws(() => assertSupportedAiSeatsForTopology(singleSideTopology, ["P1"]), /不支持.*AI/, "无敌对阵营拓扑启用 AI 必须明确拒绝");
+  assert.throws(() => assertSupportedAiSeatsForTopology(sevenSeatTopology, ["P1"]), /不支持.*AI/, "超上限 7 席拓扑启用 AI 必须明确拒绝");
   assert.throws(() => assertSupportedAiSeatsForTopology(legacyAbTopology, ["C"]), /未注册|非法/, "非法席位必须明确拒绝");
 
-  // 多席宿主上调用 createAiRunner 必须明确拒绝，不回退 A/B 或偷偷启动旧策略。
+  // 战斗模式公开与内部能力已开启，但房间快捷 AI 标记仍保持独立关闭。
+  assert.equal(BATTLE_MODE_CAPABILITIES.team_elimination.supportsAi, true);
+  assert.equal(BATTLE_MODE_CAPABILITIES.ffa_elimination.supportsAi, true);
+  assert.equal(ROOM_FORMATS["2v2"].supportsAi, false, "房间层旧快捷 AI 开关不得随战斗能力一并打开");
+  assert.equal(ROOM_FORMATS["3v3"].supportsAi, false);
+  assert.equal(ROOM_FORMATS.ffa.supportsAi, false);
+
+  // 多席宿主合法席位可正常启动 createAiRunner，非法拓扑与未知席位继续拒绝。
   const multiHost = createMultiFleetAiHost(fourSeatTopology, { seed: 661 });
-  assert.throws(() => createAiRunner(multiHost, "P1"), /不支持.*AI/);
+  multiHost.refreshVisibility();
+  const runnerP1 = createAiRunner(multiHost, "P1");
+  assert.equal(runnerP1.seat, "P1");
+  runnerP1.update(TICK_DT, multiHost.elapsed);
+  assert.equal(runnerP1.policy.serializeDebugState().seat, "P1");
+  assert.throws(() => createAiRunner(createMultiFleetAiHost(nonAbTwoFleetTopology, { seed: 661 }), "P1"), /不支持.*AI/);
+  assert.throws(() => createAiRunner(createMultiFleetAiHost(sevenSeatTopology, { seed: 661 }), "P1"), /不支持.*AI/);
   assert.throws(() => createAiRunner(multiHost, "A"), /未知席位|未注册/);
   assert.throws(() => createActionPort(multiHost, "P9"), /未知席位/);
   assert.throws(() => createActionPort(multiHost, "toString"), /未知席位/);
@@ -657,6 +727,10 @@ function testInvalidAndUnsupportedAiConfigurations() {
     () => new MatchSimulation({ mode: "ai", seed: 663, aiParams: { P9: {} } }),
     /未注册|非法/,
   );
+  assert.throws(
+    () => resolveBattleMode({ mode: "invalid_mode" }),
+    /未知对局控制模式/,
+  );
 
   // 未显式传入 fleets（默认 A/B 拓扑）时，保留旧 A/B 大小写与空白归一化语义，同时拒绝归一化后仍未注册的席位。
   for (const legacyValidAiSeats of [["b"], " b ", { b: true }, { " a ": false, " b ": true }]) {
@@ -687,7 +761,8 @@ function testInvalidAndUnsupportedAiConfigurations() {
     /非法 AI 席位/,
     "MatchSimulation 必须拒绝默认拓扑下的无效 legacyAiSeats",
   );
-  // 显式 fleets 拓扑仍保持大小写敏感，不自动大写。
+
+  // 显式 fleets 拓扑仍保持大小写敏感，不自动大写；合法 2v2 可在 MatchSimulation 启动多席 AI。
   const explicitAbFleets = legacyAbTopology.fleets.map(({ seat, sideId, name, loadout, spawn }) => ({
     seat, sideId, name, loadout, spawn,
   }));
@@ -699,12 +774,28 @@ function testInvalidAndUnsupportedAiConfigurations() {
     /非法 AI 席位/,
     "显式 fleets 拓扑下 AI 席位必须保持大小写敏感",
   );
-
-  // 显式多席带 aiSeats 的 battleMode 解析明确拒绝。
   assert.throws(
     () => resolveBattleMode({ fleets: explicitFourSeatFleets, aiSeats: ["P1"] }),
-    /不支持.*AI/,
+    /仅支持 A\/B/,
+    "未指定多舰队 battleMode 时默认 standard 仍拒绝四席拓扑",
   );
+  const resolved2v2Ai = resolveBattleMode({
+    battleMode: "team_elimination",
+    fleets: explicitFourSeatFleets,
+    aiSeats: ["P1", "P3", "P4"],
+  });
+  assert.deepEqual(resolved2v2Ai.aiSeats, ["P1", "P3", "P4"]);
+  const sim2v2 = new MatchSimulation({
+    battleMode: "team_elimination",
+    seed: 669,
+    aiDifficulty: "master",
+    fleets: explicitFourSeatFleets,
+    aiSeats: ["P1", "P3", "P4"],
+  });
+  for (let tick = 0; tick < 45; tick += 1) sim2v2.update(TICK_DT);
+  assert.equal(sim2v2.botBySeat("P1").serializeDebugState().seat, "P1");
+  assert.equal(sim2v2.botBySeat("P2"), null);
+  assert.equal(sim2v2.botBySeat("P3").serializeDebugState().seat, "P3");
   assert.deepEqual(normalizeAiSeats("ai"), ["B"], "旧无注册集合调用仍保持默认 B");
 
   // 旧单人 AI 必须保持可玩。
@@ -714,11 +805,418 @@ function testInvalidAndUnsupportedAiConfigurations() {
   assert.ok(solo.botBySeat("B").serializeDebugState().seat === "B");
 }
 
+// 7. 隐藏状态扰动测试 + 雷达 / 公开视野波 / 猫爪猎杀三类合法跨迷雾信息例外。
+function testHiddenStatePerturbationAndFogExceptions() {
+  // 7a. 本席可感知输入、已知历史与随机流相同时，改变视野外敌舰的隐藏坐标/生命/能量/阵容/增益/存活数，观测与 AI 决策完全不变。
+  const buildHiddenPerturbationCase = (perturb) => {
+    const topology = normalizeMatchTopology({
+      fleets: [
+        makeFleetConfig("P1", "side1", { main: "asakura", sub1: "future1096", sub2: "koizumi" }, { x: 240, y: 260, facing: 0 }),
+        makeFleetConfig("P2", "side1", { main: "kyon", sub1: "tsuruya", sub2: "haruhi" }, { x: 240, y: 680, facing: 0 }),
+        makeFleetConfig("P3", "side2", { main: "tsuruya", sub1: "koizumi", sub2: "yuki" }, { x: 340, y: 260, facing: Math.PI }),
+        makeFleetConfig(
+          "P4",
+          "side2",
+          perturb ? { main: "kyon", sub1: "koizumi", sub2: "future1096" } : { main: "tsuruya", sub1: "yuki", sub2: "koizumi" },
+          { x: 1180, y: 1160, facing: Math.PI },
+        ),
+      ],
+    });
+    const host = createMultiFleetAiHost(topology, { seed: 701, publicEnemySpawns: false });
+    placeFleet(host.teamBySeat("P1"), 240, 260);
+    placeFleet(host.teamBySeat("P2"), 240, 680);
+    placeFleet(host.teamBySeat("P3"), 340, 260);
+    placeFleet(host.teamBySeat("P4"), perturb ? 980 : 1210, perturb ? 1050 : 1190);
+    const p4 = host.teamBySeat("P4");
+    if (perturb) {
+      p4.split(1);
+      setScenarioField(p4.ships.sub1, "energy", p4.ships.sub1.maxEnergy);
+      assert.equal(p4.castSubSkill("sub1"), true);
+      setScenarioField(p4.ships.main, "hp", 35);
+      setScenarioField(p4.ships.main, "energy", 12);
+      setScenarioField(p4.ships.main, "angle", 0.73);
+      setScenarioField(p4.ships.sub2, "hp", 0);
+      setScenarioField(p4.ships.sub2, "alive", false);
+    }
+    host.refreshVisibility();
+    const runner = createAiRunner(host, "P1", { params: { difficulty: "master" } });
+    const snapshots = [];
+    for (let step = 0; step < 90; step += 1) {
+      host.elapsed = (step + 1) * TICK_DT;
+      host.tick = step + 1;
+      runner.port.invalidate();
+      const obs = JSON.stringify(runner.port.observe());
+      runner.update(TICK_DT, host.elapsed);
+      snapshots.push({
+        obs,
+        debug: JSON.stringify(runner.policy.serializeDebugState()),
+        ownFleet: JSON.stringify({
+          splitLevel: host.teamBySeat("P1").splitLevel,
+          cooldowns: host.teamBySeat("P1").cooldowns,
+          ships: ["main", "sub1", "sub2"].map((k) => ({
+            throttle: host.teamBySeat("P1").ships[k].throttle,
+            route: host.teamBySeat("P1").ships[k].route,
+          })),
+        }),
+      });
+    }
+    return {
+      snapshots,
+      actions: JSON.stringify(host.recordedActions.filter((entry) => entry.seat === "P1")),
+      rngNext: host.aiRng.P1.next(),
+    };
+  };
+
+  const baseCase = buildHiddenPerturbationCase(false);
+  const perturbedCase = buildHiddenPerturbationCase(true);
+  assert.deepEqual(perturbedCase.snapshots, baseCase.snapshots, "不可见敌舰的隐藏状态变化不得影响本席观测或 AI 决策状态");
+  assert.equal(perturbedCase.actions, baseCase.actions, "不可见敌舰的隐藏状态变化不得改变本席提交的动作序列");
+  assert.equal(perturbedCase.rngNext, baseCase.rngNext, "不可见敌舰的隐藏状态变化不得改变本席 AI 随机流消费");
+
+  // 7b. 合法例外 1：长门私有雷达带误差接触影响搜索信念，但不升级为普通视野，且同一雷达回波下隐藏血量/角色变化不泄漏。
+  const buildRadarPerturbationCase = (hiddenHp) => {
+    const topology = normalizeMatchTopology({
+      fleets: [
+        makeFleetConfig("P1", "side1", { main: "yuki", sub1: "koizumi", sub2: "asakura" }, { x: 240, y: 240, facing: 0 }),
+        makeFleetConfig("P2", "side2", { main: "kyon", sub1: "tsuruya", sub2: "haruhi" }, { x: 1120, y: 260, facing: Math.PI }),
+        makeFleetConfig("P3", "side3", { main: "tsuruya", sub1: "koizumi", sub2: "kyon" }, { x: 1120, y: 1120, facing: Math.PI }),
+      ],
+    });
+    const host = createMultiFleetAiHost(topology, { seed: 711 });
+    const p1 = host.teamBySeat("P1");
+    const p2 = host.teamBySeat("P2");
+    placeFleet(p1, 240, 240);
+    placeFleet(p2, 1120, 260);
+    placeFleet(host.teamBySeat("P3"), 1120, 1120);
+    setScenarioField(p2.ships.main, "hp", hiddenHp);
+    const runner = createAiRunner(host, "P1", { params: { difficulty: "master" } });
+    for (let tick = 0; tick < 210; tick += 1) {
+      host.elapsed += TICK_DT;
+      host.tick += 1;
+      updateRadarPassive(p1, host.hostileView("P1"), TICK_DT);
+      host.refreshVisibility();
+      runner.port.invalidate();
+      runner.update(TICK_DT, host.elapsed);
+    }
+    const obs = runner.port.observe();
+    assert.equal(obs.visibleHostiles.length, 0, "雷达接触不得将迷雾敌舰升级为普通视野");
+    assert.ok(obs.hostileEffects.radarContacts.length > 0, "长门雷达应产生敌方回波");
+    assert.ok(runner.policy.rememberedContacts.some((c) => c.source === "radar" && c.hp === null && !("sourceSeat" in c)));
+    return {
+      obs: JSON.stringify(obs),
+      debug: JSON.stringify(runner.policy.serializeDebugState()),
+      actions: JSON.stringify(host.recordedActions),
+    };
+  };
+  assert.deepEqual(
+    buildRadarPerturbationCase(25),
+    buildRadarPerturbationCase(380),
+    "同一雷达接触下目标隐藏生命变化不得泄露到观测或决策",
+  );
+
+  // 7c. 合法例外 2：多来源公开视野波参与净化避让；发射后隐藏朝仓移位不影响本席波纹观测与避让判断。
+  const buildWavePerturbationCase = (hiddenAsakuraX) => {
+    const topology = normalizeMatchTopology({
+      fleets: [
+        makeFleetConfig("P1", "side1", { main: "tsuruya", sub1: "kyon", sub2: "koizumi" }, { x: 420, y: 420, facing: 0 }),
+        makeFleetConfig("P2", "side2", { main: "tsuruya", sub1: "future1096", sub2: "yuki" }, { x: 500, y: 420, facing: Math.PI }),
+        makeFleetConfig("P3", "side3", { main: "asakura", sub1: "kyon", sub2: "yuki" }, { x: 760, y: 420, facing: Math.PI }),
+      ],
+    });
+    const host = createMultiFleetAiHost(topology, { seed: 721 });
+    const p1 = host.teamBySeat("P1");
+    const p2 = host.teamBySeat("P2");
+    const p3 = host.teamBySeat("P3");
+    placeFleet(p1, 420, 420);
+    placeFleet(p2, 500, 420);
+    placeFleet(p3, 760, 420);
+    setScenarioField(p1.ships.main, "energy", p1.ships.main.maxEnergy);
+    setScenarioField(p3.ships.main, "energy", p3.ships.main.maxEnergy);
+    assert.equal(p3.castFlagshipSkill(), true, "敌方 P3 朝仓在迷雾中发射公开视野波");
+    // 发射后将不可见的朝仓舰队移到不同隐藏位置，验证本席只消费已发射波纹而不偷看朝仓实时坐标。
+    placeFleet(p3, hiddenAsakuraX, 1180);
+    host.refreshVisibility();
+    const runner = createAiRunner(host, "P1", { params: { difficulty: "master" } });
+    runner.policy.scheduleSkillDecision("flagship", 0);
+    runner.port.invalidate();
+    runner.update(TICK_DT, host.elapsed);
+    assert.ok(runner.policy.decisionMetrics.visionWaveBuffDeferrals >= 1, "多席敌方公开视野波必须触发净化增益延迟");
+    return {
+      obs: JSON.stringify(runner.port.observe()),
+      debug: JSON.stringify(runner.policy.serializeDebugState()),
+      actions: JSON.stringify(host.recordedActions),
+    };
+  };
+  assert.deepEqual(
+    buildWavePerturbationCase(980),
+    buildWavePerturbationCase(1240),
+    "公开视野波发射后隐藏朝仓实时坐标变化不得泄露给本席",
+  );
+
+  // 7d. 合法例外 3：猫爪猎杀进攻方只获知精确坐标（不泄露隐藏角色/血量/朝向），多来源被猎杀防守方按风险与稳定同分顺序选舰。
+  const buildHuntAttackPerturbationCase = (hiddenHp, hiddenAngle) => {
+    const topology = normalizeMatchTopology({
+      fleets: [
+        makeFleetConfig("P1", "side1", { main: "shamisen", sub1: "koizumi", sub2: "kyon" }, { x: 240, y: 240, facing: 0 }),
+        makeFleetConfig("P2", "side2", { main: "tsuruya", sub1: "yuki", sub2: "haruhi" }, { x: 1120, y: 920, facing: Math.PI }),
+        makeFleetConfig("P3", "side3", { main: "kyon", sub1: "asakura", sub2: "koizumi" }, { x: 1180, y: 260, facing: Math.PI }),
+      ],
+    });
+    const host = createMultiFleetAiHost(topology, { seed: 731 });
+    const p1 = host.teamBySeat("P1");
+    const p2 = host.teamBySeat("P2");
+    placeFleet(p1, 240, 240);
+    placeFleet(p2, 1120, 920);
+    placeFleet(host.teamBySeat("P3"), 1180, 260);
+    const candidates = host.hostileView("P1").getVictoryShips();
+    const targetIdx = candidates.findIndex((ship) => ship.id === p2.ships.main.id);
+    ensureShamisenHuntTarget(p1, host.hostileView("P1"), () => (targetIdx + 0.5) / candidates.length);
+    setScenarioField(p2.ships.main, "hp", hiddenHp);
+    setScenarioField(p2.ships.main, "angle", hiddenAngle);
+    host.refreshVisibility();
+    const runner = createAiRunner(host, "P1", { params: { difficulty: "master" } });
+    for (let step = 0; step < 30; step += 1) {
+      host.elapsed += TICK_DT;
+      host.tick += 1;
+      runner.port.invalidate();
+      runner.update(TICK_DT, host.elapsed);
+    }
+    const obs = runner.port.observe();
+    assert.equal(obs.visibleHostiles.length, 0, "猎杀标记不得升级为普通视野");
+    assert.equal(obs.hostileEffects.huntMarks.length, 1);
+    assert.equal(runner.policy.currentContext?.shamisenHunt?.attack?.targetId, p2.ships.main.id);
+    return {
+      obs: JSON.stringify(obs),
+      debug: JSON.stringify(runner.policy.serializeDebugState()),
+      actions: JSON.stringify(host.recordedActions),
+    };
+  };
+  assert.deepEqual(
+    buildHuntAttackPerturbationCase(40, 0.2),
+    buildHuntAttackPerturbationCase(390, 2.7),
+    "猫爪印记只暴露目标编号与坐标，目标隐藏生命与朝向变化不得影响决策",
+  );
+
+  // 多敌方 huntedBy 防御目标风险评分与稳定同分顺序校验。
+  const ownShipsEqualSubRisk = [
+    { id: 11, key: "main", alive: true, isAuxiliary: false, hp: 400, maxHp: 400, x: 300, y: 300 },
+    { id: 12, key: "sub1", alive: true, isAuxiliary: false, hp: 200, maxHp: 400, x: 320, y: 300 },
+    { id: 13, key: "sub2", alive: true, isAuxiliary: false, hp: 200, maxHp: 400, x: 300, y: 320 },
+  ];
+  // sub1 与 sub2 同为 50% 血量（同分），无论 huntedBy 输入顺序如何，均稳定优先选 sub1。
+  const defenseForwardOrder = buildShamisenHuntTactics({
+    obs: {
+      self: { hunt: null },
+      hostileEffects: {
+        visibleTeamBuffs: [],
+        visionWaves: [],
+        huntMarks: [],
+        radarContacts: [],
+        projectiles: [],
+        huntedBy: [
+          { sourceSeat: "P4", shipId: 13, shipKey: "sub2" },
+          { sourceSeat: "P3", shipId: 12, shipKey: "sub1" },
+        ],
+      },
+    },
+    ships: ownShipsEqualSubRisk,
+    main: ownShipsEqualSubRisk[0],
+    focus: { id: 99, x: 800, y: 800 },
+  });
+  const defenseReverseOrder = buildShamisenHuntTactics({
+    obs: {
+      self: { hunt: null },
+      hostileEffects: {
+        visibleTeamBuffs: [],
+        visionWaves: [],
+        huntMarks: [],
+        radarContacts: [],
+        projectiles: [],
+        huntedBy: [
+          { sourceSeat: "P3", shipId: 12, shipKey: "sub1" },
+          { sourceSeat: "P4", shipId: 13, shipKey: "sub2" },
+        ],
+      },
+    },
+    ships: ownShipsEqualSubRisk,
+    main: ownShipsEqualSubRisk[0],
+    focus: { id: 99, x: 800, y: 800 },
+  });
+  assert.equal(defenseForwardOrder.defense?.huntedShipKey, "sub1", "多猎杀来源同分时应按稳定槽位顺序选择 sub1");
+  assert.equal(defenseReverseOrder.defense?.huntedShipKey, "sub1", "多猎杀来源同分选择不得受输入顺序抖动影响");
+
+  // 当 sub2 被两名三味线同时锁定（双重猎杀风险更高）时，优先保护 sub2。
+  const doubleHuntedSub2 = buildShamisenHuntTactics({
+    obs: {
+      self: { hunt: null },
+      hostileEffects: {
+        visibleTeamBuffs: [],
+        visionWaves: [],
+        huntMarks: [],
+        radarContacts: [],
+        projectiles: [],
+        huntedBy: [
+          { sourceSeat: "P3", shipId: 12, shipKey: "sub1" },
+          { sourceSeat: "P4", shipId: 13, shipKey: "sub2" },
+          { sourceSeat: "P5", shipId: 13, shipKey: "sub2" },
+        ],
+      },
+    },
+    ships: ownShipsEqualSubRisk,
+    main: ownShipsEqualSubRisk[0],
+    focus: { id: 99, x: 800, y: 800 },
+  });
+  assert.equal(doubleHuntedSub2.defense?.huntedShipKey, "sub2", "被多敌方三味线同时锁定的舰船风险更高，应优先纳入护卫");
+}
+
+// 8. 多主舰记忆隔离、目标所属舰队全向火力推断、id:null 无接触先验、视野内击沉消隐、无接触朝仓主动搜索与稳定朝向。
+function testMultiMainMemoryFireArcsAndLifecycle() {
+  const topology = normalizeMatchTopology({
+    fleets: [
+      makeFleetConfig("P1", "side1", { main: "asakura", sub1: "koizumi", sub2: "haruhi" }, { x: 260, y: 360, facing: 0 }),
+      makeFleetConfig("P2", "side2", { main: "kyon", sub1: "tsuruya", sub2: "yuki" }, { x: 1120, y: 360, facing: Math.PI }),
+      makeFleetConfig("P3", "side3", { main: "koizumi", sub1: "future1096", sub2: "shamisen" }, { x: 1120, y: 1080, facing: Math.PI }),
+    ],
+  });
+  const host = createMultiFleetAiHost(topology, { seed: 741, publicEnemySpawns: false });
+  const p1 = host.teamBySeat("P1");
+  const p2 = host.teamBySeat("P2");
+  const p3 = host.teamBySeat("P3");
+  placeFleet(p1, 260, 360);
+  placeFleet(p2, 1120, 360);
+  placeFleet(p3, 1120, 1080);
+  host.refreshVisibility();
+
+  const runnerP1 = createAiRunner(host, "P1", { params: { difficulty: "master" } });
+  const runnerP2 = createAiRunner(host, "P2", { params: { difficulty: "master" } });
+  const botP1 = runnerP1.policy;
+  const botP2 = runnerP2.policy;
+
+  // 稳定朝向：开局左半场面向右为 +1，右半场面向左为 -1，局内旗舰掉头不翻转搜索正负方向。
+  assert.equal(botP1.forwardSign, 1);
+  assert.equal(botP2.forwardSign, -1);
+  setScenarioField(p1.ships.main, "angle", Math.PI);
+  setScenarioField(p2.ships.main, "angle", 0);
+  runnerP1.port.invalidate();
+  runnerP1.update(TICK_DT, host.elapsed);
+  assert.equal(botP1.forwardSign, 1, "瞬时转向不得翻转多席局内搜索正负方向");
+  assert.equal(botP2.forwardSign, -1);
+
+  // 无接触开局：rememberedMain 为 null，primaryEnemyEstimate 为 id:null 的无接触先验，且朝仓无首次接触也能主动发波搜索。
+  assert.equal(botP1.rememberedMain, null, "无接触时多席 rememberedMain 必须为未知（null）");
+  const initialEstimate = botP1.primaryEnemyEstimate();
+  assert.equal(initialEstimate.id, null, "无接触搜索先验不得伪造敌舰实体 ID");
+  assert.equal(initialEstimate.source, "prior");
+  assert.equal(isNonContactPrior(initialEstimate), true);
+  assert.deepEqual(botP1.knownEnemyContacts(), []);
+
+  setScenarioField(p1.ships.main, "energy", p1.ships.main.maxEnergy);
+  botP1.scheduleSkillDecision("flagship", 0);
+  host.elapsed += TICK_DT;
+  host.tick += 1;
+  runnerP1.port.invalidate();
+  runnerP1.update(TICK_DT, host.elapsed);
+  assert.equal(botP1.lastFlagshipDecision.cast, true, "无首次接触的朝仓 AI 必须能主动施放视野波搜索");
+
+  // 多主舰与所属舰队火力隔离：先看见 P2（阿虚主舰 + 副舰）与 P3 的副舰（P3 主舰未见）。
+  setScenarioField(p2.ships.main, "x", 320);
+  setScenarioField(p2.ships.main, "y", 360);
+  setScenarioField(p2.ships.sub1, "x", 336);
+  setScenarioField(p2.ships.sub1, "y", 372);
+  setScenarioField(p3.ships.sub1, "x", 330);
+  setScenarioField(p3.ships.sub1, "y", 340);
+  host.refreshVisibility();
+
+  // 推进足够帧数以完成感知反应延迟入库。
+  for (let step = 0; step < 30; step += 1) {
+    host.elapsed += TICK_DT;
+    host.tick += 1;
+    host.refreshVisibility();
+    runnerP1.port.invalidate();
+    runnerP1.update(TICK_DT, host.elapsed);
+  }
+  const contactsAfterP2Main = botP1.rememberedContacts;
+  const contactP2Main = contactsAfterP2Main.find((c) => c.id === p2.ships.main.id);
+  const contactP2Sub1 = contactsAfterP2Main.find((c) => c.id === p2.ships.sub1.id);
+  const contactP3Sub1 = contactsAfterP2Main.find((c) => c.id === p3.ships.sub1.id);
+  assert.ok(contactP2Main && contactP2Sub1 && contactP3Sub1, "可见的 P2 主副舰与 P3 副舰均应带来源信息进入记忆");
+  assert.equal(contactP2Main.sourceSeat, "P2");
+  assert.equal(contactP3Sub1.sourceSeat, "P3");
+
+  // 聚焦 P2 副舰时：已知所属主舰为 P2 阿虚，全向火力为 true；聚焦 P3 副舰时：P3 主舰未知，不得串用 P2 主舰！
+  assert.equal(botP1.rememberedMainFor(contactP2Sub1)?.id, p2.ships.main.id);
+  assert.equal(botP1.enemyHasUniformFireArcs(contactP2Main), true);
+  assert.equal(botP1.enemyHasUniformFireArcs(contactP2Sub1), true, "同一敌方舰队已确认阿虚主舰后，其副舰应继承一致的全向火力事实");
+  assert.equal(botP1.rememberedMainFor(contactP3Sub1), null, "P3 主舰尚未观测到时，不得默认取最后一次看见的 P2 主舰");
+  assert.equal(botP1.enemyHasUniformFireArcs(contactP3Sub1), false, "目标所属主舰未知时必须使用保守普通火力假设");
+
+  // 再让 P3 古泉主舰进入视野：多敌方主舰各自独立保留，不相互覆盖。
+  setScenarioField(p3.ships.main, "x", 315);
+  setScenarioField(p3.ships.main, "y", 335);
+  host.refreshVisibility();
+  for (let step = 0; step < 30; step += 1) {
+    host.elapsed += TICK_DT;
+    host.tick += 1;
+    host.refreshVisibility();
+    runnerP1.port.invalidate();
+    runnerP1.update(TICK_DT, host.elapsed);
+  }
+  assert.equal(botP1.rememberedMainFor(contactP2Sub1)?.id, p2.ships.main.id, "观测到 P3 主舰后不得覆盖 P2 主舰记忆");
+  assert.equal(botP1.rememberedMainFor(contactP3Sub1)?.id, p3.ships.main.id, "观测到 P3 主舰后应正确关联到 P3");
+  assert.equal(botP1.enemyHasUniformFireArcs(contactP3Sub1), false, "P3 主舰为古泉而非阿虚，不应有全向火力");
+
+  // 目标在己方视野内被击沉：下一帧刷新即清退视野内已阵亡的 4 艘舰船，仅保留此前被视野波扫过但仍在迷雾外的远方接触；
+  // 随后推进超过 18 秒情报有效期，验证迷雾旧接触自然过期后无缝回到 id:null 无接触搜索先验，并能在再次接敌后恢复追踪。
+  for (const ship of [p2.ships.main, p2.ships.sub1, p3.ships.main, p3.ships.sub1]) {
+    setScenarioField(ship, "hp", 0);
+    setScenarioField(ship, "alive", false);
+  }
+  host.elapsed += TICK_DT;
+  host.tick += 1;
+  host.refreshVisibility();
+  runnerP1.port.invalidate();
+  runnerP1.update(TICK_DT, host.elapsed);
+  assert.deepEqual(
+    botP1.rememberedContacts.map((c) => c.id),
+    [p2.ships.sub2.id],
+    "己方视野范围内已阵亡的 4 艘目标应立即清退，远方迷雾外被视野波扫过的目标保留为记忆",
+  );
+
+  host.elapsed += 19;
+  host.tick += 570;
+  host.refreshVisibility();
+  runnerP1.port.invalidate();
+  runnerP1.update(TICK_DT, host.elapsed);
+  assert.equal(botP1.knownContactCount, 0, "超过有效期后旧迷雾接触应自然淘汰");
+  const fallbackAfterExpiry = botP1.primaryEnemyEstimate();
+  assert.equal(fallbackAfterExpiry.id, null);
+  assert.equal(isNonContactPrior(fallbackAfterExpiry), true, "目标全部清退与过期后应无缝回退到无接触搜索先验");
+  assert.ok(p1.ships.main.route, "回到无接触先验后 AI 仍持续规划搜索航线");
+
+  // 失联后与远方存活的 P3 sub2 重新接敌。
+  setScenarioField(p3.ships.sub2, "x", 318);
+  setScenarioField(p3.ships.sub2, "y", 358);
+  for (let step = 0; step < 25; step += 1) {
+    host.elapsed += TICK_DT;
+    host.tick += 1;
+    host.refreshVisibility();
+    runnerP1.port.invalidate();
+    runnerP1.update(TICK_DT, host.elapsed);
+  }
+  const reengaged = botP1.currentContext?.focus;
+  assert.equal(reengaged?.id, p3.ships.sub2.id, "失联搜索后再次发现近处敌舰应正常重新接敌聚焦");
+  assert.equal(runnerP1.port.observe().visibleHostiles.some((e) => e.id === p3.ships.sub2.id), true);
+  assert.equal(botP1.currentContext?.intelSolid, true);
+  assert.ok(reengaged.age < 0.6);
+}
+
 testObservationIsolationAndWhitelist();
 testMultiSourceHostileEffectsAndAttribution();
 testActionAuthorizationIsolation();
 testObservationInvalidationAndImmutability();
 testObservationViewAndLegacyReplayParity();
-testInvalidAndUnsupportedAiConfigurations();
+testSupportedAndInvalidAiConfigurations();
+testHiddenStatePerturbationAndFogExceptions();
+testMultiMainMemoryFireArcsAndLifecycle();
 
-console.log("多舰队 AI 观测与本席动作边界校验通过：权限隔离、多来源归属、防越权动作、观测失效、重放兼容与支持范围守卫均符合契约。");
+console.log("多舰队 AI 观测、策略与边界校验通过：权限隔离、隐藏状态扰动不变性、多来源归属、多主舰记忆、防越权动作与拓扑守卫均符合契约。");

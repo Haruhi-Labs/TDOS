@@ -1,3 +1,5 @@
+import { isNonContactPrior } from "../algorithms/evaluation.js";
+
 export default {
   id: "koizumi",
   splitsEarlyAgainstBarrier: true,
@@ -8,7 +10,7 @@ export default {
         return Boolean(
           estimate
           && !ship.koizumiOrbActive
-          && estimate.source !== "spawn"
+          && !isNonContactPrior(estimate)
           && (estimate.visible || estimate.age <= K.koizumiBreachAge)
           && breachDistance <= ship.stats.range * K.koizumiBreachRange,
         );
@@ -16,7 +18,7 @@ export default {
       return Boolean(
         estimate
         && !ship.koizumiOrbActive
-        && estimate.source !== "spawn"
+        && !isNonContactPrior(estimate)
         && (estimate.visible || estimate.age <= K.koizumiAge || context?.trackableIntel)
         && dist <= ship.stats.range * K.koizumiRange
         && (((context?.skillAggression) || 0) > K.koizumiAggression || facts.energyHigh),

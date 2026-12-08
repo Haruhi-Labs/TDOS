@@ -1,4 +1,6 @@
 import { distance } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
+import { readVisibleHostiles } from "../observation-view.js";
 
 export default {
   id: "haruhi",
@@ -16,13 +18,14 @@ export default {
     timerFollowsCooldown: true,
     shouldCast(facts, { K, ship, estimate, context, dist }) {
       const shockRadius = facts.obs.world.size / K.haruhiShockRadiusDivisor;
-      const visibleEnemyShips = facts.obs.enemy.visible.filter((enemyShip) => (
+      const visibleHostiles = readVisibleHostiles(facts.obs);
+      const visibleEnemyShips = visibleHostiles.filter((enemyShip) => (
         enemyShip.kind === "ship"
-        && distance(ship.x, ship.y, enemyShip.x, enemyShip.y) <= shockRadius + enemyShip.radius
+        && distance(ship.x, ship.y, enemyShip.x, enemyShip.y) <= shockRadius + (Number(enemyShip.radius) || 0)
       ));
-      const visibleEnemyAircraft = facts.obs.enemy.visible.filter((aircraft) => (
+      const visibleEnemyAircraft = visibleHostiles.filter((aircraft) => (
         aircraft.kind !== "ship"
-        && distance(ship.x, ship.y, aircraft.x, aircraft.y) <= shockRadius + aircraft.radius
+        && distance(ship.x, ship.y, aircraft.x, aircraft.y) <= shockRadius + (Number(aircraft.radius) || 0)
       ));
       const ownAircraftAtRisk = [...facts.obs.self.scouts, ...facts.obs.self.wingmen].filter((aircraft) => (
         aircraft.alive
@@ -30,7 +33,7 @@ export default {
       )).length;
       const focusWillStayInRange = Boolean(
         estimate
-        && estimate.source !== "spawn"
+        && !isNonContactPrior(estimate)
         && (estimate.visible || estimate.age <= K.haruhiFocusAge)
         && dist <= shockRadius * K.haruhiFocusRange,
       );

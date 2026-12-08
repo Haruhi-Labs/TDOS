@@ -1,6 +1,7 @@
 // 主舰目标点：搜索、包围与各走位模式的候选点，以及视野交火距离修正。
 // 每个算法显式声明事实和查询输入；执行算法按需重读动作后的事实。
 import { clamp, distance, lerp } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 
 export const targetsMethods = {
   combatCenter({ obs: policyObs }, enemyEstimate) {
@@ -59,10 +60,11 @@ export const targetsMethods = {
       : Math.atan2(searchCenter.y - main.y, searchCenter.x - main.x);
     const sideAngle = basisAngle + Math.PI * 0.5;
     const zoneSpan = policyObs.world.size / 3;
-    const spawnFactor = focus?.source === "spawn" ? 1.48 : 1;
+    const isPrior = isNonContactPrior(focus);
+    const spawnFactor = isPrior ? 1.48 : 1;
     const wingReach = clamp((zoneSpan * 0.54 + (focus?.uncertainty || 0) * 0.32) * spawnFactor, 160, 430);
-    const forwardReach = clamp((zoneSpan * 0.36 + (focus?.uncertainty || 0) * 0.22) * (focus?.source === "spawn" ? 1.16 : 1), 120, 300);
-    const feintBias = policySearchSweepSign * clamp(zoneSpan * (focus?.source === "spawn" ? 0.22 : 0.14), 54, 150);
+    const forwardReach = clamp((zoneSpan * 0.36 + (focus?.uncertainty || 0) * 0.22) * (isPrior ? 1.16 : 1), 120, 300);
+    const feintBias = policySearchSweepSign * clamp(zoneSpan * (isPrior ? 0.22 : 0.14), 54, 150);
 
     return {
       main: {
@@ -316,6 +318,7 @@ export const targetsMethods = {
     safeRoutePadding: capSafeRoutePadding,
     clampY: capClampY,
     obs: policyObs,
+    enemyHasUniformFireArcs: capEnemyHasUniformFireArcs,
   }, ship, enemy, target, mode, tactical, { combatRole = true } = {}) {
     if (!policyParams.features.visionEngage) return target; // 旧版AI：不做视野收尾压近
     if (!target || !enemy || !ship) return target;
@@ -352,7 +355,9 @@ export const targetsMethods = {
     // 是否压近夺视野要judicious：常规敌人压近能吃到侧舷1.5倍密度，值得贴上去交火；
     // 但对手是阿虚(Kyon)旗舰时射界密度被抹平、贴脸纯比血厚——此时只有真正占优/收尾才压近，
     // 否则保持站位别一头扎进肉阵容被对耗(对抗实测的回归)。
-    const enemyFlatDensity = policyObs.privileged.enemyHasKyonFlagship;
+    const enemyFlatDensity = policyObs.privileged
+      ? Boolean(policyObs.privileged.enemyHasKyonFlagship)
+      : Boolean(capEnemyHasUniformFireArcs(enemy));
     const want = tactical.killWindow || tactical.emergencyCommit || tactical.winning
       || (enemyFlatDensity
         ? tactical.localAdvantage >= 1.05

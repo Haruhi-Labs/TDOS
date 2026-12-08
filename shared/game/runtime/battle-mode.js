@@ -107,14 +107,14 @@ const modeContracts = Object.freeze({
     stateSchema: MULTI_FLEET_STATE_SCHEMA,
     isFleetAlive: hasLivingFleetUnits,
     supportedFormats: Object.freeze(["2v2", "3v3"]),
-    supportsAi: false,
+    supportsAi: true,
   }),
   ffa_elimination: Object.freeze({
     outcomeShape: OUTCOME_SHAPES.SIDE_RESULT,
     stateSchema: MULTI_FLEET_STATE_SCHEMA,
     isFleetAlive: hasLivingFleetUnits,
     supportedFormats: Object.freeze(["ffa"]),
-    supportsAi: false,
+    supportsAi: true,
   }),
 });
 
@@ -141,7 +141,7 @@ export const BATTLE_MODE_CAPABILITIES = freezePlainData({
     supportedFormats: ["2v2", "3v3"],
     minFleets: 4,
     maxFleets: 6,
-    supportsAi: false,
+    supportsAi: true,
   },
   ffa_elimination: {
     outcomeShape: OUTCOME_SHAPES.SIDE_RESULT,
@@ -149,7 +149,7 @@ export const BATTLE_MODE_CAPABILITIES = freezePlainData({
     supportedFormats: ["ffa"],
     minFleets: 3,
     maxFleets: 6,
-    supportsAi: false,
+    supportsAi: true,
   },
 });
 
@@ -245,6 +245,9 @@ export function resolveBattleMode(options = {}) {
     throw new TypeError("战斗模式配置必须是普通对象");
   }
   const mode = options.mode || "pvp";
+  if (mode !== "pvp" && mode !== "ai") {
+    throw new Error(`未知对局控制模式：${String(mode)}`);
+  }
   const battleMode = options.battleMode ?? (options.tutorialMode ? "tutorial" : "standard");
   if (!Object.hasOwn(modes, battleMode)) throw new Error(`未知战斗模式：${battleMode}`);
 
@@ -254,10 +257,13 @@ export function resolveBattleMode(options = {}) {
   const aiSeats = normalizeAiSeats(mode, options.aiSeats, topology.seatOrder, {
     legacyNormalize: !hasExplicitFleets,
   });
-  assertSupportedAiSeatsForTopology(topology, aiSeats);
 
   const formatId = validateAndResolveFormat(battleMode, options, topology, relations, hasExplicitFleets);
   const contract = modeContracts[battleMode];
+  if (aiSeats.length > 0 && !contract.supportsAi) {
+    throw new Error(`战斗模式 ${battleMode} 当前不支持启用 AI`);
+  }
+  assertSupportedAiSeatsForTopology(topology, aiSeats);
 
   const teamNames = Object.fromEntries(topology.fleets.map((fleet) => [fleet.seat, fleet.name]));
   const teamLoadouts = Object.fromEntries(topology.fleets.map((fleet) => [fleet.seat, { ...fleet.loadout }]));

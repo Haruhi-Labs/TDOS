@@ -1,6 +1,7 @@
 // 兔女郎春日的变身时机与舞台走位。输入是观测中的己方舰船与已有情报。
 import { BUNNY_HARUHI_CONFIG as C } from "../../../characters/bunny-haruhi/config.js";
 import { distance } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 
 // 只消费本舰的观测状态和 Bot 已取得的情报；不查询敌方实体或额外抽取随机数。
 export function shouldTransformBunny(ship, estimate, context = {}) {
@@ -8,7 +9,7 @@ export function shouldTransformBunny(ship, estimate, context = {}) {
   if (!state || state.transformBlocked) return false;
   const hp = ship.hp / ship.maxHp;
   const energy = ship.energy / ship.maxEnergy;
-  const contact = estimate && estimate.source !== "spawn"
+  const contact = estimate && !isNonContactPrior(estimate)
     && (estimate.visible || estimate.age <= 3);
   const fighting = contact && distance(ship.x, ship.y, estimate.x, estimate.y) <= ship.stats.range * 1.25;
   const threatened = contact && distance(ship.x, ship.y, estimate.x, estimate.y) <= ship.stats.vision * 1.4;
@@ -29,7 +30,7 @@ export function shouldTransformBunny(ship, estimate, context = {}) {
 
 export function bunnyStageRoute(ship, target, estimate, now) {
   const ownStage = ship.key === "main" && ship.characterId === C.characterId && !ship.teamSkillsDisabled;
-  const known = estimate && estimate.source !== "spawn" && (estimate.visible || estimate.age <= 3);
+  const known = estimate && !isNonContactPrior(estimate) && (estimate.visible || estimate.age <= 3);
   if (!known) return target;
   const hp = ship.hp / ship.maxHp;
   const dx = ship.x - estimate.x;

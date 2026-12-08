@@ -187,21 +187,38 @@ export function normalizeAiSeats(mode = "pvp", aiSeats, registeredSeats, options
   );
 }
 
-// 当前版本的内置 AI 策略仅适配精确 A/B 双舰队对立拓扑；多席或非 A/B 拓扑启用 AI 时由入口明确拒绝。
+// 内置 AI 策略支持合法对局拓扑：精确 A/B 双舰队对立拓扑、对称双阵营（2v2/3v3）及 3～6 支独立阵营混战（FFA）。
 export function isSupportedAiTopology(topology) {
-  if (!topology || typeof topology !== "object") return false;
+  if (!topology || typeof topology !== "object" || Array.isArray(topology)) return false;
   const seatOrder = topology.seatOrder;
   const fleets = topology.fleets;
   if (!Array.isArray(seatOrder) || !Array.isArray(fleets)) return false;
-  if (seatOrder.length !== 2 || fleets.length !== 2) return false;
-  if (seatOrder[0] !== "A" || seatOrder[1] !== "B") return false;
-  const [fleetA, fleetB] = fleets;
-  if (!fleetA || !fleetB || fleetA.seat !== "A" || fleetB.seat !== "B") return false;
-  return typeof fleetA.sideId === "string"
-    && typeof fleetB.sideId === "string"
-    && fleetA.sideId.length > 0
-    && fleetB.sideId.length > 0
-    && fleetA.sideId !== fleetB.sideId;
+  if (seatOrder.length !== fleets.length || fleets.length < 2 || fleets.length > 6) return false;
+
+  const seenSeats = new Set();
+  const sideCounts = new Map();
+  for (let index = 0; index < fleets.length; index += 1) {
+    const fleet = fleets[index];
+    if (!fleet || typeof fleet !== "object" || Array.isArray(fleet)) return false;
+    const { seat, sideId } = fleet;
+    if (typeof seat !== "string" || seat.length === 0 || seatOrder[index] !== seat) return false;
+    if (seenSeats.has(seat)) return false;
+    if (typeof sideId !== "string" || sideId.length === 0) return false;
+    seenSeats.add(seat);
+    sideCounts.set(sideId, (sideCounts.get(sideId) || 0) + 1);
+  }
+
+  if (fleets.length === 2) {
+    return seatOrder[0] === "A" && seatOrder[1] === "B" && sideCounts.size === 2;
+  }
+  if (sideCounts.size === fleets.length) {
+    return fleets.length >= 3 && fleets.length <= 6;
+  }
+  if (sideCounts.size === 2) {
+    const [firstCount, secondCount] = [...sideCounts.values()];
+    return firstCount === secondCount && (firstCount === 2 || firstCount === 3);
+  }
+  return false;
 }
 
 export function assertSupportedAiSeatsForTopology(topology, aiSeats = []) {
@@ -221,7 +238,7 @@ export function assertSupportedAiSeatsForTopology(topology, aiSeats = []) {
     return;
   }
   if (!isSupportedAiTopology(topology)) {
-    throw new Error(`当前版本不支持在多席或非 A/B 拓扑下启用 AI（请求席位：${aiSeats.join(", ")}）`);
+    throw new Error(`非法或不支持的 AI 拓扑配置（请求席位：${aiSeats.join(", ")}）`);
   }
 }
 

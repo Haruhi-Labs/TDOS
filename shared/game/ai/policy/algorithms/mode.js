@@ -1,4 +1,6 @@
 // 模式评分不读取策略；规划显式消费随机流并返回模式与保持时间。
+import { isNonContactPrior } from "./evaluation.js";
+
 export function scoreMode(modeParams, mode, context) {
   const S = modeParams.scores;
   const rangeRatio = context.dist / Math.max(context.rangeRef, 1);
@@ -29,7 +31,7 @@ export function scoreMode(modeParams, mode, context) {
       - context.isolatedTargetScore * S.harvest.isolatedTarget;
   }
   if (mode === "search") {
-    return (context.searchRequired ? (context.focus.source === "spawn" ? S.search.spawn : S.search.required) : S.search.notRequired)
+    return (context.searchRequired ? (isNonContactPrior(context.focus) ? S.search.spawn : S.search.required) : S.search.notRequired)
       + (context.intelSolid ? S.search.intelSolid : S.search.intelWeak)
       + (context.trackableIntel ? S.search.trackableIntel : 0)
       + context.encirclePressure * S.search.encirclePressure
@@ -141,7 +143,7 @@ export function planMode({ modeParams, currentMode, currentTimer }, context, ran
       && context.shamisenHunt.attack.isFocus
       && !context.shamisenHunt.attack.targetVisible
       ? "search"
-    : context.searchRequired && context.focus.source === "spawn"
+    : context.searchRequired && isNonContactPrior(context.focus)
       ? "search"
       : null;
   if (forcedMode) {

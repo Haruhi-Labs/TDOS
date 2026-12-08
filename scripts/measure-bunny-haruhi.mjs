@@ -1,6 +1,6 @@
 import { installBalanceScenario, observeHullTransactions } from "./core-tests/balance-scenario-driver.mjs";
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
-// 离线验收：只在内存模拟和 bench 输出，不连接游戏、身份或统计服务。
+// 离线验收：只在内存模拟和本地缓存目录输出，不连接游戏、身份或统计服务。
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
@@ -15,7 +15,7 @@ import { DAMAGE_KIND } from "../shared/game/rules/damage.js";
 
 const root = resolve(import.meta.dirname, "..");
 // 可指定隔离的验收输出目录，避免局部复测覆盖已归档证据。
-const output = resolve(root, process.argv.find((arg) => arg.startsWith("--output-dir="))?.slice("--output-dir=".length) || "bench/bunny-haruhi-acceptance");
+const output = resolve(root, process.argv.find((arg) => arg.startsWith("--output-dir="))?.slice("--output-dir=".length) || "node_modules/.cache/bunny-haruhi-acceptance");
 const quantile = (values, p) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)];
 const fixed = (number) => Math.round(number * 10000) / 10000;
 const loadout = (main = "kyon", sub1 = "bunny_haruhi", sub2 = "yuki") => ({ main, sub1, sub2 });

@@ -3,23 +3,42 @@
 import { copyPlainData, freezePlainData } from "../../../../data/plain-data.js";
 import { CHARACTER_DEFS } from "../../../characters/catalog.js";
 import { TICK_DT } from "../../../foundation/constants.js";
-import { zoneContains, clamp } from "../../../foundation/math.js";
+import { zoneContains, clamp, distance } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
+import { readHostileEffects, readVisibleHostiles } from "../observation-view.js";
 
 export class IntelTracker {
   #port;
+  #multiFleet;
   #entities = new Map();
   #main;
+  #mainsBySeat = new Map();
+  #confirmedMainCharBySeat = new Map();
+  #confirmedMainSeatById = new Map();
+  #priorFallback = null;
   #pending = new Map();
   #projectionObservation;
   #projectionParams;
   #projections = new WeakMap();
-  constructor(port, enemyMain) {
+  constructor(port, enemyMain = null, options = {}) {
     this.#port = port;
-    this.#main = Object.freeze({
-      id: enemyMain.id, kind: "ship", key: enemyMain.key, slotKey: enemyMain.slotKey,
-      x: enemyMain.x, y: enemyMain.y, angle: enemyMain.angle, speed: 0,
-      seenAt: this.obs.time, zoneId: this.zoneForPoint(enemyMain.x, enemyMain.y).id, source: "spawn",
-    });
+    if (enemyMain) {
+      this.#multiFleet = false;
+      this.#main = Object.freeze({
+        id: enemyMain.id, kind: "ship", key: enemyMain.key, slotKey: enemyMain.slotKey,
+        x: enemyMain.x, y: enemyMain.y, angle: enemyMain.angle, speed: 0,
+        seenAt: this.obs.time, zoneId: this.zoneForPoint(enemyMain.x, enemyMain.y).id, source: "spawn",
+      });
+    } else {
+      this.#multiFleet = true;
+      this.#main = null;
+      const fallback = options?.searchPrior;
+      const defaultCenter = this.obs.world.size * 0.5;
+      this.#priorFallback = Object.freeze({
+        x: Number.isFinite(fallback?.x) ? fallback.x : defaultCenter,
+        y: Number.isFinite(fallback?.y) ? fallback.y : defaultCenter,
+      });
+    }
   }
   get obs() { return this.#port.observe(); }
   get params() { return this.#port.parameters().params; }
@@ -38,8 +57,59 @@ export class IntelTracker {
   #store(snapshot, trackMain = false) {
     snapshot = freezePlainData(copyPlainData(snapshot));
     this.#entities.set(snapshot.id, snapshot);
-    if (trackMain && snapshot.slotKey === "main") this.#main = snapshot;
+    if (trackMain && snapshot.slotKey === "main") {
+      if (!this.#multiFleet) {
+        this.#main = snapshot;
+      } else if (typeof snapshot.sourceSeat === "string" && snapshot.sourceSeat.length > 0) {
+        this.#mainsBySeat.set(snapshot.sourceSeat, snapshot);
+        this.#confirmedMainSeatById.set(snapshot.id, snapshot.sourceSeat);
+        if (typeof snapshot.characterId === "string" && snapshot.characterId.length > 0) {
+          this.#confirmedMainCharBySeat.set(snapshot.sourceSeat, snapshot.characterId);
+        }
+      }
+    }
     this.#port.contactZone(snapshot.zoneId);
+  }
+
+  rememberedMainFor(focus = null) {
+    if (!this.#multiFleet) {
+      return this.#main;
+    }
+    if (!focus || isNonContactPrior(focus)) {
+      return null;
+    }
+    if (typeof focus.sourceSeat === "string" && focus.sourceSeat.length > 0) {
+      return this.#mainsBySeat.get(focus.sourceSeat) || null;
+    }
+    if (Number.isFinite(focus.id)) {
+      const confirmedSeat = this.#confirmedMainSeatById.get(focus.id);
+      if (confirmedSeat) {
+        return this.#mainsBySeat.get(confirmedSeat) || null;
+      }
+    }
+    return null;
+  }
+
+  enemyHasUniformFireArcs(contact = null) {
+    if (!this.#multiFleet) {
+      return Boolean(this.obs.privileged?.enemyHasKyonFlagship);
+    }
+    if (!contact || isNonContactPrior(contact)) {
+      return false;
+    }
+    if (contact.slotKey === "main" && typeof contact.characterId === "string" && contact.characterId.length > 0) {
+      return contact.characterId === "kyon";
+    }
+    if (typeof contact.sourceSeat === "string" && contact.sourceSeat.length > 0) {
+      return this.#confirmedMainCharBySeat.get(contact.sourceSeat) === "kyon";
+    }
+    if (Number.isFinite(contact.id)) {
+      const confirmedSeat = this.#confirmedMainSeatById.get(contact.id);
+      if (confirmedSeat) {
+        return this.#confirmedMainCharBySeat.get(confirmedSeat) === "kyon";
+      }
+    }
+    return false;
   }
 
   perceptionDelayFor(entity) {
@@ -64,7 +134,11 @@ export class IntelTracker {
       return;
     }
 
-    const committed = this.#entities.get(snapshot.id) || (snapshot.slotKey === "main" ? this.#main : null);
+    const committed = this.#entities.get(snapshot.id)
+      || (!this.#multiFleet && snapshot.slotKey === "main" ? this.#main : null)
+      || (this.#multiFleet && snapshot.slotKey === "main" && snapshot.sourceSeat
+        ? this.#mainsBySeat.get(snapshot.sourceSeat)
+        : null);
     const delay = this.perceptionDelayFor(entity);
     if (committed && now - committed.seenAt < delay * 0.82) {
       return;
@@ -96,6 +170,8 @@ export class IntelTracker {
       key: entity.key || entity.slotKey || null,
       slotKey: entity.slotKey || entity.key || null,
       characterId: entity.characterId || null,
+      ...(typeof entity.sourceSeat === "string" && entity.sourceSeat.length > 0 ? { sourceSeat: entity.sourceSeat } : {}),
+      ...(typeof entity.sourceSideId === "string" && entity.sourceSideId.length > 0 ? { sourceSideId: entity.sourceSideId } : {}),
       x: entity.x,
       y: entity.y,
       angle: Number.isFinite(entity.angle) ? entity.angle : 0,
@@ -118,12 +194,16 @@ export class IntelTracker {
 
   ingestRadarContacts() {
     const radar = this.obs.self.radar;
-    if (!radar) {
+    const radarContacts = this.#multiFleet
+      ? readHostileEffects(this.obs).radarContacts
+      : (radar?.contacts || []);
+    if (!radar && radarContacts.length === 0) {
       return;
     }
 
+    const visibleHostiles = readVisibleHostiles(this.obs);
     const now = this.obs.time;
-    for (const radarContact of radar.contacts) {
+    for (const radarContact of radarContacts) {
       const targetId = Number(radarContact?.targetId ?? radarContact?.id);
       const detectedAt = Number(radarContact?.detectedAt);
       const expiresAt = Number(radarContact?.expiresAt);
@@ -133,7 +213,7 @@ export class IntelTracker {
         || !Number.isFinite(radarContact?.x)
         || !Number.isFinite(radarContact?.y)
         || (Number.isFinite(expiresAt) && expiresAt <= now)
-        || this.obs.enemy.visible.some((entity) => entity.id === targetId)
+        || visibleHostiles.some((entity) => entity.id === targetId)
       ) {
         continue;
       }
@@ -150,8 +230,10 @@ export class IntelTracker {
         continue;
       }
 
+      const confirmedSeat = this.#multiFleet ? this.#confirmedMainSeatById.get(targetId) : null;
       const existing = this.#entities.get(targetId)
-        || (this.#main?.id === targetId ? this.#main : null);
+        || (!this.#multiFleet && this.#main?.id === targetId ? this.#main : null)
+        || (confirmedSeat ? this.#mainsBySeat.get(confirmedSeat) : null);
       if (existing && existing.seenAt >= detectedAt) {
         continue;
       }
@@ -188,35 +270,39 @@ export class IntelTracker {
   }
 
   ingestShamisenHuntTarget() {
-    const hunt = this.obs.self.hunt;
-    if (!hunt || hunt.visible) {
-      return;
+    const hunts = this.#multiFleet
+      ? readHostileEffects(this.obs).huntMarks
+      : (this.obs.self.hunt ? [this.obs.self.hunt] : []);
+    for (const hunt of hunts) {
+      if (!hunt || hunt.visible) {
+        continue;
+      }
+      const target = { id: hunt.targetId, x: hunt.x, y: hunt.y };
+      const zone = this.zoneForPoint(target.x, target.y);
+      // AI读取的内容与玩家看到的迷雾标记相同：精确位置会更新，但不偷看角色、席位、
+      // 血量、朝向或舰体半径；source=hunt 也不会被当作真实视野。
+      const snapshot = {
+        id: target.id,
+        kind: "ship",
+        key: null,
+        slotKey: null,
+        characterId: null,
+        x: target.x,
+        y: target.y,
+        angle: 0,
+        speed: 0,
+        hp: null,
+        maxHp: null,
+        radius: null,
+        seenAt: this.obs.time,
+        zoneId: zone.id,
+        source: "hunt",
+        confidence: 1,
+        uncertainty: 0,
+        visible: false,
+      };
+      this.#store(snapshot);
     }
-    const target = { id: hunt.targetId, x: hunt.x, y: hunt.y };
-    const zone = this.zoneForPoint(target.x, target.y);
-    // AI读取的内容与玩家看到的迷雾标记相同：精确位置会更新，但不偷看角色、席位、
-    // 血量、朝向或舰体半径；source=hunt 也不会被当作真实视野。
-    const snapshot = {
-      id: target.id,
-      kind: "ship",
-      key: null,
-      slotKey: null,
-      characterId: null,
-      x: target.x,
-      y: target.y,
-      angle: 0,
-      speed: 0,
-      hp: null,
-      maxHp: null,
-      radius: null,
-      seenAt: this.obs.time,
-      zoneId: zone.id,
-      source: "hunt",
-      confidence: 1,
-      uncertainty: 0,
-      visible: false,
-    };
-    this.#store(snapshot);
   }
 
   predictEnemyVector(contact) {
@@ -236,7 +322,7 @@ export class IntelTracker {
     const pullX = pressureTarget.x - contact.x;
     const pullY = pressureTarget.y - contact.y;
     const pullLen = Math.max(1, Math.hypot(pullX, pullY));
-    const sourcePull = contact.source === "spawn" ? 0.56 : contact.source === "memory" ? 0.34 : 0.14;
+    const sourcePull = isNonContactPrior(contact) ? 0.56 : contact.source === "memory" ? 0.34 : 0.14;
     vx += (pullX / pullLen) * baseSpeed * sourcePull;
     vy += (pullY / pullLen) * baseSpeed * sourcePull;
 
@@ -270,8 +356,9 @@ export class IntelTracker {
     if (!contact) {
       return null;
     }
+    const isPrior = isNonContactPrior(contact);
     const age = Math.max(0, this.obs.time - contact.seenAt);
-    const lead = contact.source === "spawn" ? 0 : Math.min(age * this.profile.memoryLeadMultiplier, Math.max(maxLead, 0)) * I.leadFactor;
+    const lead = isPrior ? 0 : Math.min(age * this.profile.memoryLeadMultiplier, Math.max(maxLead, 0)) * I.leadFactor;
     const padding = this.safeRoutePadding();
     const worldSize = this.obs.world.size;
     const travel = this.predictEnemyVector(contact);
@@ -286,7 +373,7 @@ export class IntelTracker {
       const freshDuration = Math.max(I.radarFreshMin, (contact.radarExpiresAt || contact.seenAt + I.radarDefaultLife) - contact.seenAt);
       source = age <= freshDuration ? "radar" : "memory";
       confidence = clamp((contact.confidence ?? I.radarDefaultConfidence) - age * I.radarConfidenceDecay, I.radarConfidenceMin, I.radarConfidenceMax);
-    } else if (source === "spawn") {
+    } else if (isPrior) {
       confidence = clamp(I.spawnConfidence - age * I.spawnConfidenceDecay, I.spawnConfidenceMin, I.spawnConfidence);
     } else if (age > TICK_DT * 1.5) {
       source = "memory";
@@ -296,14 +383,15 @@ export class IntelTracker {
     let uncertainty = 0;
     if (radarDerived) {
       uncertainty = clamp((contact.uncertainty || I.radarDefaultUncertainty) + age * I.radarUncertaintyGrowth, I.radarUncertaintyMin, I.radarUncertaintyMax);
-    } else if (source === "spawn") {
+    } else if (isPrior) {
       uncertainty = clamp(I.spawnUncertainty + age * I.spawnUncertaintyGrowth, I.spawnUncertainty, I.spawnUncertaintyMax);
     } else if (source === "memory") {
       uncertainty = clamp(I.memoryUncertainty + age * I.memoryUncertaintyGrowth + (1 - confidence) * I.memoryUncertaintyConfidence, I.memoryUncertainty, I.memoryUncertaintyMax);
     }
 
     if (uncertainty > 0 && !radarDerived) {
-      const seed = contact.id * 97 + Math.round(contact.seenAt * 10);
+      const numericId = Number.isFinite(contact.id) ? contact.id : 0;
+      const seed = numericId * 97 + Math.round((Number(contact.seenAt) || 0) * 10);
       const sideAngle = travel.angle + Math.PI * 0.5;
       const forwardDrift = uncertainty * (I.forwardDriftBase + this.stableNoise(seed, 11) * I.forwardDriftNoise);
       const lateralDrift = uncertainty * (this.stableNoise(seed, 7) - 0.5) * I.lateralDrift;
@@ -333,10 +421,33 @@ export class IntelTracker {
     return this.projectContact(snapshot, 0);
   }
 
+  #isClearedByOwnVision(contact, visibleIdSet, visionSources) {
+    if (!contact || visibleIdSet.has(contact.id) || contact.source === "radar" || contact.source === "hunt") {
+      return false;
+    }
+    const age = this.obs.time - contact.seenAt;
+    if (age <= 0 || visionSources.length === 0) {
+      return false;
+    }
+    const escapeMargin = Math.max(24, Math.min(90, (Number(contact.speed) || 46) * age * 1.3 + 18));
+    const originCleared = visionSources.some(
+      (src) => src.range > escapeMargin && distance(src.x, src.y, contact.x, contact.y) <= src.range - escapeMargin,
+    );
+    if (!originCleared) {
+      return false;
+    }
+    const projected = this.projectContact(contact, 1.8);
+    return Boolean(
+      projected
+      && visionSources.some((src) => src.range > 24 && distance(src.x, src.y, projected.x, projected.y) <= src.range - 20),
+    );
+  }
+
   refreshIntel() {
     this.ingestRadarContacts();
     this.ingestShamisenHuntTarget();
-    for (const entity of this.obs.enemy.visible) {
+    const visibleHostiles = readVisibleHostiles(this.obs);
+    for (const entity of visibleHostiles) {
       this.queueSighting(entity);
     }
     this.flushPendingSightings();
@@ -347,17 +458,60 @@ export class IntelTracker {
         this.#entities.delete(id);
       }
     }
+
+    if (this.#multiFleet) {
+      const visibleIdSet = new Set(visibleHostiles.map((entity) => entity.id));
+      const visionSources = this.obs.self?.visionSources || [];
+      for (const [id, pending] of this.#pending) {
+        if (
+          !visibleIdSet.has(id)
+          && visionSources.some((src) => src.range > 28 && distance(src.x, src.y, pending.snapshot.x, pending.snapshot.y) <= src.range - 24)
+        ) {
+          this.#pending.delete(id);
+        }
+      }
+      for (const [id, contact] of this.#entities) {
+        if (this.#isClearedByOwnVision(contact, visibleIdSet, visionSources)) {
+          this.#entities.delete(id);
+        }
+      }
+      for (const [seat, mainContact] of this.#mainsBySeat) {
+        if (mainContact.seenAt < staleCutoff || this.#isClearedByOwnVision(mainContact, visibleIdSet, visionSources)) {
+          this.#mainsBySeat.delete(seat);
+        }
+      }
+    }
   }
 
   visibleMainContact() {
-    if (!this.#main || this.#main.source !== "visible") {
-      return null;
+    if (!this.#multiFleet) {
+      if (!this.#main || this.#main.source !== "visible") {
+        return null;
+      }
+      const age = this.obs.time - this.#main.seenAt;
+      if (age > 0.7) {
+        return null;
+      }
+      return this.projectContact(this.#main, 0.3);
     }
-    const age = this.obs.time - this.#main.seenAt;
-    if (age > 0.7) {
-      return null;
+
+    const ownMain = this.obs.self.ships.main;
+    let best = null;
+    for (const contact of this.#entities.values()) {
+      if (contact.slotKey !== "main" || contact.source !== "visible") continue;
+      const age = this.obs.time - contact.seenAt;
+      if (age > 0.7) continue;
+      if (!best || contact.seenAt > best.seenAt) {
+        best = contact;
+      } else if (contact.seenAt === best.seenAt) {
+        const distCandidate = distance(ownMain.x, ownMain.y, contact.x, contact.y);
+        const distBest = distance(ownMain.x, ownMain.y, best.x, best.y);
+        if (distCandidate < distBest || (distCandidate === distBest && contact.id < best.id)) {
+          best = contact;
+        }
+      }
     }
-    return this.projectContact(this.#main, 0.3);
+    return best ? this.projectContact(best, 0.3) : null;
   }
 
   contactPriority(contact) {
@@ -377,6 +531,7 @@ export class IntelTracker {
   }
 
   freshestKnownContact({ requireShip = false, maxAge = 12 } = {}) {
+    const ownMain = this.obs.self.ships.main;
     let best = null;
     for (const contact of this.#entities.values()) {
       if (requireShip && contact.kind !== "ship") {
@@ -392,9 +547,52 @@ export class IntelTracker {
         || (contact.seenAt === best.seenAt && this.contactPriority(contact) > this.contactPriority(best))
       ) {
         best = contact;
+      } else if (
+        this.#multiFleet
+        && contact.seenAt === best.seenAt
+        && this.contactPriority(contact) === this.contactPriority(best)
+      ) {
+        const distCandidate = distance(ownMain.x, ownMain.y, contact.x, contact.y);
+        const distBest = distance(ownMain.x, ownMain.y, best.x, best.y);
+        if (distCandidate < distBest || (distCandidate === distBest && contact.id < best.id)) {
+          best = contact;
+        }
       }
     }
     return best ? this.projectContact(best, 1.8) : null;
+  }
+
+  #buildSearchPriorEstimate() {
+    const targetPoint = this.#port.searchPriorPoint?.() || this.#priorFallback;
+    const ownMain = this.obs.self.ships.main;
+    const I = this.params.intel.projection;
+    const padding = this.safeRoutePadding();
+    const worldSize = this.obs.world.size;
+    const x = clamp(targetPoint.x, padding, worldSize - padding);
+    const y = clamp(targetPoint.y, padding, worldSize - padding);
+    return freezePlainData({
+      id: null,
+      kind: "ship",
+      key: null,
+      slotKey: null,
+      characterId: null,
+      x,
+      y,
+      angle: Math.atan2(ownMain.y - y, ownMain.x - x),
+      speed: 0,
+      hp: null,
+      maxHp: null,
+      radius: null,
+      combatCapable: false,
+      seenAt: this.obs.time,
+      zoneId: this.zoneForPoint(x, y).id,
+      age: 0,
+      source: "prior",
+      confidence: I.spawnConfidenceMin,
+      uncertainty: I.spawnUncertainty,
+      radarDerived: false,
+      visible: false,
+    });
   }
 
   primaryEnemyEstimate() {
@@ -403,14 +601,18 @@ export class IntelTracker {
       return visibleMain;
     }
 
-    // 雷达无法判断旗舰席位，但最新扫描到的任意舰船都比陈旧出生点更适合作为搜索焦点。
+    // 雷达无法判断旗舰席位，但最新扫描到的任意舰船都比陈旧出生点/先验更适合作为搜索焦点。
     let freshestRadar = null;
     for (const stored of this.#entities.values()) {
       if (stored.source !== "radar") continue;
       const projected = this.projectContact(stored, 1.8);
       if (
         projected.age <= 8
-        && (!freshestRadar || stored.seenAt > freshestRadar.seenAt)
+        && (
+          !freshestRadar
+          || stored.seenAt > freshestRadar.seenAt
+          || (this.#multiFleet && stored.seenAt === freshestRadar.seenAt && stored.id < freshestRadar.id)
+        )
       ) {
         freshestRadar = { ...projected, seenAt: stored.seenAt };
       }
@@ -419,17 +621,31 @@ export class IntelTracker {
       return freshestRadar;
     }
 
-    const mainIntel = this.projectContact(this.#main, this.#main?.source === "spawn" ? 0 : 2.6);
-    if (mainIntel && (mainIntel.age <= 16 || mainIntel.source === "spawn")) {
-      return mainIntel;
+    if (!this.#multiFleet) {
+      const mainIntel = this.projectContact(this.#main, isNonContactPrior(this.#main) ? 0 : 2.6);
+      if (mainIntel && (mainIntel.age <= 16 || isNonContactPrior(mainIntel))) {
+        return mainIntel;
+      }
+
+      const recentShip = this.freshestKnownContact({ requireShip: true, maxAge: 10 });
+      if (recentShip) {
+        return recentShip;
+      }
+
+      return this.freshestKnownContact({ requireShip: false, maxAge: 6 }) || mainIntel;
     }
 
-    const recentShip = this.freshestKnownContact({ requireShip: true, maxAge: 10 });
+    const recentShip = this.freshestKnownContact({ requireShip: true, maxAge: 16 });
     if (recentShip) {
       return recentShip;
     }
 
-    return this.freshestKnownContact({ requireShip: false, maxAge: 6 }) || mainIntel;
+    const recentAny = this.freshestKnownContact({ requireShip: false, maxAge: 6 });
+    if (recentAny) {
+      return recentAny;
+    }
+
+    return this.#buildSearchPriorEstimate();
   }
 
   knownEnemyContacts({ maxAge = 10, includeScouts = false } = {}) {
@@ -445,10 +661,16 @@ export class IntelTracker {
       contacts.push(projected);
     }
 
-    const mainEstimate = this.projectContact(this.#main, this.#main?.source === "spawn" ? 0 : 1.8);
-    if (mainEstimate && mainEstimate.age <= maxAge && !contacts.some((item) => item.id === mainEstimate.id)) {
-      if (includeScouts || mainEstimate.kind !== "scout" || mainEstimate.combatCapable) {
-        contacts.unshift(mainEstimate);
+    if (!this.#multiFleet && this.#main) {
+      const mainEstimate = this.projectContact(this.#main, isNonContactPrior(this.#main) ? 0 : 1.8);
+      if (
+        mainEstimate
+        && mainEstimate.age <= maxAge
+        && !contacts.some((item) => item.id !== null && item.id === mainEstimate.id)
+      ) {
+        if (includeScouts || mainEstimate.kind !== "scout" || mainEstimate.combatCapable) {
+          contacts.unshift(mainEstimate);
+        }
       }
     }
     return contacts;

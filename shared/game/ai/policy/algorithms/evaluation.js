@@ -3,6 +3,11 @@ import { CHARACTER_DEFS } from "../../../characters/catalog.js";
 import { clamp, distance } from "../../../foundation/math.js";
 import { clampPosition, safeRoutePadding, pointEdgeClearance, arcDensityFromState, broadsideIntentAngle } from "./geometry.js";
 
+// 识别无真实接触的开局出生先验或纯几何搜索先验（不代表真实已观测敌舰）。
+export function isNonContactPrior(contact) {
+  return Boolean(contact && (contact.source === "spawn" || contact.source === "prior"));
+}
+
 export function contactHpRatio(valueParams, contact) {
   const V = valueParams;
   const hp = Number(contact?.hp);

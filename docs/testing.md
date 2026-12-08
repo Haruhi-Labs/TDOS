@@ -11,6 +11,7 @@
 | `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、观战、比赛房、结算、多舰队显示、多人建房流程、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
 | `npm run test:integration` | 本地真实 WebSocket 服务的协议、容量门禁、版本和公开字段隔离 | 不证明生产容量或部署成功 |
 | `npm run test:ai:simulation` | 18 局固定种子的 AI 对抗回归 | 不证明所有阵容平衡 |
+| `npm run test:ai:multifleet` | 2v2、3v3、3～6 席混战的混合/全 AI 固定种子自然终局与逐帧确定性仿真 | 不代表房间控制协议或浏览器交互验收 |
 | `npm run test:all` | 以上各层的完整回归 | 不包含生产构建、独立容量压测或人工验收 |
 | `npm run build` | 模块/表现守卫与 Vite 生产构建 | 不替代行为测试或浏览器验收 |
 
@@ -75,7 +76,7 @@
 
 `test:core:bunny-ai` 随核心层执行，验证显式主副舰阵容、形态决策、雾中情报边界及旧随机AI池的顺序/消费。`test:server:rooms` 和 `test:network:guards` 覆盖新角色房间的规则声明门禁；`test:statistics` 覆盖新旧春日独立归档、伴随舰阵容排除及重启恢复。
 
-`test:ai:bunny-haruhi` 为按需离线平衡采样，不加入 `test:all`：11种自然开局场景和2种明示条件开局，每种3个固定seed、双方换边及新旧阵容，单局战斗上限180秒。可用 `-- --scenarios=stage-edge,stage-kite` 定向重测。实际治疗/自损、阶段时间、支援伤害、伴随舰寿命及策反计数写入 `bench/bunny-haruhi-acceptance/balance*.json`，不连接服务。条件开局的停战准备期不计入战斗时长/治疗统计，胜率必须与自然开局分开说明。
+`test:ai:bunny-haruhi` 为按需离线平衡采样，不加入 `test:all`：11种自然开局场景和2种明示条件开局，每种3个固定seed、双方换边及新旧阵容，单局战斗上限180秒。可用 `-- --scenarios=stage-edge,stage-kite` 定向重测。实际治疗/自损、阶段时间、支援伤害、伴随舰寿命及策反计数写入 `node_modules/.cache/bunny-haruhi-acceptance/balance*.json`，不连接服务。条件开局的停战准备期不计入战斗时长/治疗统计，胜率必须与自然开局分开说明。
 
 `test:perf:bunny-haruhi` 从本地Git只读提取 `3d7f6a1` 到临时目录，同机独立进程交替五轮，比较旧阵容及双伴随舰/全部支援压力场景的tick中位数、p95、最大值和快照字节。输出 `performance.json`，结束清理自身临时目录，不使用线上服务；它是按需测量，不加入默认回归。5%为建议回归线，超过时必须如实报告，不修改阈值或反复运行挑选结果。
 
@@ -113,14 +114,14 @@ env -u NETWORK_WS_URL npm run test:network:load
 
 `npm run test:architecture` 检查可替换角色能力、查询无副作用、快照/观察可写引用隔离及抓痕到期生命周期。联机组件测试另外断言只读传输视图与深冻结快照；房间测试验证序列化纯度、显式连接整理及阵容/结果副本。它们与逐帧基线互补：行为不漂移之外，还要确认新边界实际限制了写入。
 
-`node scripts/measure-architecture-performance.mjs` 是按需的重构前后性能对照：从行为基线提交只读提取代码，复用普通战斗与全部支援压力夹具，在独立进程中交替测量五轮，同时核对最终权威摘要和快照字节。结果写入被忽略的 `bench/architecture-acceptance/performance.json`。测量范围为模拟 tick，不覆盖渲染、收包和每帧序列化；超过 5% 建议线应如实分析，不通过改阈值或挑选轮次掩盖。
+`node scripts/measure-architecture-performance.mjs` 是按需的重构前后性能对照：从行为基线提交只读提取代码，复用普通战斗与全部支援压力夹具，在独立进程中交替测量五轮，同时核对最终权威摘要和快照字节。结果写入被忽略的 `node_modules/.cache/architecture-acceptance/performance.json`。测量范围为模拟 tick，不覆盖渲染、收包和每帧序列化；超过 5% 建议线应如实分析，不通过改阈值或挑选轮次掩盖。
 
 ## 架构边界专项
 
 - `test:architecture`：纯选敌读模型、能力替换、查询无副作用、快照引用隔离、碰撞实时几何与接触历史、任务输入复制、策反集合归属、技能失败退款和效果顺序。它验证受限接口的行为，不把模块没有循环导入等同于语义解耦。
 - `test:server:stream`：无真实 socket 的确定性会话测试，验证内部基线不可访问、非法 ACK 拒绝、全量/差量还原、补帧、握手升级、降频与重置。与 `test:server:runtime`、真实回环 `test:network:guards` 互补，已加入 `test:logic`。
 - `test:solo:session`：无 DOM 的本地会话测试，验证权威对象不外泄、帧间即时输入、冻结快照复用、插值不回写、暂停、追帧上限与重开，已加入 `test:logic`。浏览器单人状态夹具只在测试 Vite 插件中取得模拟并显式使缓存失效，生产代码没有调试后门。
-- `node scripts/measure-solo-session.mjs`：按需离线对照原始 dev 基线和当前单人帧管线，独立进程交替五轮，各 1,800 个 60Hz 显示帧；逐帧比较权威及插值结果，计时包含模拟、序列化和插值，排除摘要计算、DOM、Canvas 与 GPU。保留混合帧指标，并额外按权威时间是否推进分类记录模拟帧、仅插值帧和结束帧的数量、中位数、p95、均值及总耗时；分类在计时区间外，不能替换原指标。结果连同 CPU、Git 提交和前后负载保存在忽略目录 `bench/architecture-acceptance/solo-session-performance.json`。5% 是建议线，超过时保留结果并解释，不改阈值或重刷行为基线。
+- `node scripts/measure-solo-session.mjs`：按需离线对照原始 dev 基线和当前单人帧管线，独立进程交替五轮，各 1,800 个 60Hz 显示帧；逐帧比较权威及插值结果，计时包含模拟、序列化和插值，排除摘要计算、DOM、Canvas 与 GPU。保留混合帧指标，并额外按权威时间是否推进分类记录模拟帧、仅插值帧和结束帧的数量、中位数、p95、均值及总耗时；分类在计时区间外，不能替换原指标。结果连同 CPU、Git 提交和前后负载保存在忽略目录 `node_modules/.cache/architecture-acceptance/solo-session-performance.json`。5% 是建议线，超过时保留结果并解释，不改阈值或重刷行为基线。
 
 `test:ui:result` 自建回环前端并夹具化 API/WebSocket，覆盖玩家/观战、桌面/触屏的胜者和双侧阵容、重复终局不重建视图、关闭倒计时与返回大厅清理。它已加入浏览器门禁；不会连接现有游戏、身份或统计服务。
 
@@ -185,7 +186,7 @@ AI 测试场景在测试侧投影实体；生产策略拒绝实体和能力回�
 
 以上使用内存对局，无外部读写；与原始逐帧基线、AI 长局及浏览器验收互补。
 
-兔女郎离线采样器可用 `--output-dir=<目录>` 将局部复测写入隔离目录，默认仍使用 `bench/bunny-haruhi-acceptance`；例如 `node scripts/measure-bunny-haruhi.mjs --balance --scenarios=hold-encore,conversion-ready --output-dir=node_modules/.cache/role-balance`。观察伴随舰使用成员发布入口，不覆盖角色生成事务。场景成功运行不等于其中每种事件都已发生，应核对伴随舰存活秒数、策反次数等实际指标。
+兔女郎离线采样器可用 `--output-dir=<目录>` 将局部复测写入隔离目录，默认使用 `node_modules/.cache/bunny-haruhi-acceptance`；例如 `node scripts/measure-bunny-haruhi.mjs --balance --scenarios=hold-encore,conversion-ready --output-dir=node_modules/.cache/role-balance`。观察伴随舰使用成员发布入口，不覆盖角色生成事务。场景成功运行不等于其中每种事件都已发生，应核对伴随舰存活秒数、策反次数等实际指标。
 
 角色调用链复查追加：`verify-ai-program-capabilities` 随架构门禁验证嵌套查询与执行能力、观测不可回写和策略调度入口关闭；导航专项拒绝四个旧属性 setter，并验证击退结束后航线缓存失效；航空专项验证专属生成已经脱离通用组件，仍进入统一成员集合；支援专项覆盖保留旧资格快照后的重复消费拒绝。场景构造使用实际领域操作，不再直接替换 Ship 航线进度或击退字段。AI 投影专项另验证 `port/rng` 不可取/不可赋值、strict 模式切换正确失效缓存，以及链式配置后仍拒绝实体参数。
 
