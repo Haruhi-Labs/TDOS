@@ -1,10 +1,14 @@
 /* 准备台置于星空中央，双方阵容保持与观战一致的蓝红席位。 */
 .tournament-preparation { position: absolute; z-index: 2; width: min(340px, calc(100% - 24px)); padding: 24px 20px; border: 1px solid var(--brass); border-radius: 5px; background: #0b1425f2; box-shadow: 0 10px 32px #02060e80, inset 0 0 0 3px #a6864915; text-align: center; }
-.tournament-preparation[hidden], .tournament-player-actions[hidden], .tournament-side-actions[hidden], .tournament-preparation button[hidden] { display: none; }
+.tournament-preparation[hidden], .tournament-player-actions[hidden], .tournament-side-actions[hidden], .tournament-bot-meta[hidden], .tournament-bot-controls[hidden], .tournament-preparation button[hidden] { display: none; }
 .tournament-host { margin: 0 0 8px; color: var(--text-soft); font-size: .76rem; overflow-wrap: anywhere; }
-.tournament-status { margin: 0 0 20px; color: var(--ivory); font: 600 1.15rem/1.4 var(--font-cn); }
+.tournament-status { margin: 0 0 12px; color: var(--ivory); font: 600 1.15rem/1.4 var(--font-cn); }
+.tournament-bot-meta { margin: 0 0 12px; color: var(--text-soft); font-size: .74rem; line-height: 1.4; }
 .tournament-player-actions { display: flex; justify-content: center; gap: 8px; }
 .tournament-side-actions { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.tournament-bot-controls { display: grid; gap: 8px; margin: 10px 0; }
+.tournament-bot-seats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tournament-bot-seat-btn { min-height: 32px; padding: 4px 8px; font-size: .74rem; }
 .tournament-preparation button { min-height: 38px; padding: 7px 13px; font-size: .8rem; }
 .tournament-preparation [aria-pressed="true"] { color: #abdfbd; border-color: #568e70; background: #243b31; }
 .tournament-error { margin: 10px 0 0; color: #ffc1bf; font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; }
@@ -24,4 +28,7 @@
   .tournament-status { margin-bottom: 12px; font-size: 1rem; }
   .tournament-hint { margin-top: 10px; font-size: .65rem; }
   .tournament-preparation button { min-height: 34px; padding: 6px 8px; font-size: .72rem; }
+  .tournament-bot-meta { margin-bottom: 8px; font-size: .68rem; }
+  .tournament-bot-seats { gap: 4px; }
+  .tournament-bot-seat-btn { min-height: 34px; padding: 4px 6px; font-size: .68rem; }
 }

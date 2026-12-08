@@ -53,6 +53,7 @@ export function createOnlineSnapshotTransport({
     state.rulesetCompatible = false;
     state.serverStateSchemas = Object.freeze([LEGACY_STATE_SCHEMA]);
     state.serverRoomFormats = Object.freeze(["duel"]);
+    state.serverRoomFeatures = Object.freeze([]);
     state.negotiatedRoomFormats = resolveNegotiatedRoomFormats(["duel"], declaredRoomFormats);
     state.snapshotIntervalMs = 1000 / state.serverSnapshotRate;
   }
@@ -189,6 +190,9 @@ export function createOnlineSnapshotTransport({
     state.serverRoomFormats = Array.isArray(message.roomFormats)
       ? Object.freeze(message.roomFormats.filter((item) => typeof item === "string" && item.length > 0))
       : Object.freeze(["duel"]);
+    state.serverRoomFeatures = Array.isArray(message.roomFeatures)
+      ? Object.freeze(message.roomFeatures.filter((item) => typeof item === "string" && item.length > 0))
+      : Object.freeze([]);
     state.negotiatedRoomFormats = resolveNegotiatedRoomFormats(state.serverRoomFormats, declaredRoomFormats);
     if (Number.isFinite(tickRate) && tickRate >= 5) state.serverTickRate = tickRate;
     if (Number.isFinite(snapshotRate) && snapshotRate >= 2) {

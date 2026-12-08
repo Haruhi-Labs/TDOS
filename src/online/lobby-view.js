@@ -5,11 +5,12 @@ import {
   evaluateRoomStartState,
   formatRoomTitle,
   isRoomFormatAvailable,
+  resolveBotFillCapabilities,
 } from "./room-readiness.js";
 
 function localizedServerName(name, isBot = false) {
   const raw = String(name || "").trim();
-  if (!raw || isBot || raw === "空位" || raw === "统合思念体AI") {
+  if (!raw || isBot || raw === "空位" || raw === "统合思念体AI" || raw.startsWith("统合思念体AI ")) {
     return translateServerText(raw || "空位");
   }
   return raw;
@@ -64,6 +65,8 @@ export function createOnlineLobbyView({
   onOpenLoadout = () => {},
   onSetSide = (sideId) => socketSend({ type: "set_side", sideId }),
   onSetReady = (ready) => socketSend({ type: "set_ready", ready }),
+  onSetSeatBot = (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
+  onFillBots = () => socketSend({ type: "fill_bots" }),
   onStartMatch = () => socketSend({ type: "start_match" }),
 }) {
   function renderMultiFleetStaging(context, startState) {
@@ -109,6 +112,40 @@ export function createOnlineLobbyView({
 
     const actionsDisabled = !context.connected || !isRulesetCompatible();
     const isSeatedPlayer = Boolean(context.seat && !context.spectating);
+    const botCaps = resolveBotFillCapabilities({
+      room,
+      isOwner: context.isOwner,
+      isHost: context.isHost,
+      roomFeatures: context.roomFeatures,
+      compatible: isRulesetCompatible(),
+    });
+
+    if (botCaps.supported || startState.botCount > 0) {
+      const botBar = document.createElement("div");
+      botBar.className = "staging-bot-bar";
+
+      const botMeta = document.createElement("span");
+      botMeta.className = "staging-bot-meta";
+      botMeta.textContent = `${t("AI 难度：大师（固定）")} · ${t("真人 {humans} · AI {bots}", {
+        humans: startState.humanCount,
+        bots: startState.botCount,
+      })}`;
+      botBar.append(botMeta);
+
+      if (botCaps.canManage) {
+        const fillBtn = document.createElement("button");
+        fillBtn.type = "button";
+        fillBtn.className = "staging-bot-fill-btn";
+        fillBtn.dataset.roomAction = "fill-bots";
+        fillBtn.textContent = t("填满 AI");
+        fillBtn.disabled = actionsDisabled || botCaps.locked || !botCaps.hasEmptySeat;
+        fillBtn.addEventListener("click", () => {
+          onFillBots();
+        });
+        botBar.append(fillBtn);
+      }
+      panel.append(botBar);
+    }
 
     for (let sideIndex = 0; sideIndex < startState.sides.length; sideIndex += 1) {
       const side = startState.sides[sideIndex];
@@ -137,6 +174,9 @@ export function createOnlineLobbyView({
         switchBtn.dataset.side = side.sideId;
         switchBtn.textContent = t("切换到{side}", { side: sideLabel(side.sideId, sideIndex) });
         switchBtn.disabled = actionsDisabled || !side.hasEmptySeat;
+        if (!side.hasEmptySeat) {
+          switchBtn.title = t("目标阵营已满，请先移除 AI 或等待空位");
+        }
         switchBtn.addEventListener("click", () => {
           onSetSide(side.sideId);
         });
@@ -148,11 +188,14 @@ export function createOnlineLobbyView({
       const seatList = document.createElement("div");
       seatList.className = "staging-seat-list";
       for (const entry of side.entries) {
+        const isOccupied = Boolean(entry.playerId || entry.isBot);
+        const isReady = Boolean(entry.isBot || entry.ready);
         const seatRow = document.createElement("div");
         seatRow.className = "staging-seat-row";
         seatRow.dataset.seat = entry.seat;
-        seatRow.dataset.occupied = String(Boolean(entry.playerId));
-        seatRow.dataset.ready = String(Boolean(entry.ready));
+        seatRow.dataset.occupied = String(isOccupied);
+        seatRow.dataset.ready = String(isReady);
+        seatRow.dataset.bot = String(Boolean(entry.isBot));
         if (entry.seat === context.seat) {
           seatRow.classList.add("is-self");
         }
@@ -178,17 +221,37 @@ export function createOnlineLobbyView({
           selfBadge.textContent = t("你");
           badges.append(selfBadge);
         }
+        if (entry.isBot) {
+          const botBadge = document.createElement("span");
+          botBadge.className = "staging-badge staging-badge-bot";
+          botBadge.textContent = t("AI");
+          badges.append(botBadge);
+        }
         if (entry.playerId && room.ownerId && entry.playerId === room.ownerId) {
           const ownerBadge = document.createElement("span");
           ownerBadge.className = "staging-badge staging-badge-owner";
           ownerBadge.textContent = t("房主");
           badges.append(ownerBadge);
         }
-        if (entry.playerId) {
+        if (isOccupied) {
           const readyBadge = document.createElement("span");
-          readyBadge.className = `staging-badge ${entry.ready ? "staging-badge-ready" : "staging-badge-pending"}`;
-          readyBadge.textContent = entry.ready ? t("已就绪") : t("未就绪");
+          readyBadge.className = `staging-badge ${isReady ? "staging-badge-ready" : "staging-badge-pending"}`;
+          readyBadge.textContent = isReady ? t("已就绪") : t("未就绪");
           badges.append(readyBadge);
+        }
+
+        if (botCaps.canManage && (!isOccupied || entry.isBot)) {
+          const botBtn = document.createElement("button");
+          botBtn.type = "button";
+          botBtn.className = "staging-seat-bot-btn";
+          botBtn.dataset.roomAction = entry.isBot ? "remove-bot" : "add-bot";
+          botBtn.dataset.seat = entry.seat;
+          botBtn.textContent = entry.isBot ? t("移除 AI") : t("添加 AI");
+          botBtn.disabled = actionsDisabled || botCaps.locked;
+          botBtn.addEventListener("click", () => {
+            onSetSeatBot(entry.seat, !entry.isBot);
+          });
+          badges.append(botBtn);
         }
 
         seatMain.append(badges);

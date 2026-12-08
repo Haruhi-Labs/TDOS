@@ -8,6 +8,15 @@ import {
 import { roomFormatLabel, t } from "../i18n.js";
 
 export const CLIENT_ROOM_FORMATS = Object.freeze([...ROOM_FORMAT_IDS]);
+export const BOT_FILL_FEATURE = "bot_fill_v1";
+
+function isSeatEntryOccupied(entry) {
+  return Boolean(entry && (entry.playerId || entry.isBot));
+}
+
+function isSeatEntryReady(entry) {
+  return Boolean(entry && (entry.isBot || entry.ready));
+}
 
 export function resolveNegotiatedRoomFormats(serverFormats, clientFormats = CLIENT_ROOM_FORMATS) {
   const clientSet = new Set(
@@ -71,6 +80,8 @@ export function evaluateRoomStartState(room) {
       isMultiFleet: false,
       isTournament: Boolean(room?.kind === "tournament"),
       occupiedCount: 0,
+      humanCount: 0,
+      botCount: 0,
       readyCount: 0,
       capacity: 0,
       minPlayers: 0,
@@ -109,7 +120,7 @@ export function evaluateRoomStartState(room) {
         connected: false,
       };
     }));
-    const occupied = entries.filter((entry) => Boolean(entry.playerId)).length;
+    const occupied = entries.filter(isSeatEntryOccupied).length;
     return Object.freeze({
       sideId,
       seats,
@@ -122,9 +133,11 @@ export function evaluateRoomStartState(room) {
 
   const occupiedEntries = format.seats
     .map((seat) => rowBySeat.get(seat))
-    .filter((entry) => Boolean(entry && entry.playerId));
+    .filter(isSeatEntryOccupied);
   const occupiedCount = occupiedEntries.length;
-  const readyCount = occupiedEntries.filter((entry) => Boolean(entry.ready)).length;
+  const humanCount = occupiedEntries.filter((entry) => Boolean(entry.playerId)).length;
+  const botCount = occupiedEntries.filter((entry) => Boolean(entry.isBot)).length;
+  const readyCount = occupiedEntries.filter(isSeatEntryReady).length;
   const allReady = occupiedCount > 0 && readyCount === occupiedCount;
 
   if (room.status !== "waiting") {
@@ -134,6 +147,8 @@ export function evaluateRoomStartState(room) {
       isMultiFleet,
       isTournament,
       occupiedCount,
+      humanCount,
+      botCount,
       readyCount,
       capacity: format.capacity,
       minPlayers: format.minPlayers,
@@ -164,6 +179,8 @@ export function evaluateRoomStartState(room) {
       isMultiFleet: false,
       isTournament,
       occupiedCount,
+      humanCount,
+      botCount,
       readyCount,
       capacity: format.capacity,
       minPlayers: format.minPlayers,
@@ -202,6 +219,8 @@ export function evaluateRoomStartState(room) {
       isMultiFleet: true,
       isTournament,
       occupiedCount,
+      humanCount,
+      botCount,
       readyCount,
       capacity: format.capacity,
       minPlayers: format.minPlayers,
@@ -234,6 +253,8 @@ export function evaluateRoomStartState(room) {
     isMultiFleet: true,
     isTournament,
     occupiedCount,
+    humanCount,
+    botCount,
     readyCount,
     capacity: format.capacity,
     minPlayers: format.minPlayers,
@@ -244,5 +265,42 @@ export function evaluateRoomStartState(room) {
     canStart: reasonCode === "ok",
     reasonCode,
     statusText,
+  });
+}
+
+export function resolveBotFillCapabilities({
+  room,
+  isOwner = false,
+  isHost = false,
+  roomFeatures = [],
+  compatible = false,
+} = {}) {
+  const startState = evaluateRoomStartState(room);
+  const format = startState.format;
+  const serverSupportsBotFill = Array.isArray(roomFeatures) && roomFeatures.includes(BOT_FILL_FEATURE);
+  const isTournament = Boolean(room?.kind === "tournament");
+  const roomTypeSupportsFill = isTournament ? true : Boolean(startState.isMultiFleet);
+  const supported = Boolean(
+    room
+    && compatible
+    && serverSupportsBotFill
+    && format?.supportsAiFill
+    && roomTypeSupportsFill,
+  );
+  const locked = Boolean(room && room.status !== "waiting");
+  const isManager = isTournament ? Boolean(isHost) : Boolean(isOwner && !isHost);
+  const canManage = Boolean(supported && isManager && !locked);
+  const hasEmptySeat = startState.occupiedCount < startState.capacity;
+
+  return Object.freeze({
+    supported,
+    canManage,
+    isManager,
+    locked,
+    hasEmptySeat,
+    humanCount: startState.humanCount,
+    botCount: startState.botCount,
+    occupiedCount: startState.occupiedCount,
+    capacity: startState.capacity,
   });
 }

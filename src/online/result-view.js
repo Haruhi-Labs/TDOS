@@ -66,7 +66,7 @@ function escapeHtml(value) {
 
 function localizedServerName(name, isBot = false) {
   const raw = String(name || "").trim();
-  if (!raw || isBot || raw === "空位" || raw === "统合思念体AI") {
+  if (!raw || isBot || raw === "空位" || raw === "统合思念体AI" || raw.startsWith("统合思念体AI ")) {
     return translateServerText(raw || "空位");
   }
   return raw;

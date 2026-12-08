@@ -301,6 +301,8 @@ function initApp() {
     onOpenLoadout: openOnlineCharSelect,
     onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
     onSetReady: (ready) => socketSend({ type: "set_ready", ready }),
+    onSetSeatBot: (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
+    onFillBots: () => socketSend({ type: "fill_bots" }),
     onStartMatch: () => socketSend({ type: "start_match" }),
   });
   snapshotTransport = createOnlineSnapshotTransport({
@@ -446,6 +448,9 @@ function updateConnectionUi() {
     isHost: app.isRoomHost,
     connected: app.connected,
     compatible: snapshotTransport.state.rulesetCompatible,
+    roomFeatures: snapshotTransport?.state?.serverRoomFeatures
+      ? [...snapshotTransport.state.serverRoomFeatures]
+      : [],
   });
   ui.connectBtn.disabled = app.connected;
   ui.disconnectBtn.disabled = !app.connected;
@@ -483,6 +488,9 @@ function setRoomHudVisible(visible) {
     isHost: app.isRoomHost,
     connected: app.connected,
     compatible: snapshotTransport.state.rulesetCompatible,
+    roomFeatures: snapshotTransport?.state?.serverRoomFeatures
+      ? [...snapshotTransport.state.serverRoomFeatures]
+      : [],
   });
   spectatorView?.update({ active: isSpectatorMode() || isTournamentPreparing(), room: app.room, state: snapshotTransport.state.latestSnapshot?.state, zoom: camera?.zoom });
   if (ui.lobbyView) ui.lobbyView.hidden = !visible;
@@ -604,6 +612,9 @@ function lobbyContext() {
     negotiatedRoomFormats: snapshotTransport?.state?.negotiatedRoomFormats
       ? [...snapshotTransport.state.negotiatedRoomFormats]
       : [...CLIENT_ROOM_FORMATS],
+    roomFeatures: snapshotTransport?.state?.serverRoomFeatures
+      ? [...snapshotTransport.state.serverRoomFeatures]
+      : [],
   }));
 }
 
@@ -823,10 +834,18 @@ async function connectServer() {
 
 function disconnectServer() {
   app.connectAttemptId += 1;
-  if (!app.ws) {
-    return;
+  const ws = app.ws;
+  app.ws = null;
+  app.connected = false;
+  app.playerId = null;
+  app.supportsTournamentRooms = false;
+  app.cachedRooms = [];
+  snapshotTransport.stopPingLoop();
+  snapshotTransport.resetConnectionState();
+  leaveRoomToLobby({ sendLeave: false, notice: t("连接已断开"), noticeTone: "info" });
+  if (ws) {
+    ws.close();
   }
-  app.ws.close();
 }
 
 function applyRoomState(message) {
@@ -2403,6 +2422,8 @@ export function mount(root) {
     onLoadout: openOnlineCharSelect,
     onReady: (ready) => socketSend({ type: "set_ready", ready }),
     onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
+    onSetSeatBot: (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
+    onFillBots: () => socketSend({ type: "fill_bots" }),
     onStart: () => socketSend({ type: "start_match" }),
   });
   const gameWrap = ui.battleView?.querySelector(".game-wrap");

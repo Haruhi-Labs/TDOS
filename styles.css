@@ -1785,6 +1785,7 @@ button.toggle-active {
 }
 .staging-seat-badges {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
   flex-wrap: wrap;
 }
@@ -1795,9 +1796,31 @@ button.toggle-active {
   border: 1px solid transparent;
 }
 .staging-badge-self { color: #bfe0ff; border-color: #5484bd; background: #142842; }
+.staging-badge-bot { color: #c7d4ff; border-color: #5b72b5; background: #17213d; }
 .staging-badge-owner { color: var(--gilt-bright); border-color: var(--brass); background: #2c200d; }
 .staging-badge-ready { color: #9ce0b5; border-color: #4f946d; background: #173324; }
 .staging-badge-pending { color: #d6c3a0; border-color: #7d6847; background: #292216; }
+.staging-bot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #354769;
+  background: rgba(15, 25, 44, 0.72);
+}
+.staging-bot-meta {
+  font-size: 0.76rem;
+  color: var(--text-soft);
+}
+.staging-bot-fill-btn,
+.staging-seat-bot-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+}
 .staging-seat-loadout {
   font-size: 0.72rem;
   color: var(--text-soft);
