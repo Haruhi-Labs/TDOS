@@ -1,19 +1,26 @@
 /* 准备台置于星空中央，双方阵容保持与观战一致的蓝红席位。 */
-.tournament-preparation { position: absolute; z-index: 2; width: min(340px, calc(100% - 24px)); padding: 24px 20px; border: 1px solid var(--brass); border-radius: 5px; background: #0b1425f2; box-shadow: 0 10px 32px #02060e80, inset 0 0 0 3px #a6864915; text-align: center; }
-.tournament-preparation[hidden], .tournament-player-actions[hidden], .tournament-side-actions[hidden], .tournament-bot-meta[hidden], .tournament-bot-controls[hidden], .tournament-preparation button[hidden] { display: none; }
-.tournament-host { margin: 0 0 8px; color: var(--text-soft); font-size: .76rem; overflow-wrap: anywhere; }
-.tournament-status { margin: 0 0 12px; color: var(--ivory); font: 600 1.15rem/1.4 var(--font-cn); }
-.tournament-bot-meta { margin: 0 0 12px; color: var(--text-soft); font-size: .74rem; line-height: 1.4; }
+.tournament-preparation { position: absolute; z-index: 2; width: min(340px, calc(100% - 24px)); padding: 20px 18px; border: 1px solid var(--brass); border-radius: 5px; background: #0b1425f2; box-shadow: 0 10px 32px #02060e80, inset 0 0 0 3px #a6864915; text-align: center; }
+.tournament-preparation[hidden], .tournament-player-actions[hidden], .tournament-side-actions[hidden], .tournament-bot-meta[hidden], .tournament-bot-desc[hidden], .tournament-bot-controls[hidden], .tournament-bot-difficulty[hidden], .tournament-preparation button[hidden] { display: none; }
+.tournament-host { margin: 0 0 6px; color: var(--text-soft); font-size: .76rem; overflow-wrap: anywhere; }
+.tournament-status { margin: 0 0 10px; color: var(--ivory); font: 600 1.15rem/1.35 var(--font-cn); }
+.tournament-bot-meta { margin: 0 0 3px; color: var(--text-soft); font-size: .74rem; line-height: 1.35; }
+.tournament-bot-desc { margin: 0 0 8px; color: var(--text-muted); font-size: .68rem; line-height: 1.3; }
 .tournament-player-actions { display: flex; justify-content: center; gap: 8px; }
 .tournament-side-actions { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
-.tournament-bot-controls { display: grid; gap: 8px; margin: 10px 0; }
+.tournament-bot-controls { display: grid; gap: 6px; margin: 8px 0; }
+.tournament-bot-toolbar { display: flex; align-items: stretch; justify-content: center; gap: 6px; }
+.tournament-bot-toolbar > button { flex: 1 1 auto; }
+.tournament-bot-difficulty { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; color: var(--text-soft); font-size: .72rem; white-space: nowrap; }
+.tournament-bot-difficulty-dropdown { min-width: 82px; }
+.tournament-bot-difficulty-dropdown select { width: 100%; min-width: 0; min-height: 32px; padding: 3px 26px 3px 8px; background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%, 0 0; font-size: .74rem; }
+.tournament-bot-difficulty-dropdown .ui-select-options { top: calc(100% + 6px); left: 0; right: auto; width: max(100%, 116px); font-size: .76rem; text-align: left; }
 .tournament-bot-seats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .tournament-bot-seat-btn { min-height: 32px; padding: 4px 8px; font-size: .74rem; }
-.tournament-preparation button { min-height: 38px; padding: 7px 13px; font-size: .8rem; }
+.tournament-preparation button { min-height: 36px; padding: 6px 12px; font-size: .8rem; }
 .tournament-preparation [aria-pressed="true"] { color: #abdfbd; border-color: #568e70; background: #243b31; }
-.tournament-error { margin: 10px 0 0; color: #ffc1bf; font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; }
+.tournament-error { margin: 8px 0 0; color: #ffc1bf; font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; }
 .tournament-error:empty { margin: 0; }
-.tournament-hint { margin: 16px 0 0; color: var(--text-muted); font-size: .7rem; line-height: 1.5; }
+.tournament-hint { margin: 12px 0 0; color: var(--text-muted); font-size: .7rem; line-height: 1.4; }
 .tournament-waiting .spectator-camera-controls,
 .tournament-waiting .spectator-toolbar time,
 .tournament-waiting .spectator-gauge,
@@ -23,12 +30,18 @@
 .tournament-waiting .spectator-skill-track { display: none; }
 .tournament-waiting .spectator-team[data-ready="true"] .spectator-formation { color: #77cda2; }
 @media (max-width: 980px), (pointer: coarse), (max-height: 600px) {
-  .tournament-preparation { padding: 14px 10px; }
-  .tournament-host { margin-bottom: 5px; font-size: .7rem; }
-  .tournament-status { margin-bottom: 12px; font-size: 1rem; }
-  .tournament-hint { margin-top: 10px; font-size: .65rem; }
-  .tournament-preparation button { min-height: 34px; padding: 6px 8px; font-size: .72rem; }
-  .tournament-bot-meta { margin-bottom: 8px; font-size: .68rem; }
+  .tournament-preparation { padding: 8px 10px; }
+  .tournament-host { margin-bottom: 3px; font-size: .68rem; }
+  .tournament-status { margin-bottom: 6px; font-size: .92rem; line-height: 1.25; }
+  .tournament-hint { margin-top: 6px; font-size: .62rem; line-height: 1.3; }
+  .tournament-preparation button { min-height: 30px; padding: 4px 8px; font-size: .7rem; }
+  .tournament-bot-meta { margin-bottom: 2px; font-size: .66rem; line-height: 1.25; }
+  .tournament-bot-desc { margin-bottom: 5px; font-size: .6rem; line-height: 1.2; }
+  .tournament-bot-controls { gap: 4px; margin: 5px 0; }
+  .tournament-bot-toolbar { gap: 4px; }
+  .tournament-bot-difficulty { gap: 4px; font-size: .66rem; }
+  .tournament-bot-difficulty-dropdown { min-width: 76px; }
+  .tournament-bot-difficulty-dropdown select { min-height: 30px; padding: 2px 24px 2px 6px; background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%, 0 0; font-size: .68rem; }
   .tournament-bot-seats { gap: 4px; }
-  .tournament-bot-seat-btn { min-height: 34px; padding: 4px 6px; font-size: .68rem; }
+  .tournament-bot-seat-btn { min-height: 30px; padding: 3px 6px; font-size: .66rem; }
 }

@@ -1,5 +1,6 @@
 import { copyPlainData, freezePlainData } from "../shared/data/plain-data.js";
 import { readonlyIdSet } from "../shared/data/readonly-id-set.js";
+import { DEFAULT_AI_DIFFICULTY, isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
 import { getRoomFormat } from "../shared/protocol/room-formats.js";
 import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "./config.js";
 
@@ -73,10 +74,14 @@ export class Room {
       closesAt: null,
       result: null,
       aiLoadout: null,
+      aiDifficulty: DEFAULT_AI_DIFFICULTY,
       kind: "standard",
       formatId: format.formatId,
     };
     this.#state = { ...defaults, ...initial, formatId: format.formatId };
+    if (!isValidAiDifficulty(this.#state.aiDifficulty)) {
+      throw new Error(`不支持的AI难度：${String(this.#state.aiDifficulty)}`);
+    }
     this.#state.aiLoadout = freezePlainData(copyPlainData(this.#state.aiLoadout));
     this.#state.result = freezePlainData(copyPlainData(this.#state.result));
     this.#seats = buildSeatRecord(format.seats, seats, null);
@@ -257,6 +262,21 @@ export class Room {
       nextBots[seat] = freezePlainData(copyPlainData({ name, loadout }));
     }
     this.#botSeats = Object.freeze(nextBots);
+    this.#ready = buildSeatRecord(this.#format.seats, null, false);
+    return { ok: true, changed: true };
+  }
+
+  setAiDifficulty(difficulty) {
+    if (this.status !== "waiting") {
+      return { ok: false, changed: false, code: "bot_manage_locked" };
+    }
+    if (!isValidAiDifficulty(difficulty)) {
+      return { ok: false, changed: false, code: "invalid_bot_difficulty" };
+    }
+    if (this.#state.aiDifficulty === difficulty) {
+      return { ok: true, changed: false };
+    }
+    this.#state.aiDifficulty = difficulty;
     this.#ready = buildSeatRecord(this.#format.seats, null, false);
     return { ok: true, changed: true };
   }

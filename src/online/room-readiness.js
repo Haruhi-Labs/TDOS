@@ -1,5 +1,9 @@
 // 房间格式能力协商、阵营席位摘要与权威开局条件判定（纯读模型，不修改任何房间状态）。
 import {
+  DEFAULT_AI_DIFFICULTY,
+  isValidAiDifficulty,
+} from "../../shared/game/ai/params/difficulty.js";
+import {
   getRoomFormat,
   isSupportedRoomFormat,
   ROOM_FORMAT_IDS,
@@ -9,6 +13,28 @@ import { roomFormatLabel, t } from "../i18n.js";
 
 export const CLIENT_ROOM_FORMATS = Object.freeze([...ROOM_FORMAT_IDS]);
 export const BOT_FILL_FEATURE = "bot_fill_v1";
+export const BOT_DIFFICULTY_FEATURE = "bot_difficulty_v1";
+
+export const AI_DIFFICULTY_OPTIONS = Object.freeze([
+  Object.freeze({ key: "easy", label: "简单", sub: "敌方数值 ×0.8 · 反应迟钝" }),
+  Object.freeze({ key: "normal", label: "普通", sub: "敌方数值 ×1.0 · 标准反应" }),
+  Object.freeze({ key: "hard", label: "困难", sub: "敌方数值 ×1.2 · 反应敏捷" }),
+  Object.freeze({ key: "master", label: "极限", sub: "敌方数值 ×1.2 · 最快反应与智能集火" }),
+]);
+
+export function resolveAiDifficultyKey(level) {
+  return isValidAiDifficulty(level) ? level : DEFAULT_AI_DIFFICULTY;
+}
+
+export function aiDifficultyMeta(level) {
+  const key = resolveAiDifficultyKey(level);
+  const option = AI_DIFFICULTY_OPTIONS.find((item) => item.key === key) || AI_DIFFICULTY_OPTIONS[AI_DIFFICULTY_OPTIONS.length - 1];
+  return Object.freeze({
+    key: option.key,
+    label: t(option.label),
+    sub: t(option.sub),
+  });
+}
 
 function isSeatEntryOccupied(entry) {
   return Boolean(entry && (entry.playerId || entry.isBot));
@@ -278,6 +304,7 @@ export function resolveBotFillCapabilities({
   const startState = evaluateRoomStartState(room);
   const format = startState.format;
   const serverSupportsBotFill = Array.isArray(roomFeatures) && roomFeatures.includes(BOT_FILL_FEATURE);
+  const serverSupportsBotDifficulty = Array.isArray(roomFeatures) && roomFeatures.includes(BOT_DIFFICULTY_FEATURE);
   const isTournament = Boolean(room?.kind === "tournament");
   const roomTypeSupportsFill = isTournament ? true : Boolean(startState.isMultiFleet);
   const supported = Boolean(
@@ -290,11 +317,17 @@ export function resolveBotFillCapabilities({
   const locked = Boolean(room && room.status !== "waiting");
   const isManager = isTournament ? Boolean(isHost) : Boolean(isOwner && !isHost);
   const canManage = Boolean(supported && isManager && !locked);
+  const supportsDifficulty = Boolean(supported && serverSupportsBotDifficulty);
+  const canManageDifficulty = Boolean(canManage && serverSupportsBotDifficulty);
+  const aiDifficulty = resolveAiDifficultyKey(room?.aiDifficulty);
   const hasEmptySeat = startState.occupiedCount < startState.capacity;
 
   return Object.freeze({
     supported,
     canManage,
+    supportsDifficulty,
+    canManageDifficulty,
+    aiDifficulty,
     isManager,
     locked,
     hasEmptySeat,

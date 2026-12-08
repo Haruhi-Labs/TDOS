@@ -303,6 +303,7 @@ function initApp() {
     onSetReady: (ready) => socketSend({ type: "set_ready", ready }),
     onSetSeatBot: (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
     onFillBots: () => socketSend({ type: "fill_bots" }),
+    onSetBotDifficulty: (difficulty) => socketSend({ type: "set_bot_difficulty", difficulty }),
     onStartMatch: () => socketSend({ type: "start_match" }),
   });
   snapshotTransport = createOnlineSnapshotTransport({
@@ -2424,6 +2425,7 @@ export function mount(root) {
     onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
     onSetSeatBot: (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
     onFillBots: () => socketSend({ type: "fill_bots" }),
+    onSetBotDifficulty: (difficulty) => socketSend({ type: "set_bot_difficulty", difficulty }),
     onStart: () => socketSend({ type: "start_match" }),
   });
   const gameWrap = ui.battleView?.querySelector(".game-wrap");
@@ -2497,6 +2499,8 @@ function unmount() {
   spectatorView = null;
   tournamentView?.destroy();
   tournamentView = null;
+  lobbyView?.destroy?.();
+  lobbyView = null;
 }
 
 

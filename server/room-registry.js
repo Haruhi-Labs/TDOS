@@ -333,6 +333,9 @@ export function createRoomRegistry({
             ownerId: room.ownerId || null,
           }
         : {}),
+      ...((isMultiFleet || room.kind === "tournament" || room.mode === "ai")
+        ? { aiDifficulty: room.aiDifficulty || "master" }
+        : {}),
       visibility: room.visibility,
       hostName: getPlayerById(room.ownerId)?.name || "",
       code: room.visibility === "private" && isMember ? room.code : null,

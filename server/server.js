@@ -2,6 +2,7 @@ import { beginRoomMatch } from "./room-state.js";
 import { GAME_VERSION } from "../shared/game-version.js";
 import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { cloneLoadout, DEFAULT_AI_LOADOUT, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
 import { MatchSimulation } from "../shared/game-core.js";
 import { DEFAULT_WORLD_SIZE, TICK_RATE, SNAPSHOT_RATE } from "../shared/game/foundation/constants.js";
@@ -315,7 +316,7 @@ function startMatch(room) {
               B: room.aiLoadout || DEFAULT_AI_LOADOUT,
             },
             aiSeats: ["B"],
-            aiDifficulty: "master",
+            aiDifficulty: room.aiDifficulty || "master",
           }),
         });
         if (!begun) return false;
@@ -357,7 +358,7 @@ function startMatch(room) {
             teamNames,
             teamLoadouts,
             aiSeats,
-            aiDifficulty: "master",
+            aiDifficulty: room.aiDifficulty || "master",
           }),
         });
         if (!begun) return false;
@@ -379,7 +380,7 @@ function startMatch(room) {
           worldSize: DEFAULT_WORLD_SIZE,
           fleets,
           aiSeats,
-          aiDifficulty: "master",
+          aiDifficulty: room.aiDifficulty || "master",
         }),
       });
       if (!begun) return false;
@@ -516,6 +517,7 @@ const {
   setPlayerSide,
   setPlayerReady,
   setSeatBot,
+  setBotDifficulty,
   startRoomMatch,
 } = createRoomLifecycle({
   rooms,
@@ -586,7 +588,7 @@ wss.on("connection", (ws) => {
     gameVersion: GAME_VERSION,
     buildId: process.env.GAME_BUILD_ID || "local",
     roomKinds: ["standard", "tournament"],
-    roomFeatures: ["bot_fill_v1"],
+    roomFeatures: ["bot_fill_v1", "bot_difficulty_v1"],
     stateSchemas: [...SUPPORTED_STATE_SCHEMAS],
     roomFormats: [...ROOM_FORMAT_IDS],
     protocolVersion: NETWORK_PROTOCOL_VERSION,
@@ -714,6 +716,12 @@ wss.on("connection", (ws) => {
 
     if (type === "fill_bots") {
       const result = fillBots(player, data);
+      if (!result.ok) sendError(player, result.message);
+      return;
+    }
+
+    if (type === "set_bot_difficulty") {
+      const result = setBotDifficulty(player, data);
       if (!result.ok) sendError(player, result.message);
       return;
     }
@@ -915,6 +923,8 @@ const tickMetrics = {
   catchUpTicks: 0,
   maxLoopTicks: 0,
 };
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 10 });
+eventLoopDelay.enable();
 
 function percentileMetric(values, ratio) {
   if (!values.length) return 0;
@@ -927,6 +937,7 @@ function flushNetworkMetrics() {
     tickMetrics.durationsMs.length = 0;
     tickMetrics.catchUpTicks = 0;
     tickMetrics.maxLoopTicks = 0;
+    eventLoopDelay.reset();
     return;
   }
   const tiers = [0, 0, 0];
@@ -947,6 +958,9 @@ function flushNetworkMetrics() {
   const tickMedianMs = percentileMetric(tickMetrics.durationsMs, 0.5);
   const tickP95Ms = percentileMetric(tickMetrics.durationsMs, 0.95);
   const tickMaxMs = tickCount ? Math.round(Math.max(...tickMetrics.durationsMs) * 1000) / 1000 : 0;
+  const eventLoopDelayP50Ms = Math.round((eventLoopDelay.percentile(50) / 1e6) * 1000) / 1000;
+  const eventLoopDelayP95Ms = Math.round((eventLoopDelay.percentile(95) / 1e6) * 1000) / 1000;
+  const eventLoopDelayMaxMs = Math.round((eventLoopDelay.max / 1e6) * 1000) / 1000;
   console.log(`网络指标 ${JSON.stringify({
     connections: players.size,
     rooms: rooms.size,
@@ -961,6 +975,9 @@ function flushNetworkMetrics() {
     tickMedianMs,
     tickP95Ms,
     tickMaxMs,
+    eventLoopDelayP50Ms,
+    eventLoopDelayP95Ms,
+    eventLoopDelayMaxMs,
     catchUpTicks: tickMetrics.catchUpTicks,
     maxLoopTicks: tickMetrics.maxLoopTicks,
     ...networkStats,
@@ -971,6 +988,7 @@ function flushNetworkMetrics() {
   tickMetrics.durationsMs.length = 0;
   tickMetrics.catchUpTicks = 0;
   tickMetrics.maxLoopTicks = 0;
+  eventLoopDelay.reset();
 }
 
 const networkMetricsTimer = setInterval(flushNetworkMetrics, NETWORK_METRICS_INTERVAL_MS);
@@ -979,6 +997,7 @@ networkMetricsTimer.unref();
 wss.on("close", () => {
   clearInterval(heartbeatTimer);
   clearInterval(networkMetricsTimer);
+  eventLoopDelay.disable();
   if (lobbyBroadcastTimer) {
     clearTimeout(lobbyBroadcastTimer);
     lobbyBroadcastTimer = null;

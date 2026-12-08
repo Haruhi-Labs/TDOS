@@ -252,6 +252,23 @@ function unitRoomAndLifecycleChecks() {
   assert.equal(room.ready.P1, true, "幂等请求不得重置真人就绪");
   assert.equal(JSON.stringify(room.botSeats.P2.loadout), loadoutP2, "幂等请求不得重抽阵容");
 
+  // 房间统一 AI 难度：默认 master、非法拒绝、变更重置真人就绪并保留既有 Bot 阵容、幂等不重置就绪
+  assert.equal(room.aiDifficulty, "master");
+  assert.equal(lifecycle.setBotDifficulty(p1, { difficulty: "unknown" }).ok, false, "非法 AI 难度应被拒绝");
+  assert.equal(lifecycle.setBotDifficulty(p1, { difficulty: "easy", seat: "P2" }).ok, false, "多余字段应被拒绝");
+  assert.equal(room.ready.P1, true, "失败的难度修改不得重置就绪");
+  const diffChanged = lifecycle.setBotDifficulty(p1, { difficulty: "easy" });
+  assert.equal(diffChanged.ok, true);
+  assert.equal(diffChanged.changed, true);
+  assert.equal(room.aiDifficulty, "easy");
+  assert.equal(room.ready.P1, false, "切换 AI 难度后应重置真人就绪");
+  assert.equal(JSON.stringify(room.botSeats.P2.loadout), loadoutP2, "切换 AI 难度不得重抽既有 Bot 阵容");
+  assert.equal(lifecycle.setPlayerReady(p1, true).ok, true);
+  const diffDup = lifecycle.setBotDifficulty(p1, { difficulty: "easy" });
+  assert.equal(diffDup.ok, true);
+  assert.equal(diffDup.changed, false);
+  assert.equal(room.ready.P1, true, "重复设置相同难度应幂等且不重置真人就绪");
+
   // 真人无法通过 joinRoom 或 setSide 进入 Bot 席位
   assert.equal(lifecycle.joinRoom(p2, room).ok, false, "Bot 占满时真人不能加入");
   assert.equal(lifecycle.setSeatBot(p1, { seat: "P2", enabled: false }).ok, true);
@@ -399,6 +416,7 @@ async function statisticsIsolationAndRecoveryChecks() {
       formatId: "duel",
       mode: "pvp",
       kind: "tournament",
+      aiDifficulty: "normal",
       startedAt: 1_700_000_000_000,
       seats: { B: "humanB" },
       botSeats: { A: { name: "统合思念体AI A", loadout: duelSim.teamA.loadout } },
@@ -411,6 +429,7 @@ async function statisticsIsolationAndRecoveryChecks() {
       now: 1_700_000_120_000,
     });
     assert.equal(duelRecord.mode, "online_ai");
+    assert.equal(duelRecord.difficulty, "normal", "含 Bot 的 duel 比赛统计应记录房间 AI 难度");
     assert.equal(duelRecord.participants[0].isBot, true);
     assert.deepEqual(duelRecord.participants[0].player, {});
     assert.equal(duelRecord.participants[1].isBot, false);
@@ -537,9 +556,10 @@ async function websocketIntegrationChecks() {
   };
 
   try {
-    // 1. connected 声明 roomFeatures: ["bot_fill_v1"]
+    // 1. connected 声明 roomFeatures: ["bot_fill_v1", "bot_difficulty_v1"]
     const { client: owner, connected: ownerConnected } = await connectClient("房主");
     assert.ok(Array.isArray(ownerConnected.roomFeatures) && ownerConnected.roomFeatures.includes("bot_fill_v1"), "connected 必须声明 bot_fill_v1");
+    assert.ok(ownerConnected.roomFeatures.includes("bot_difficulty_v1"), "connected 必须声明 bot_difficulty_v1");
 
     const { client: member } = await connectClient("成员");
     const { client: legacyClient } = await connectClient("旧端", { rulesetVersion: "" });
@@ -574,6 +594,17 @@ async function websocketIntegrationChecks() {
     member.clearMessages();
     member.send({ type: "fill_bots" });
     assert.equal((await member.waitFor((m) => m.type === "error", "非房主越权")).code, "bot_manage_owner_only");
+    member.clearMessages();
+    member.send({ type: "set_bot_difficulty", difficulty: "easy" });
+    assert.equal((await member.waitFor((m) => m.type === "error", "非房主修改难度越权")).code, "bot_manage_owner_only");
+
+    // 非法难度与多余字段拒绝
+    owner.clearMessages();
+    owner.send({ type: "set_bot_difficulty", difficulty: "insane" });
+    assert.equal((await owner.waitFor((m) => m.type === "error", "非法 AI 难度拒绝")).code, "invalid_bot_difficulty");
+    owner.clearMessages();
+    owner.send({ type: "set_bot_difficulty", difficulty: "easy", seat: "P3" });
+    assert.equal((await owner.waitFor((m) => m.type === "error", "修改难度携带多余字段拒绝")).code, "invalid_bot_payload");
 
     // 多余配置字段拒绝
     owner.clearMessages();
@@ -609,19 +640,37 @@ async function websocketIntegrationChecks() {
     const lobbyRoom = lobbyFull.rooms.find((r) => r.roomId === roomId2v2);
     assert.equal(lobbyRoom.combatants.every((c) => c.occupied === true), true);
 
-    // 真人就绪并开局
+    // 真人就绪后修改房间统一难度为 easy：广播 aiDifficulty=easy、保留 Bot 阵容并重置真人就绪
     owner.send({ type: "set_ready", ready: true });
     member.send({ type: "set_ready", ready: true });
     await owner.waitFor((m) => m.type === "room_state" && m.room?.players?.every((p) => p.ready), "全员就绪");
+
+    const loadoutsBeforeDiff = botRows.map((r) => r.loadout);
+    owner.clearMessages();
+    owner.send({ type: "set_bot_difficulty", difficulty: "easy" });
+    const easyState = await owner.waitFor(
+      (m) => m.type === "room_state" && m.room?.aiDifficulty === "easy",
+      "切换房间 AI 难度为 easy",
+    );
+    assert.equal(easyState.room.players.filter((p) => p.playerId).every((p) => p.ready === false), true, "切换难度应重置真人就绪");
+    assert.deepEqual(easyState.room.players.filter((p) => p.isBot).map((r) => r.loadout), loadoutsBeforeDiff, "切换难度不得重抽 Bot 阵容");
+
+    // 重新就绪并开局
+    owner.send({ type: "set_ready", ready: true });
+    member.send({ type: "set_ready", ready: true });
+    await owner.waitFor((m) => m.type === "room_state" && m.room?.players?.every((p) => p.ready), "改难度后重新就绪");
 
     owner.clearMessages();
     owner.send({ type: "start_match" });
     await owner.waitFor((m) => m.type === "room_state" && m.room?.status === "countdown", "倒计时");
 
-    // 倒计时阶段禁止修改 AI 席位
+    // 倒计时阶段禁止修改 AI 席位与 AI 难度
     owner.clearMessages();
     owner.send({ type: "set_seat_bot", seat: "P3", enabled: false });
     assert.equal((await owner.waitFor((m) => m.type === "error", "倒计时锁定")).code, "bot_manage_locked");
+    owner.clearMessages();
+    owner.send({ type: "set_bot_difficulty", difficulty: "hard" });
+    assert.equal((await owner.waitFor((m) => m.type === "error", "倒计时锁定修改难度")).code, "bot_manage_locked");
 
     await owner.waitFor((m) => m.type === "room_state" && m.room?.status === "running", "进入 running");
 
@@ -656,6 +705,8 @@ async function websocketIntegrationChecks() {
 
     host.send({ type: "fill_bots" });
     await host.waitFor((m) => m.type === "room_state" && m.room?.players?.filter((p) => p.isBot).length === 2, "duel 比赛双 AI");
+    host.send({ type: "set_bot_difficulty", difficulty: "easy" });
+    await host.waitFor((m) => m.type === "room_state" && m.room?.aiDifficulty === "easy", "duel 比赛切换 easy 难度");
 
     host.clearMessages();
     host.send({ type: "start_match" });
@@ -669,7 +720,19 @@ async function websocketIntegrationChecks() {
     host.clearMessages();
     host.send({ type: "start_match" });
     await host.waitFor((m) => m.type === "room_state" && m.room?.status === "countdown", "duel 双 AI 比赛开局倒计时");
+    const hostSnapshot = await host.waitFor((m) => m.type === "snapshot" && m.state?.teams?.A?.ships?.main, "主持人获取 easy 难度全视野首帧快照");
+    assert.equal(
+      Math.round(hostSnapshot.state.teams.A.ships.main.maxHp),
+      Math.round(new MatchSimulation({
+        mode: "pvp",
+        teamLoadouts: { A: hostSnapshot.state.teams.A.loadout, B: hostSnapshot.state.teams.B.loadout },
+        aiSeats: ["A", "B"],
+        aiDifficulty: "easy",
+      }).teamA.ships.main.maxHp),
+      "服务端开局快照中 Bot 血量必须按所选 easy 难度让分生效",
+    );
     const duelRunning = await host.waitFor((m) => m.type === "room_state" && m.room?.status === "running", "duel 双 AI 比赛运行中");
+    assert.equal(duelRunning.room.aiDifficulty, "easy");
     assert.equal(duelRunning.room.players.every((p) => p.isBot && p.connected), true);
 
     // 此时配额已满 (4/4)，新建旧 AI 房应在建房前被拒绝且不残留房间

@@ -1,5 +1,8 @@
+import { enhanceCustomSelect } from "../custom-select.js";
 import { characterShortName, roomFormatLabel, sideLabel, t, translateServerText } from "../i18n.js";
 import {
+  AI_DIFFICULTY_OPTIONS,
+  aiDifficultyMeta,
   canSpectateRoom,
   CLIENT_ROOM_FORMATS,
   evaluateRoomStartState,
@@ -67,9 +70,20 @@ export function createOnlineLobbyView({
   onSetReady = (ready) => socketSend({ type: "set_ready", ready }),
   onSetSeatBot = (seat, enabled) => socketSend({ type: "set_seat_bot", seat, enabled }),
   onFillBots = () => socketSend({ type: "fill_bots" }),
+  onSetBotDifficulty = (difficulty) => socketSend({ type: "set_bot_difficulty", difficulty }),
   onStartMatch = () => socketSend({ type: "start_match" }),
 }) {
+  let stagingDropdownAbort = null;
+
+  function clearStagingDropdown() {
+    if (stagingDropdownAbort) {
+      stagingDropdownAbort.abort();
+      stagingDropdownAbort = null;
+    }
+  }
+
   function renderMultiFleetStaging(context, startState) {
+    clearStagingDropdown();
     const panel = ui.roomStagingPanel;
     if (!panel) return;
     const room = context.room;
@@ -124,15 +138,69 @@ export function createOnlineLobbyView({
       const botBar = document.createElement("div");
       botBar.className = "staging-bot-bar";
 
+      const diffMeta = aiDifficultyMeta(botCaps.aiDifficulty);
+      const botInfo = document.createElement("div");
+      botInfo.className = "staging-bot-info";
+
       const botMeta = document.createElement("span");
       botMeta.className = "staging-bot-meta";
-      botMeta.textContent = `${t("AI 难度：大师（固定）")} · ${t("真人 {humans} · AI {bots}", {
+      const diffHeadline = botCaps.supportsDifficulty
+        ? t("AI 难度：{difficulty}", { difficulty: diffMeta.label })
+        : t("AI 难度：极限（固定）");
+      botMeta.textContent = `${diffHeadline} · ${t("真人 {humans} · AI {bots}", {
         humans: startState.humanCount,
         bots: startState.botCount,
       })}`;
-      botBar.append(botMeta);
+
+      const botDesc = document.createElement("span");
+      botDesc.className = "staging-bot-desc";
+      botDesc.textContent = diffMeta.sub;
+      botInfo.append(botMeta, botDesc);
+      botBar.append(botInfo);
 
       if (botCaps.canManage) {
+        const botActions = document.createElement("div");
+        botActions.className = "staging-bot-actions";
+
+        if (botCaps.canManageDifficulty) {
+          const diffField = document.createElement("div");
+          diffField.className = "staging-bot-difficulty";
+
+          const diffText = document.createElement("span");
+          diffText.id = "stagingBotDifficultyLabel";
+          diffText.textContent = t("AI 难度");
+
+          const diffDropdown = document.createElement("div");
+          diffDropdown.className = "ui-select-dropdown staging-bot-difficulty-dropdown";
+
+          const diffSelect = document.createElement("select");
+          diffSelect.className = "staging-bot-difficulty-select";
+          diffSelect.dataset.roomAction = "set-bot-difficulty";
+          diffSelect.setAttribute("aria-labelledby", diffText.id);
+          diffSelect.setAttribute("aria-label", t("AI 难度"));
+          diffSelect.title = diffMeta.sub;
+          diffSelect.disabled = actionsDisabled || botCaps.locked;
+          for (const option of AI_DIFFICULTY_OPTIONS) {
+            const optNode = document.createElement("option");
+            optNode.value = option.key;
+            optNode.textContent = t(option.label);
+            diffSelect.append(optNode);
+          }
+          diffSelect.value = botCaps.aiDifficulty;
+          diffSelect.addEventListener("change", () => {
+            onSetBotDifficulty(diffSelect.value);
+          });
+          diffDropdown.append(diffSelect);
+          stagingDropdownAbort = new AbortController();
+          enhanceCustomSelect(diffDropdown, {
+            signal: stagingDropdownAbort.signal,
+            listId: "staging-bot-difficulty-options",
+            optionIdPrefix: "staging-bot-difficulty-option",
+          });
+          diffField.append(diffText, diffDropdown);
+          botActions.append(diffField);
+        }
+
         const fillBtn = document.createElement("button");
         fillBtn.type = "button";
         fillBtn.className = "staging-bot-fill-btn";
@@ -142,7 +210,8 @@ export function createOnlineLobbyView({
         fillBtn.addEventListener("click", () => {
           onFillBots();
         });
-        botBar.append(fillBtn);
+        botActions.append(fillBtn);
+        botBar.append(botActions);
       }
       panel.append(botBar);
     }
@@ -512,5 +581,5 @@ export function createOnlineLobbyView({
     }
   }
 
-  return { renderRooms, updateRoomSummary };
+  return { renderRooms, updateRoomSummary, destroy: clearStagingDropdown };
 }

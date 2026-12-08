@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | `npm run check:static` | 相对导入、已声明的依赖边界、循环依赖、单人/联机绘制副本守卫 | 不证明运行时行为或完整架构正确 |
 | `npm run test:logic` | 规则/AI/教程、协议、权威回放、插值、房间/运行时模块、统计存储、票据验签和表现辅助函数 | 不运行浏览器或真实远程服务 |
-| `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、观战、比赛房、结算、多舰队显示、多人建房流程、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
-| `npm run test:integration` | 本地真实 WebSocket 服务的协议、容量门禁、版本和公开字段隔离 | 不证明生产容量或部署成功 |
+| `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、观战、比赛房、结算、多舰队显示、多人建房流程、AI 填充控件、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
+| `npm run test:integration` | 本地真实 WebSocket 服务的协议、容量门禁、AI 填充与配额隔离、版本和公开字段隔离 | 不证明生产容量或部署成功 |
 | `npm run test:ai:simulation` | 18 局固定种子的 AI 对抗回归 | 不证明所有阵容平衡 |
 | `npm run test:ai:multifleet` | 2v2、3v3、3～6 席混战的混合/全 AI 固定种子自然终局与逐帧确定性仿真 | 不代表房间控制协议或浏览器交互验收 |
 | `npm run test:all` | 以上各层的完整回归 | 不包含生产构建、独立容量压测或人工验收 |
@@ -94,7 +94,9 @@
 env -u NETWORK_WS_URL npm run test:network:load
 ```
 
-可用 `NETWORK_FORMAT`（`duel` / `2v2` / `3v3` / `ffa` / `matrix`）、`NETWORK_FFA_PLAYERS`、`NETWORK_DENSE_ROLES`、`NETWORK_ROOMS`、`NETWORK_SPECTATORS_PER_ROOM`、`NETWORK_DURATION_SECONDS` 调整压测格式与负载，或传入 `--matrix` 在同一台设备与隔离回环服务下按顺序对照测量 1v1、2v2（4 人）、3v3（6 人）与 6 人混战及观众场景，报告服务器 tick 中位数/p95/最大值、追帧积压、关键帧/差量字节、出口速率、输入确认延迟与进程资源。`NETWORK_WS_URL` 会把流量送到指定服务，只有在目标及压测影响已经授权时使用。容量压测和 `test:ai:shamisen` 专项平衡模拟均不在 `test:all` 中；本机压测数据不等于已明确目标硬件和并发预算的生产容量验收。
+可用 `NETWORK_FORMAT`（`duel` / `2v2` / `3v3` / `ffa` / `matrix`）、`NETWORK_FFA_PLAYERS`、`NETWORK_DENSE_ROLES`、`NETWORK_ROOMS`、`NETWORK_SPECTATORS_PER_ROOM`、`NETWORK_DURATION_SECONDS` 调整压测格式与负载，或传入 `--matrix` 在同一台设备与隔离回环服务下按顺序对照测量 1v1、2v2（4 人）、3v3（6 人）与 6 人混战及观众场景；传入 `--ai-fill` 则在强制隔离的本地回环服务与临时统计目录下测量 `1 真人 + 5 AI`、`主持 + 6 AI` 与达到 `MAX_ACTIVE_AI_SEATS` 默认上限（12 席）的多房高密度并发，额外报告事件循环延迟 P50/P95/Max，以整个服务循环维持 30Hz 为判定依据。报告服务器 tick 中位数/p95/最大值、事件循环延迟、追帧积压、关键帧/差量字节、出口速率、输入确认延迟与进程资源。`NETWORK_WS_URL` 会把流量送到指定服务（`--ai-fill` 会忽略该变量），只有在目标及压测影响已经授权时使用。容量压测和 `test:ai:shamisen` 专项平衡模拟均不在 `test:all` 中；本机压测数据不等于已明确目标硬件和并发预算的生产容量验收。
+
+多人 AI 填充专项回归分别由 `npm run test:server:ai-fill`（随 `test:integration` 执行，覆盖协议守卫、占席/权限/幂等/回滚、运行期生命周期、配额边界与含 AI 对局公开榜隔离及重启恢复）和 `npm run test:ui:ai-fill`（随 `test:browser` 执行，覆盖三语、桌面/窄屏/粗指针、建房填充开赛至结算返回大厅及旧服务端降级）承担；两者均自建隔离回环服务与临时统计目录，不代表真实多设备、弱网或线上容量验收。
 
 ## 测试质量与失败处理
 

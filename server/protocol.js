@@ -8,6 +8,7 @@ export const CONTROL_MESSAGE_TYPES = new Set([
   "set_ready",
   "set_seat_bot",
   "fill_bots",
+  "set_bot_difficulty",
   "start_match",
   "join_room",
   "spectate_room",
@@ -24,6 +25,7 @@ export const RULESET_GUARDED_MESSAGE_TYPES = new Set([
   "set_ready",
   "set_seat_bot",
   "fill_bots",
+  "set_bot_difficulty",
   "start_match",
   "join_room",
   "spectate_room",
@@ -89,6 +91,7 @@ const MESSAGE_CODES = {
   "无效的席位选择": "invalid_seat",
   "该席位已有玩家入座": "seat_occupied_by_player",
   "AI席位参数无效": "invalid_bot_payload",
+  "无效的AI难度": "invalid_bot_difficulty",
 };
 
 export function messageCode(message, fallback = "unknown") {

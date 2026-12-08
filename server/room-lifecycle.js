@@ -6,6 +6,7 @@ import {
   MAX_STREAM_CAPACITY_UNITS,
 } from "./config.js";
 import { normalizeLoadout, randomAiLoadout, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
+import { isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
 import { messageCode } from "./protocol.js";
 import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import {
@@ -524,6 +525,7 @@ export function createRoomLifecycle({
       case "invalid_seat": return "无效的席位选择";
       case "seat_occupied_by_player": return "该席位已有玩家入座";
       case "invalid_bot_payload": return "AI席位参数无效";
+      case "invalid_bot_difficulty": return "无效的AI难度";
       default: return "AI席位参数无效";
     }
   }
@@ -547,6 +549,31 @@ export function createRoomLifecycle({
     if (result.changed) {
       sendRoomStateToMembers(room);
       broadcastLobby();
+    }
+    return { ok: true, changed: result.changed };
+  }
+
+  function setBotDifficulty(player, data = {}) {
+    const access = validateBotManagementAccess(player);
+    if (!access.ok) return access;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { ok: false, message: "AI席位参数无效" };
+    }
+    for (const key of Object.keys(data)) {
+      if (key !== "type" && key !== "difficulty") {
+        return { ok: false, message: "AI席位参数无效" };
+      }
+    }
+    if (!isValidAiDifficulty(data.difficulty)) {
+      return { ok: false, message: "无效的AI难度" };
+    }
+    const { room } = access;
+    const result = room.setAiDifficulty(data.difficulty);
+    if (!result.ok) {
+      return { ok: false, message: botSeatErrorMessage(result.code) };
+    }
+    if (result.changed) {
+      sendRoomStateToMembers(room);
     }
     return { ok: true, changed: result.changed };
   }
@@ -665,6 +692,7 @@ export function createRoomLifecycle({
     setPlayerSide,
     setPlayerReady,
     setSeatBot,
+    setBotDifficulty,
     startRoomMatch,
     startTournament: startRoomMatch,
   };

@@ -295,9 +295,25 @@ try {
     await roomCard.locator('button:has-text("加入")').click();
     await member.page.locator('.staging-seat-row[data-seat="P3"].is-self').waitFor({ state: "visible" });
 
-    // 普通成员只读，不显示管理按钮
+    // 普通成员只读，不显示管理按钮与难度选择器
     assert.equal(await member.page.locator('[data-room-action="fill-bots"]').count(), 0, "普通成员不得看到填满 AI 按钮");
     assert.equal(await member.page.locator('[data-room-action="add-bot"]').count(), 0, "普通成员不得看到添加 AI 按钮");
+    assert.equal(await member.page.locator('[data-room-action="set-bot-difficulty"]').count(), 0, "普通成员不得看到 AI 难度选择器");
+
+    // 房主通过与“玩法格式”一致的自定义下拉框将房间统一 AI 难度从“极限”切换为“简单”，成员只读视图同步更新单人同款文案
+    const ownerDiffDropdown = owner.page.locator(".staging-bot-difficulty-dropdown.ui-select-dropdown.is-enhanced");
+    await ownerDiffDropdown.waitFor({ state: "visible" });
+    const ownerDiffSelect = owner.page.locator('[data-room-action="set-bot-difficulty"]');
+    assert.equal(await ownerDiffSelect.inputValue(), "master");
+    assert.match(await owner.page.locator(".staging-bot-meta").textContent(), /AI 难度：极限/);
+    await ownerDiffDropdown.locator(".ui-select-trigger").click();
+    await ownerDiffDropdown.locator(".ui-select-options").waitFor({ state: "visible" });
+    await ownerDiffDropdown.locator(".ui-select-option", { hasText: "简单" }).click();
+    await until(
+      () => member.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI 难度：简单")),
+      "成员等待室同步显示 AI 难度：简单",
+    );
+    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "敌方数值 ×0.8 · 反应迟钝");
 
     // 房主点击填满 AI（含重复点击幂等校验）
     const fillBtn = owner.page.locator('[data-room-action="fill-bots"]');
@@ -365,9 +381,21 @@ try {
     await hostEn.page.locator("#createTournamentBtn").click();
     await hostEn.page.locator(".tournament-preparation").waitFor({ state: "visible" });
 
-    // 英文与窄屏下确认 AI 控件正常显示且不溢出
+    // 英文与窄屏下确认 AI 控件与难度选择正常显示且不溢出
     await hostEn.page.locator('[data-tournament="fill-bots"]').waitFor({ state: "visible" });
     assert.equal(await hostEn.page.locator('[data-tournament="fill-bots"]').textContent(), "Fill AI");
+    const hostDiffDropdown = hostEn.page.locator(".tournament-bot-difficulty-dropdown.ui-select-dropdown.is-enhanced");
+    await hostDiffDropdown.waitFor({ state: "visible" });
+    const hostDiffSelect = hostEn.page.locator('[data-tournament="bot-difficulty"]');
+    assert.equal(await hostDiffSelect.inputValue(), "master");
+    await hostDiffDropdown.locator(".ui-select-trigger").click();
+    await hostDiffDropdown.locator(".ui-select-options").waitFor({ state: "visible" });
+    await hostDiffDropdown.locator(".ui-select-option", { hasText: "Normal" }).click();
+    await until(
+      () => hostEn.page.locator(".tournament-bot-meta").textContent().then((text) => text.includes("AI Difficulty: Normal")),
+      "英文比赛准备台同步显示 AI Difficulty: Normal",
+    );
+    assert.equal(await hostEn.page.locator(".tournament-bot-desc").textContent(), "Enemy stats ×1.0 · Standard reactions");
     await hostEn.page.locator('[data-tournament="fill-bots"]').click();
 
     await until(
@@ -420,6 +448,13 @@ try {
     await ffaHostJa.page.locator('.staging-seat-row[data-seat="P1"]').waitFor({ state: "visible" });
 
     assert.equal(await ffaHostJa.page.locator('[data-room-action="fill-bots"]').textContent(), "AIで埋める");
+    assert.match(await ffaHostJa.page.locator(".staging-bot-meta").textContent(), /AI難易度：極限/);
+    await ffaHostJa.page.locator('[data-room-action="set-bot-difficulty"]').selectOption("hard");
+    await until(
+      () => ffaHostJa.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI難易度：難しい")),
+      "日文 FFA 等待室同步显示 AI難易度：難しい",
+    );
+    assert.equal(await ffaHostJa.page.locator(".staging-bot-desc").textContent(), "敵能力 ×1.2 ・ 俊敏な反応");
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P2"]').click();
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P3"]').click();
     await ffaHostJa.page.locator('.staging-seat-row[data-seat="P3"][data-bot="true"]').waitFor({ state: "visible" });

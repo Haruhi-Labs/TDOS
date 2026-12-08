@@ -52,6 +52,7 @@ const DENSE_LOADOUTS = [
 const configuredUrl = String(process.env.NETWORK_WS_URL || "").trim();
 const shouldStartServer = !configuredUrl;
 const matrixRequested = parseArg("matrix") === "1" || String(process.env.NETWORK_FORMAT || "").trim().toLowerCase() === "matrix";
+const aiFillRequested = parseArg("ai-fill") === "1";
 const requestedFormat = (parseArg("format") || String(process.env.NETWORK_FORMAT || "duel")).trim().toLowerCase();
 const defaultRoomCount = positiveInteger(process.env.NETWORK_ROOMS, matrixRequested ? 1 : 3);
 const defaultSpectatorsPerRoom = positiveInteger(process.env.NETWORK_SPECTATORS_PER_ROOM, matrixRequested ? 2 : 4);
@@ -397,6 +398,9 @@ function summarizeServerMetrics(metricEvents) {
       tickMedianMs: 0,
       tickP95Ms: 0,
       tickMaxMs: 0,
+      eventLoopDelayP50Ms: 0,
+      eventLoopDelayP95Ms: 0,
+      eventLoopDelayMaxMs: 0,
       catchUpTicksTotal: 0,
       maxLoopTicks: 0,
       maxBufferedBytes: 0,
@@ -404,12 +408,17 @@ function summarizeServerMetrics(metricEvents) {
   }
   const medians = metricEvents.map((m) => Number(m.tickMedianMs) || 0).filter((v) => v > 0);
   const p95s = metricEvents.map((m) => Number(m.tickP95Ms) || 0).filter((v) => v > 0);
+  const eldP50s = metricEvents.map((m) => Number(m.eventLoopDelayP50Ms) || 0).filter((v) => v > 0);
+  const eldP95s = metricEvents.map((m) => Number(m.eventLoopDelayP95Ms) || 0).filter((v) => v > 0);
   return {
     samples: metricEvents.length,
     tickCountTotal: metricEvents.reduce((sum, m) => sum + (Number(m.tickCount) || 0), 0),
     tickMedianMs: round(percentile(medians, 0.5), 3),
     tickP95Ms: round(percentile(p95s, 0.95), 3),
     tickMaxMs: round(Math.max(0, ...metricEvents.map((m) => Number(m.tickMaxMs) || 0)), 3),
+    eventLoopDelayP50Ms: round(percentile(eldP50s, 0.5), 3),
+    eventLoopDelayP95Ms: round(percentile(eldP95s, 0.95), 3),
+    eventLoopDelayMaxMs: round(Math.max(0, ...metricEvents.map((m) => Number(m.eventLoopDelayMaxMs) || 0)), 3),
     catchUpTicksTotal: metricEvents.reduce((sum, m) => sum + (Number(m.catchUpTicks) || 0), 0),
     maxLoopTicks: Math.max(0, ...metricEvents.map((m) => Number(m.maxLoopTicks) || 0)),
     maxBufferedBytes: Math.max(0, ...metricEvents.map((m) => Number(m.maxBufferedBytes) || 0)),
@@ -423,6 +432,10 @@ async function runSingleScenario({
   spectatorsPerRoom,
   durationSeconds,
   denseRoles,
+  aiFillMode = false,
+  roomKind = "standard",
+  humanPlayersPerRoom = null,
+  forceLocalServer = false,
 }) {
   const format = getRoomFormat(formatId);
   if (!format) {
@@ -431,8 +444,14 @@ async function runSingleScenario({
   const actualPlayersPerRoom = formatId === "ffa"
     ? Math.max(format.minPlayers, Math.min(format.maxPlayers, playersPerRoom || defaultFfaPlayers))
     : format.capacity;
+  const actualHumanPlayers = humanPlayersPerRoom !== null
+    ? humanPlayersPerRoom
+    : actualPlayersPerRoom;
+  const expectedAiSeatsPerRoom = aiFillMode ? Math.max(0, actualPlayersPerRoom - actualHumanPlayers) : 0;
+  const isTournamentHost = roomKind === "tournament";
   const localPort = positiveInteger(process.env.NETWORK_PORT, 23000 + Math.floor(Math.random() * 1500));
-  const wsUrl = configuredUrl || `ws://127.0.0.1:${localPort}`;
+  const useLocalServer = forceLocalServer || shouldStartServer;
+  const wsUrl = useLocalServer ? `ws://127.0.0.1:${localPort}` : configuredUrl;
 
   let localServer = null;
   let localStatisticsDataDir = null;
@@ -440,22 +459,28 @@ async function runSingleScenario({
   const clients = [];
 
   try {
-    if (shouldStartServer) {
+    if (useLocalServer) {
       localStatisticsDataDir = await mkdtemp(join(tmpdir(), "haruhi-load-statistics-"));
-      const neededStreamUnits = Math.max(64, roomCount * (actualPlayersPerRoom * 2 + spectatorsPerRoom) + 16);
+      const neededStreamUnits = Math.max(64, roomCount * (actualHumanPlayers * 2 + spectatorsPerRoom + (isTournamentHost ? 1 : 0)) + 16);
+      const serverEnv = {
+        ...process.env,
+        PORT: String(localPort),
+        STATS_DATA_DIR: localStatisticsDataDir,
+        PVP_COUNTDOWN_MS: "400",
+        NETWORK_METRICS_INTERVAL_MS: "2000",
+        MAX_CONNECTIONS: String(Math.max(80, roomCount * (actualHumanPlayers + spectatorsPerRoom + 1) + 16)),
+        MAX_ROOMS: String(Math.max(20, roomCount + 8)),
+        MAX_ACTIVE_ROOMS: String(Math.max(12, roomCount + 4)),
+        MAX_STREAM_CAPACITY_UNITS: String(neededStreamUnits),
+      };
+      if (forceLocalServer) {
+        delete serverEnv.NETWORK_WS_URL;
+        delete serverEnv.GAME_AUTH_PUBLIC_KEY;
+        delete serverEnv.STATS_HASH_SALT;
+      }
       localServer = spawn(process.execPath, ["server/server.js"], {
         cwd: process.cwd(),
-        env: {
-          ...process.env,
-          PORT: String(localPort),
-          STATS_DATA_DIR: localStatisticsDataDir,
-          PVP_COUNTDOWN_MS: "400",
-          NETWORK_METRICS_INTERVAL_MS: "2000",
-          MAX_CONNECTIONS: String(Math.max(80, roomCount * (actualPlayersPerRoom + spectatorsPerRoom) + 16)),
-          MAX_ROOMS: String(Math.max(20, roomCount + 8)),
-          MAX_ACTIVE_ROOMS: String(Math.max(12, roomCount + 4)),
-          MAX_STREAM_CAPACITY_UNITS: String(neededStreamUnits),
-        },
+        env: serverEnv,
         stdio: ["ignore", "pipe", "pipe"],
       });
       let output = "";
@@ -499,13 +524,20 @@ async function runSingleScenario({
     const rooms = [];
     for (let roomIndex = 0; roomIndex < roomCount; roomIndex += 1) {
       const players = Array.from(
-        { length: actualPlayersPerRoom },
+        { length: actualHumanPlayers },
         (_unused, index) => {
           const client = new LoadClient(wsUrl, "player", roomIndex, index);
           client.expectedSeatsPerRoom = actualPlayersPerRoom;
           return client;
         },
       );
+      const host = isTournamentHost
+        ? (() => {
+            const client = new LoadClient(wsUrl, "spectator", roomIndex, spectatorsPerRoom);
+            client.expectedSeatsPerRoom = actualPlayersPerRoom;
+            return client;
+          })()
+        : null;
       const spectators = Array.from(
         { length: spectatorsPerRoom },
         (_unused, index) => {
@@ -514,8 +546,8 @@ async function runSingleScenario({
           return client;
         },
       );
-      rooms.push({ players, spectators, roomId: null });
-      clients.push(...players, ...spectators);
+      rooms.push({ players, host, spectators, roomId: null });
+      clients.push(...players, ...(host ? [host] : []), ...spectators);
     }
 
     if (formatId === "duel" && legacyClientCount > 0) {
@@ -536,29 +568,35 @@ async function runSingleScenario({
     // 创建房间并配置角色阵容。
     await Promise.all(
       rooms.map(async (room, roomIndex) => {
-        const owner = room.players[0];
+        const owner = room.host || room.players[0];
         owner.send({ type: "set_name", name: `压测主机${roomIndex}` });
-        if (denseRoles) {
-          owner.send({ type: "set_loadout", loadout: DENSE_LOADOUTS[0] });
-        } else if (radarLoadoutEnabled) {
-          owner.send({ type: "set_loadout", loadout: { main: "yuki", sub1: "haruhi", sub2: "koizumi" } });
+        if (!room.host) {
+          if (denseRoles) {
+            owner.send({ type: "set_loadout", loadout: DENSE_LOADOUTS[0] });
+          } else if (radarLoadoutEnabled) {
+            owner.send({ type: "set_loadout", loadout: { main: "yuki", sub1: "haruhi", sub2: "koizumi" } });
+          }
         }
-        const createPayload = { type: "create_room", visibility: "public", mode: "pvp" };
+        const createPayload = { type: "create_room", visibility: "public", mode: "pvp", kind: roomKind };
         if (formatId !== "duel") {
           createPayload.formatId = formatId;
         }
         owner.send(createPayload);
         const state = await owner.waitFor(
-          (message) => message.type === "room_state" && Boolean(message.self?.seat) && message.room?.status === "waiting",
+          (message) => message.type === "room_state"
+            && message.room?.status === "waiting"
+            && (isTournamentHost ? message.self?.spectating === true : Boolean(message.self?.seat)),
         );
         room.roomId = state.room.roomId;
       }),
     );
 
-    // 其余玩家加入房间。
+    // 其余玩家加入房间，并在 AI 填充模式下填充 Bot。
     await Promise.all(
       rooms.map(async (room, roomIndex) => {
-        for (let idx = 1; idx < room.players.length; idx += 1) {
+        const owner = room.host || room.players[0];
+        const joinStartIdx = room.host ? 0 : 1;
+        for (let idx = joinStartIdx; idx < room.players.length; idx += 1) {
           const member = room.players[idx];
           member.send({ type: "set_name", name: `压测客机${roomIndex}-${idx}` });
           if (denseRoles) {
@@ -572,28 +610,40 @@ async function runSingleScenario({
           );
         }
 
-        if (formatId !== "duel") {
+        if (aiFillMode && expectedAiSeatsPerRoom > 0) {
+          owner.send({ type: "fill_bots" });
+          await owner.waitFor(
+            (message) => message.type === "room_state"
+              && message.room?.roomId === room.roomId
+              && (message.room.players || []).filter((row) => row.isBot).length === expectedAiSeatsPerRoom,
+          );
+        }
+
+        if (formatId !== "duel" || isTournamentHost) {
           for (const member of room.players) {
             member.send({ type: "set_ready", ready: true });
           }
-          await room.players[0].waitFor(
-            (message) => message.type === "room_state"
-              && message.room?.roomId === room.roomId
-              && (message.room.players || []).filter((row) => row.playerId).length === room.players.length
-              && (message.room.players || []).filter((row) => row.playerId).every((row) => row.ready),
-          );
-          room.players[0].send({ type: "start_match" });
+          if (room.players.length > 0) {
+            await owner.waitFor(
+              (message) => message.type === "room_state"
+                && message.room?.roomId === room.roomId
+                && (message.room.players || []).filter((row) => row.playerId).length === room.players.length
+                && (message.room.players || []).filter((row) => row.playerId).every((row) => row.ready),
+            );
+          }
+          owner.send({ type: "start_match" });
         }
       }),
     );
 
     await Promise.all(
-      rooms.map((room) =>
-        room.players[0].waitFor(
+      rooms.map((room) => {
+        const owner = room.host || room.players[0];
+        return owner.waitFor(
           (message) => message.type === "room_state" && message.room?.roomId === room.roomId && message.room?.status === "running",
           10000,
-        ),
-      ),
+        );
+      }),
     );
 
     await Promise.all(
@@ -682,12 +732,14 @@ async function runSingleScenario({
     return {
       scenario: {
         formatId,
+        roomKind,
         url: wsUrl,
-        localServer: shouldStartServer,
+        localServer: useLocalServer,
         rooms: roomCount,
         playersPerRoom: actualPlayersPerRoom,
-        players: roomCount * actualPlayersPerRoom,
-        spectators: roomCount * spectatorsPerRoom,
+        humanPlayers: roomCount * actualHumanPlayers,
+        aiSeats: roomCount * expectedAiSeatsPerRoom,
+        spectators: roomCount * (spectatorsPerRoom + (isTournamentHost ? 1 : 0)),
         totalConnections: clients.length,
         durationSeconds,
         denseRoles,
@@ -741,6 +793,54 @@ async function main() {
     cpuCores: cpus().length,
     nodeVersion: process.version,
   };
+
+  if (aiFillRequested) {
+    const duration = positiveInteger(process.env.NETWORK_DURATION_SECONDS, 15);
+    const specs = [
+      {
+        formatId: "3v3",
+        roomCount: 1,
+        playersPerRoom: 6,
+        humanPlayersPerRoom: 1,
+        spectatorsPerRoom: 2,
+        durationSeconds: duration,
+        denseRoles: true,
+        aiFillMode: true,
+        roomKind: "standard",
+        forceLocalServer: true,
+      },
+      {
+        formatId: "ffa",
+        roomCount: 1,
+        playersPerRoom: 6,
+        humanPlayersPerRoom: 0,
+        spectatorsPerRoom: 2,
+        durationSeconds: duration,
+        denseRoles: true,
+        aiFillMode: true,
+        roomKind: "tournament",
+        forceLocalServer: true,
+      },
+      {
+        formatId: "3v3",
+        roomCount: 2,
+        playersPerRoom: 6,
+        humanPlayersPerRoom: 0,
+        spectatorsPerRoom: 2,
+        durationSeconds: duration,
+        denseRoles: true,
+        aiFillMode: true,
+        roomKind: "tournament",
+        forceLocalServer: true,
+      },
+    ];
+    const reports = [];
+    for (const spec of specs) {
+      reports.push(await runSingleScenario(spec));
+    }
+    console.log(JSON.stringify({ environment, aiFill: reports }, null, 2));
+    return;
+  }
 
   if (matrixRequested) {
     const specs = [

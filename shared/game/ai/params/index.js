@@ -149,5 +149,13 @@ export function resolveAiParams({ difficulty = "master", preset = null, override
 }
 
 export { DEFAULT_AI_PARAMS } from "./default.js";
-export { AI_DIFFICULTY_OVERLAYS, AI_HANDICAPS, aiHandicapFor, normalizeAiDifficulty } from "./difficulty.js";
+export {
+  AI_DIFFICULTY_IDS,
+  AI_DIFFICULTY_OVERLAYS,
+  AI_HANDICAPS,
+  DEFAULT_AI_DIFFICULTY,
+  aiHandicapFor,
+  isValidAiDifficulty,
+  normalizeAiDifficulty,
+} from "./difficulty.js";
 export { AI_PARAM_PRESETS } from "./presets.js";

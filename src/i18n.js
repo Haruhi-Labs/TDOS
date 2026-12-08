@@ -238,6 +238,7 @@ export function translateServerText(text, code = "") {
     invalid_seat: "无效的席位选择",
     seat_occupied_by_player: "该席位已有玩家入座",
     invalid_bot_payload: "AI席位参数无效",
+    invalid_bot_difficulty: "无效的AI难度",
     match_ended_draw: "对局结束，已返回大厅",
   };
   if (codeText[code]) {
@@ -289,6 +290,7 @@ export function translateServerText(text, code = "") {
     "无效的席位选择": t("无效的席位选择"),
     "该席位已有玩家入座": t("该席位已有玩家入座"),
     "AI席位参数无效": t("AI席位参数无效"),
+    "无效的AI难度": t("无效的AI难度"),
     "消息格式错误": t("消息格式错误"),
     "未知消息类型": t("未知消息类型"),
     "空位": t("空位"),

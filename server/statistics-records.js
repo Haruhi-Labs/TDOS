@@ -40,6 +40,7 @@ export function buildMultiFleetStatisticsRecord({
   rulesetVersion = RULESET_VERSION,
   networkBuild = NETWORK_BUILD,
   startedAt,
+  difficulty = "",
   source = "server",
   verified = true,
   environment = {},
@@ -80,7 +81,7 @@ export function buildMultiFleetStatisticsRecord({
     rulesetVersion,
     networkBuild,
     campaign: summary.formatId,
-    difficulty: "",
+    difficulty: String(difficulty || "").slice(0, 24),
     startedAt: Number.isFinite(Number(startedAt)) ? Number(startedAt) : now - durationSeconds * 1000,
     finishedAt: now,
     durationSeconds,
@@ -123,6 +124,7 @@ export function buildServerMatchStatisticsRecord({
       const online = playerId && typeof getPlayerById === "function" ? getPlayerById(playerId) : null;
       playersBySeat[seat] = online || fallback || null;
     }
+    const hasBots = Object.values(playersBySeat).some((entry) => Boolean(entry?.isBot));
     return buildMultiFleetStatisticsRecord({
       id: `server:${room.id}:${room.startedAt || room.createdAt}`,
       summary,
@@ -130,6 +132,7 @@ export function buildServerMatchStatisticsRecord({
       hashSalt,
       now,
       startedAt: room.startedAt || room.createdAt,
+      difficulty: hasBots ? (room.aiDifficulty || "master") : "",
       source: "server",
       verified: true,
     });
@@ -167,7 +170,7 @@ export function buildServerMatchStatisticsRecord({
     rulesetVersion: RULESET_VERSION,
     networkBuild: NETWORK_BUILD,
     campaign: hasBots ? "online_ai" : "pvp",
-    difficulty: hasBots ? "master" : "",
+    difficulty: hasBots ? (room.aiDifficulty || "master") : "",
     startedAt: room.startedAt || room.createdAt,
     finishedAt: now,
     durationSeconds: summary.durationSeconds,
