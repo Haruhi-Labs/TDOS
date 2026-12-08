@@ -19,10 +19,11 @@ class SnapshotSchedule {
   }
 }
 
-function buildSeatRecord(seatOrder, source, defaultValue) {
+function buildSeatRecord(seatOrder, source, defaultValue, freezeValue = false) {
   const record = {};
   for (const seat of seatOrder) {
-    record[seat] = source && Object.hasOwn(source, seat) ? source[seat] : defaultValue;
+    const value = source && Object.hasOwn(source, seat) ? source[seat] : defaultValue;
+    record[seat] = freezeValue && value ? freezePlainData(copyPlainData(value)) : value;
   }
   return Object.freeze(record);
 }
@@ -32,6 +33,7 @@ export class Room {
   #format;
   #state;
   #seats;
+  #botSeats;
   #ready;
   #spectators;
   #disconnectedSeats;
@@ -42,6 +44,7 @@ export class Room {
   constructor({
     formatId = "duel",
     seats,
+    botSeats,
     ready,
     spectators = [],
     ...initial
@@ -77,6 +80,7 @@ export class Room {
     this.#state.aiLoadout = freezePlainData(copyPlainData(this.#state.aiLoadout));
     this.#state.result = freezePlainData(copyPlainData(this.#state.result));
     this.#seats = buildSeatRecord(format.seats, seats, null);
+    this.#botSeats = buildSeatRecord(format.seats, botSeats, null, true);
     this.#ready = buildSeatRecord(format.seats, ready, false);
     this.#spectators = readonlyIdSet(spectators);
     this.#disconnectedSeats = readonlyIdSet([]);
@@ -96,6 +100,7 @@ export class Room {
   get seatOrder() { return this.#format.seats; }
   get seatSides() { return this.#format.seatSideMap; }
   get seats() { return this.#seats; }
+  get botSeats() { return this.#botSeats; }
   get ready() { return this.#ready; }
   get spectators() { return this.#spectators; }
   get disconnectedSeats() { return this.#disconnectedSeats; }
@@ -134,12 +139,20 @@ export class Room {
     return true;
   }
 
+  isBotSeat(seat) {
+    return Boolean(seat && Object.hasOwn(this.#botSeats, seat) && this.#botSeats[seat]);
+  }
+
+  isSeatOccupied(seat) {
+    return Boolean(seat && Object.hasOwn(this.#seats, seat) && (this.#seats[seat] || this.#botSeats[seat]));
+  }
+
   occupySeat(seat, playerId) {
     if (
       this.status !== "waiting"
       || !this.#format.seats.includes(seat)
       || !playerId
-      || this.#seats[seat]
+      || this.isSeatOccupied(seat)
       || Object.values(this.#seats).includes(playerId)
       || this.#spectators.has(playerId)
     ) {
@@ -159,7 +172,7 @@ export class Room {
       || fromSeat === toSeat
       || !playerId
       || this.#seats[fromSeat] !== playerId
-      || this.#seats[toSeat]
+      || this.isSeatOccupied(toSeat)
     ) {
       return false;
     }
@@ -174,6 +187,78 @@ export class Room {
       [toSeat]: false,
     });
     return true;
+  }
+
+  setBotSeat(seat, { enabled, name = "", loadout = null } = {}) {
+    if (this.status !== "waiting") {
+      return { ok: false, changed: false, code: "bot_manage_locked" };
+    }
+    if (!this.#format.seats.includes(seat)) {
+      return { ok: false, changed: false, code: "invalid_seat" };
+    }
+    if (typeof enabled !== "boolean") {
+      return { ok: false, changed: false, code: "invalid_bot_payload" };
+    }
+    if (this.#seats[seat]) {
+      return { ok: false, changed: false, code: "seat_occupied_by_player" };
+    }
+    if (enabled) {
+      if (this.#botSeats[seat]) {
+        return { ok: true, changed: false };
+      }
+      if (!name || !loadout || typeof loadout !== "object") {
+        return { ok: false, changed: false, code: "invalid_bot_payload" };
+      }
+      this.#botSeats = Object.freeze({
+        ...this.#botSeats,
+        [seat]: freezePlainData(copyPlainData({ name, loadout })),
+      });
+      this.#ready = buildSeatRecord(this.#format.seats, null, false);
+      return { ok: true, changed: true };
+    }
+    if (!this.#botSeats[seat]) {
+      return { ok: true, changed: false };
+    }
+    this.#botSeats = Object.freeze({
+      ...this.#botSeats,
+      [seat]: null,
+    });
+    this.#ready = buildSeatRecord(this.#format.seats, null, false);
+    return { ok: true, changed: true };
+  }
+
+  fillBotSeats(plan = []) {
+    if (this.status !== "waiting") {
+      return { ok: false, changed: false, code: "bot_manage_locked" };
+    }
+    if (!Array.isArray(plan)) {
+      return { ok: false, changed: false, code: "invalid_bot_payload" };
+    }
+    if (plan.length === 0) {
+      return { ok: true, changed: false };
+    }
+    const nextBots = { ...this.#botSeats };
+    const seen = new Set();
+    for (const entry of plan) {
+      if (!entry || typeof entry !== "object") {
+        return { ok: false, changed: false, code: "invalid_bot_payload" };
+      }
+      const { seat, name, loadout } = entry;
+      if (!this.#format.seats.includes(seat) || seen.has(seat)) {
+        return { ok: false, changed: false, code: "invalid_seat" };
+      }
+      if (this.isSeatOccupied(seat)) {
+        return { ok: false, changed: false, code: "seat_occupied_by_player" };
+      }
+      if (!name || !loadout || typeof loadout !== "object") {
+        return { ok: false, changed: false, code: "invalid_bot_payload" };
+      }
+      seen.add(seat);
+      nextBots[seat] = freezePlainData(copyPlainData({ name, loadout }));
+    }
+    this.#botSeats = Object.freeze(nextBots);
+    this.#ready = buildSeatRecord(this.#format.seats, null, false);
+    return { ok: true, changed: true };
   }
 
   releaseSeat(playerId) {
@@ -233,17 +318,21 @@ export class Room {
 
   begin({ createMatch, countdownMs = 0, now = Date.now, matchRoster = null }) {
     if (this.status === "countdown" || this.status === "running") return false;
+    const match = createMatch();
+    if (!match) return false;
+    const frozenRoster = matchRoster ? freezePlainData(copyPlainData(matchRoster)) : null;
     const needsCountdown = this.mode === "pvp";
+    const startedAt = now();
     this.#state.status = needsCountdown ? "countdown" : "running";
-    this.#state.startedAt = now();
-    this.#state.countdownEndsAt = needsCountdown ? now() + countdownMs : null;
-    this.#state.match = createMatch();
+    this.#state.startedAt = startedAt;
+    this.#state.countdownEndsAt = needsCountdown ? startedAt + countdownMs : null;
+    this.#state.match = match;
     this.#schedule.reset();
     this.#state.finishedAt = null;
     this.#state.closesAt = null;
     this.#state.result = null;
     this.#disconnectedSeats = readonlyIdSet([]);
-    this.#matchRoster = matchRoster ? freezePlainData(copyPlainData(matchRoster)) : null;
+    this.#matchRoster = frozenRoster;
     this.#uncontrolledSince = null;
     return true;
   }
@@ -257,11 +346,13 @@ export class Room {
 
   shouldCloseUncontrolledMatch(now) {
     if (this.formatId === "duel" || this.status !== "running" || this.match?.phase !== "running") return false;
-    // 按存活的主副舰区分已淘汰席位与暂时禁控席位，给还能自动行动的舰机留出结算时间。
-    const hasPlayerFleet = this.seatOrder.some((seat) => (
-      this.#seats[seat] && this.match.teamBySeat(seat)?.getPlayerShips().some((ship) => ship.alive)
+    // 按存活的主副舰区分已淘汰席位与暂时禁控席位，给还能自动行动的舰机（含已启用 AI）留出结算时间。
+    const aiSeats = new Set(Array.isArray(this.match?.aiSeats) ? this.match.aiSeats : []);
+    const hasActiveFleet = this.seatOrder.some((seat) => (
+      (this.#seats[seat] || aiSeats.has(seat))
+      && this.match.teamBySeat(seat)?.getPlayerShips().some((ship) => ship.alive)
     ));
-    if (hasPlayerFleet) {
+    if (hasActiveFleet) {
       this.#uncontrolledSince = null;
       return false;
     }

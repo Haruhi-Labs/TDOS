@@ -35,6 +35,7 @@ export const MAX_ROOMS = envInteger("MAX_ROOMS", 64, 4, 1024);
 export const MAX_ACTIVE_ROOMS = envInteger("MAX_ACTIVE_ROOMS", 16, 2, 512);
 export const MAX_SPECTATORS_PER_ROOM = envInteger("MAX_SPECTATORS_PER_ROOM", 24, 1, 256);
 export const MAX_STREAM_CAPACITY_UNITS = envInteger("MAX_STREAM_CAPACITY_UNITS", 72, 4, 2048);
+export const MAX_ACTIVE_AI_SEATS = envInteger("MAX_ACTIVE_AI_SEATS", 12, 1, 512);
 export const HEARTBEAT_INTERVAL_MS = envInteger("HEARTBEAT_INTERVAL_MS", 30_000, 100, 120_000);
 export const NETWORK_METRICS_INTERVAL_MS = envInteger("NETWORK_METRICS_INTERVAL_MS", 60_000, 1000, 600_000);
 export const STATS_DATA_DIR = process.env.STATS_DATA_DIR || resolve(process.cwd(), "data/statistics");

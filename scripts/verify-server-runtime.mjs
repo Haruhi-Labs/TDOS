@@ -21,20 +21,30 @@ function roomStateOwnershipCheck() {
   assert.throws(() => { room.seats.A = "外部席位"; }, TypeError);
   assert.equal(room.spectators.add, undefined);
   for (let sequence = 0; sequence < 50; sequence += 1) room.nextSnapshotSequence();
+  assert.throws(() => beginRoomMatch(room, {
+    createMatch: () => { throw new Error("模拟构造失败"); },
+    countdownMs: 3000,
+    now: () => clock++,
+  }), /模拟构造失败/);
+  assert.equal(room.status, "waiting", "构造失败必须保持 waiting 状态");
+  assert.equal(room.startedAt, null, "构造失败不得写入 startedAt");
+  assert.equal(room.countdownEndsAt, null, "构造失败不得遗留倒计时");
+  assert.equal(room.match, null, "构造失败不得写入模拟对象");
+
   const createMatch = () => {
     creations += 1;
-    assert.equal(room.status, "countdown");
+    assert.equal(room.status, "waiting", "构造前置期间房间状态应保持 waiting");
     return { phase: "running" };
   };
   assert.equal(beginRoomMatch(room, { createMatch, countdownMs: 3000, now: () => clock++ }), true);
   assert.equal(room.startedAt, 100);
-  assert.equal(room.countdownEndsAt, 3101, "保持两次取时与创建模拟的原顺序");
+  assert.equal(room.countdownEndsAt, 3100);
   assert.equal(room.result, null);
   assert.equal(room.snapshotSeq, 0);
   assert.equal(beginRoomMatch(room, { createMatch }), false);
   assert.equal(creations, 1, "重复开局不得替换模拟");
-  assert.equal(startRoomRunning(room, 3100), false);
-  assert.equal(startRoomRunning(room, 3101), true);
+  assert.equal(startRoomRunning(room, 3099), false);
+  assert.equal(startRoomRunning(room, 3100), true);
   assert.equal(room.countdownEndsAt, null);
   assert.equal(finishRoomMatch(room, 3200, 1000, () => assert.fail("未结束不得构建结果")), false);
   room.match.phase = "finished";

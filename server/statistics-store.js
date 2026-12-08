@@ -133,10 +133,11 @@ function normalizeParticipant(value, winnerSeat, salt) {
   const seat = VALID_SEATS.has(value.seat) ? value.seat : null;
   const loadout = normalizeStatisticsLoadout(value.loadout);
   if (!seat || !loadout) return null;
+  const isBot = Boolean(value.isBot);
   return {
     seat,
-    isBot: Boolean(value.isBot),
-    player: normalizePlayer(value.player, salt),
+    isBot,
+    player: normalizePlayer(isBot ? {} : value.player, salt),
     loadout,
     outcome: normalizedOutcome(winnerSeat, seat),
     finalState: normalizeFinalState(value.finalState),
@@ -264,12 +265,13 @@ export function createStatisticsStore({
     totalRecords += 1;
 
     const group = statisticsVersionGroup(record.gameVersion);
+    const hasBots = record.participants.some((participant) => Boolean(participant.isBot));
 
     if (record.schemaVersion === MULTI_FLEET_SCHEMA_VERSION) {
-      const bucket = ensureFormatBucket(group, record.formatId, record.battleMode);
-      bucket.matches += 1;
-      for (const participant of record.participants) {
-        if (!participant.isBot) {
+      if (!hasBots) {
+        const bucket = ensureFormatBucket(group, record.formatId, record.battleMode);
+        bucket.matches += 1;
+        for (const participant of record.participants) {
           const key = lineupKey(participant.loadout);
           const row = bucket.lineups.get(key) || publicAggregateRow(participant.loadout);
           row.games += 1;
@@ -279,6 +281,8 @@ export function createStatisticsStore({
           row.lastPlayedAt = Math.max(row.lastPlayedAt, record.finishedAt);
           bucket.lineups.set(key, row);
         }
+      }
+      for (const participant of record.participants) {
         aggregatePlayer(record, participant, `${record.formatId}:${record.battleMode}`);
       }
       publicCache.clear();
@@ -286,10 +290,11 @@ export function createStatisticsStore({
     }
 
     const publicMode = PUBLIC_MODES.has(record.mode) ? record.mode : null;
+    const skipPublicMultiplayer = publicMode === "multiplayer" && hasBots;
     const versionBoards = leaderboards.get(group) || { solo: new Map(), multiplayer: new Map() };
     leaderboards.set(group, versionBoards);
     for (const participant of record.participants) {
-      if (publicMode && !participant.isBot && (record.mode !== "solo" || participant.seat === "A")) {
+      if (publicMode && !skipPublicMultiplayer && !participant.isBot && (record.mode !== "solo" || participant.seat === "A")) {
         const key = lineupKey(participant.loadout);
         const row = versionBoards[publicMode].get(key) || publicAggregateRow(participant.loadout);
         row.games += 1;
@@ -351,11 +356,12 @@ export function createStatisticsStore({
       const contributionSource = entry.contribution && typeof entry.contribution === "object"
         ? entry.contribution
         : normalizedTelemetry?.teams?.[seat];
+      const isBot = Boolean(entry.isBot);
       return {
         seat,
         sideId,
-        isBot: Boolean(entry.isBot),
-        player: normalizePlayer(entry.player, hashSalt),
+        isBot,
+        player: normalizePlayer(isBot ? {} : entry.player, hashSalt),
         loadout,
         outcome: participantOutcomeForSeat(normalizedOutcomeRecord, seat, sideId),
         contribution: normalizeTelemetryRow(contributionSource),

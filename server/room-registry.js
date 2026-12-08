@@ -31,6 +31,30 @@ export function createRoomRegistry({
     return count;
   }
 
+  function roomAiSeatCount(room) {
+    if (!room) return 0;
+    if (room.match && Array.isArray(room.match.aiSeats)) {
+      return room.match.aiSeats.length;
+    }
+    if ((room.formatId || "duel") === "duel" && room.mode === "ai") {
+      return 1;
+    }
+    return seatOrderOf(room).filter((seat) => (
+      room.isBotSeat ? room.isBotSeat(seat) : Boolean(room.botSeats?.[seat])
+    )).length;
+  }
+
+  function activeAiSeatCount() {
+    let count = 0;
+    for (const room of rooms.values()) {
+      if (room.status !== "countdown" && room.status !== "running") {
+        continue;
+      }
+      count += Array.isArray(room.match?.aiSeats) ? room.match.aiSeats.length : 0;
+    }
+    return count;
+  }
+
   function streamCapacityUnits() {
     let units = 0;
     for (const player of players.values()) {
@@ -70,9 +94,22 @@ export function createRoomRegistry({
     return Object.keys(room?.seats || { A: null, B: null });
   }
 
+  // 保持真人在席语义，用于连接发送、房主转移和普通房无人回收。
   function connectedCount(room) {
     if (!room) return 0;
     return seatOrderOf(room).map((seat) => room.seats?.[seat]).filter(Boolean).length;
+  }
+
+  function isSeatOccupied(room, seat) {
+    if (!room || !seat) return false;
+    return room.isSeatOccupied
+      ? room.isSeatOccupied(seat)
+      : Boolean(room.seats?.[seat] || room.botSeats?.[seat]);
+  }
+
+  function occupiedCount(room) {
+    if (!room) return 0;
+    return seatOrderOf(room).filter((seat) => isSeatOccupied(room, seat)).length;
   }
 
   function seatedPlayers(room) {
@@ -122,7 +159,7 @@ export function createRoomRegistry({
         return { ok: false, message: "无效的阵营选择" };
       }
       const candidates = seatsForSide(format.formatId, requestedSideId);
-      const seat = candidates.find((key) => !room.seats[key]);
+      const seat = candidates.find((key) => !isSeatOccupied(room, key));
       if (!seat) {
         return { ok: false, message: "目标阵营已满" };
       }
@@ -136,8 +173,8 @@ export function createRoomRegistry({
       let minOccupied = Infinity;
       for (const sideId of format.sides) {
         const candidates = seatsForSide(format.formatId, sideId);
-        const occupied = candidates.filter((key) => Boolean(room.seats[key])).length;
-        const freeSeat = candidates.find((key) => !room.seats[key]);
+        const occupied = candidates.filter((key) => isSeatOccupied(room, key)).length;
+        const freeSeat = candidates.find((key) => !isSeatOccupied(room, key));
         if (freeSeat && occupied < minOccupied) {
           minOccupied = occupied;
           chosenSide = sideId;
@@ -150,7 +187,7 @@ export function createRoomRegistry({
       return { ok: true, seat: chosenSeat, sideId: chosenSide };
     }
 
-    const freeSeat = format.seats.find((key) => !room.seats[key]);
+    const freeSeat = format.seats.find((key) => !isSeatOccupied(room, key));
     if (!freeSeat) {
       return { ok: false, message: "房间已满或不可加入" };
     }
@@ -159,61 +196,68 @@ export function createRoomRegistry({
 
   function seatPlayerRows(room) {
     const formatId = room.formatId || "duel";
-    if (formatId === "duel") {
+    if (formatId === "duel" && room.mode === "ai") {
       const playerA = getPlayerById(room.seats.A);
-      const playerB = getPlayerById(room.seats.B);
-      const rows = [{
-        seat: "A",
-        name: playerA ? playerA.name : "空位",
-        playerId: playerA ? playerA.id : null,
-        loadout: playerA ? cloneLoadout(playerA.loadout) : null,
-        isBot: false,
-        ready: Boolean(room.ready?.A),
-      }];
-
-      if (room.mode === "ai") {
-        rows.push({
+      return [
+        {
+          seat: "A",
+          name: playerA ? playerA.name : "空位",
+          playerId: playerA ? playerA.id : null,
+          loadout: playerA ? cloneLoadout(playerA.loadout) : null,
+          isBot: false,
+          ready: Boolean(room.ready?.A),
+        },
+        {
           seat: "B",
           name: "统合思念体AI",
           playerId: null,
           loadout: cloneLoadout(room.aiLoadout || DEFAULT_AI_LOADOUT),
           isBot: true,
-        });
-      } else {
-        rows.push({
-          seat: "B",
-          name: playerB ? playerB.name : "空位",
-          playerId: playerB ? playerB.id : null,
-          loadout: playerB ? cloneLoadout(playerB.loadout) : null,
-          isBot: false,
-          ready: Boolean(room.ready?.B),
-        });
-      }
-      return rows;
+        },
+      ];
     }
 
     if (Array.isArray(room.matchRoster) && room.matchRoster.length > 0) {
       return room.matchRoster.map((entry) => {
-        const onlinePlayer = getPlayerById(room.seats[entry.seat]);
-        const disconnected = Boolean(room.disconnectedSeats?.has(entry.seat));
-        return {
+        const isBot = Boolean(entry.isBot);
+        const onlinePlayer = isBot ? null : getPlayerById(room.seats[entry.seat]);
+        const disconnected = !isBot && Boolean(room.disconnectedSeats?.has(entry.seat));
+        const row = {
           seat: entry.seat,
-          sideId: entry.sideId,
-          name: onlinePlayer ? onlinePlayer.name : entry.name,
-          playerId: onlinePlayer ? onlinePlayer.id : null,
+          name: isBot ? entry.name : (onlinePlayer ? onlinePlayer.name : entry.name),
+          playerId: isBot ? null : (onlinePlayer ? onlinePlayer.id : null),
           loadout: cloneLoadout(entry.loadout),
-          isBot: Boolean(entry.isBot),
-          ready: Boolean(room.ready?.[entry.seat]),
-          connected: Boolean(onlinePlayer) && !disconnected,
+          isBot,
+          ready: isBot ? true : Boolean(room.ready?.[entry.seat]),
+          connected: isBot ? true : (Boolean(onlinePlayer) && !disconnected),
         };
+        if (formatId !== "duel") {
+          row.sideId = entry.sideId;
+        }
+        return row;
       });
     }
 
     return seatOrderOf(room).map((seat) => {
+      const bot = room.botSeats?.[seat] || null;
+      if (bot) {
+        const row = {
+          seat,
+          name: bot.name,
+          playerId: null,
+          loadout: cloneLoadout(bot.loadout),
+          isBot: true,
+          ready: true,
+          connected: true,
+        };
+        if (formatId !== "duel") {
+          row.sideId = room.seatSides?.[seat] || null;
+        }
+        return row;
+      }
       const player = getPlayerById(room.seats[seat]);
-      return {
+      const row = {
         seat,
-        sideId: room.seatSides?.[seat] || null,
         name: player ? player.name : "空位",
         playerId: player ? player.id : null,
         loadout: player ? cloneLoadout(player.loadout) : null,
@@ -221,6 +265,10 @@ export function createRoomRegistry({
         ready: Boolean(room.ready?.[seat]),
         connected: Boolean(player),
       };
+      if (formatId !== "duel") {
+        row.sideId = room.seatSides?.[seat] || null;
+      }
+      return row;
     });
   }
 
@@ -348,12 +396,14 @@ export function createRoomRegistry({
           kind: room.kind || "standard",
           visibility: room.visibility,
           status: room.status,
-          count: connectedCount(room),
+          count: room.mode === "ai" ? connectedCount(room) : occupiedCount(room),
           capacity: ROOM_CAPACITY,
           spectatorCount: spectatorCount(room),
           hostName: host ? host.name : resultHost ? resultHost.name : "未知",
           // 大厅只公开双方昵称与席位，不传播身份或统计字段。
-          combatants: rows.map(({ seat, name, isBot }) => ({ seat, name, isBot })),
+          combatants: rows.map(({ seat, name, isBot, playerId }) => ({
+            seat, name, isBot, occupied: Boolean(playerId || isBot),
+          })),
           createdAt: room.createdAt,
         });
       } else {
@@ -365,14 +415,14 @@ export function createRoomRegistry({
           battleMode: room.battleMode,
           visibility: room.visibility,
           status: room.status,
-          count: connectedCount(room),
+          count: occupiedCount(room),
           capacity: room.capacity,
           minPlayers: room.format.minPlayers,
           sides: [...room.format.sides],
           spectatorCount: spectatorCount(room),
           hostName: host ? host.name : resultHost ? resultHost.name : "未知",
           combatants: rows.map(({ seat, sideId, name, isBot, playerId }) => ({
-            seat, sideId, name, isBot, occupied: Boolean(playerId),
+            seat, sideId, name, isBot, occupied: Boolean(playerId || isBot),
           })),
           createdAt: room.createdAt,
         });
@@ -470,6 +520,7 @@ export function createRoomRegistry({
   }
 
   return {
+    activeAiSeatCount,
     activeRoomCount,
     assignPlayerToRoom,
     assignSpectatorToRoom,
@@ -481,8 +532,11 @@ export function createRoomRegistry({
     findAvailableSeat,
     findPrivateRoom,
     getPlayerById,
+    isSeatOccupied,
+    occupiedCount,
     resetPlayerRoomState,
     pruneRoomSpectators,
+    roomAiSeatCount,
     roomSpectators,
     seatPlayerRows,
     seatedPlayers,
