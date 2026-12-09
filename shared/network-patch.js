@@ -19,22 +19,23 @@ function hasOwn(object, key) {
  * 这里只减少 JSON 中不断变化且难以压缩的浮点尾数。
  */
 export function quantizeNetworkState(value, decimals = DEFAULT_NETWORK_DECIMALS) {
+  const safeDecimals = Math.max(0, Math.min(6, Number(decimals) || 0));
+  return quantizeValue(value, 10 ** safeDecimals);
+}
+
+function quantizeValue(value, scale) {
   if (typeof value === "number") {
-    if (!Number.isFinite(value) || Number.isInteger(value)) {
-      return value;
-    }
-    const safeDecimals = Math.max(0, Math.min(6, Number(decimals) || 0));
-    const scale = 10 ** safeDecimals;
+    if (!Number.isFinite(value) || Number.isInteger(value)) return value;
     const rounded = Math.round(value * scale) / scale;
     return rounded === 0 ? 0 : rounded;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => quantizeNetworkState(item, decimals));
+    return value.map((item) => quantizeValue(item, scale));
   }
   if (isObject(value)) {
     const result = {};
-    for (const [key, item] of Object.entries(value)) {
-      result[key] = quantizeNetworkState(item, decimals);
+    for (const key of Object.keys(value)) {
+      result[key] = quantizeValue(value[key], scale);
     }
     return result;
   }
@@ -76,8 +77,8 @@ function keyedArrayInfo(values) {
 
 function createKeyedArrayPatch(previous, next, previousInfo, nextInfo) {
   const previousById = new Map();
-  for (const value of previous) {
-    previousById.set(entityIdKey(entityId(value)), value);
+  for (let index = 0; index < previous.length; index += 1) {
+    previousById.set(entityIdKey(previousInfo.ids[index]), previous[index]);
   }
 
   const changes = {};
@@ -102,15 +103,23 @@ function createKeyedArrayPatch(previous, next, previousInfo, nextInfo) {
 }
 
 function createArrayPatch(previous, next) {
-  const previousInfo = keyedArrayInfo(previous);
-  const nextInfo = keyedArrayInfo(next);
-  if (nextInfo && (previousInfo || previous.length === 0)) {
-    return createKeyedArrayPatch(
-      previous,
-      next,
-      previousInfo || { ids: [], keys: new Set() },
-      nextInfo,
-    );
+  // 实体顺序稳定时，位置差量无需发送完整 ID 顺序，也无需构建 ID 索引。
+  // 顺序或长度改变时沿用原有 ID 差量，避免新增/删除导致后续实体全部重传。
+  let aligned = previous.length === next.length;
+  if (aligned) {
+    for (let index = 0; index < next.length; index += 1) {
+      if (!Object.is(entityId(previous[index]), entityId(next[index]))) {
+        aligned = false;
+        break;
+      }
+    }
+  }
+  if (!aligned) {
+    const previousInfo = keyedArrayInfo(previous);
+    const nextInfo = keyedArrayInfo(next);
+    if (nextInfo && (previousInfo || previous.length === 0)) {
+      return createKeyedArrayPatch(previous, next, previousInfo, nextInfo);
+    }
   }
 
   const changes = {};
@@ -184,7 +193,8 @@ function applyPatchInternal(previous, patch) {
   if (type === PATCH_OBJECT) {
     const changes = isObject(patch[1]) ? patch[1] : {};
     const result = isObject(previous) ? { ...previous } : {};
-    for (const [key, childPatch] of Object.entries(changes)) {
+    for (const key of Object.keys(changes)) {
+      const childPatch = changes[key];
       if (Array.isArray(childPatch) && childPatch[0] === PATCH_DELETE) {
         delete result[key];
       } else {
@@ -198,7 +208,8 @@ function applyPatchInternal(previous, patch) {
     const changes = isObject(patch[2]) ? patch[2] : {};
     const result = Array.isArray(previous) ? previous.slice(0, length) : [];
     result.length = length;
-    for (const [indexRaw, childPatch] of Object.entries(changes)) {
+    for (const indexRaw of Object.keys(changes)) {
+      const childPatch = changes[indexRaw];
       const index = Number(indexRaw);
       if (!Number.isInteger(index) || index < 0 || index >= length) {
         throw new Error("网络状态差量数组下标越界");

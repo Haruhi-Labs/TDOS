@@ -310,6 +310,7 @@ function initApp() {
     nowMs,
     socketSend,
     updateConnectionUi,
+    updateNetworkReadout,
     log,
     isConnected: () => app.connected,
     onPlayerId: (id) => { app.playerId = id; },
@@ -431,15 +432,38 @@ function syncFormatControls() {
   return format;
 }
 
+function setReadoutText(element, next) {
+  if (element && element.textContent !== next) {
+    element.textContent = next;
+  }
+}
+
+let lastNetworkReadoutAt = 0;
+let lastBattleControlsEnabled = null;
+let lastBattleControlsMobileHidden = null;
+
+function updateNetworkReadout(force = false) {
+  const now = nowMs();
+  // 战斗期间网络指标仅需低频刷新，避免 15Hz 快照每次都触碰大厅 DOM 与赛前视图。
+  if (!force && ui.lobbyView?.hidden && now - lastNetworkReadoutAt < 450) {
+    return;
+  }
+  lastNetworkReadoutAt = now;
+  setReadoutText(ui.pingValue, app.connected ? `${Math.round(snapshotTransport.state.pingMs)}ms` : "-");
+  setReadoutText(ui.jitterValue, app.connected ? `${Math.round(snapshotTransport.state.jitterMs)}ms` : "-");
+  setReadoutText(ui.interpValue, app.connected ? `${Math.round(snapshotTransport.state.interpDelayMs)}ms` : "-");
+}
+
 function updateConnectionUi() {
-  ui.connectionValue.textContent = !app.connected
-    ? t("未连接")
-    : snapshotTransport.state.rulesetStatus === "mismatch"
-      ? t("规则版本不兼容")
-      : t("已连接");
-  ui.pingValue.textContent = app.connected ? `${Math.round(snapshotTransport.state.pingMs)}ms` : "-";
-  ui.jitterValue.textContent = app.connected ? `${Math.round(snapshotTransport.state.jitterMs)}ms` : "-";
-  ui.interpValue.textContent = app.connected ? `${Math.round(snapshotTransport.state.interpDelayMs)}ms` : "-";
+  setReadoutText(
+    ui.connectionValue,
+    !app.connected
+      ? t("未连接")
+      : snapshotTransport.state.rulesetStatus === "mismatch"
+        ? t("规则版本不兼容")
+        : t("已连接"),
+  );
+  updateNetworkReadout(true);
 
   const selectedFormat = syncFormatControls();
   tournamentView?.update({
@@ -467,12 +491,20 @@ function updateConnectionUi() {
 }
 
 function setBattleControlsEnabled(enabled) {
-  ui.battleControls.classList.toggle("disabled-panel", !enabled);
-  for (const element of ui.battleControls.querySelectorAll("button, select, input")) {
-    element.disabled = !enabled;
+  const nextEnabled = Boolean(enabled);
+  if (lastBattleControlsEnabled !== nextEnabled) {
+    lastBattleControlsEnabled = nextEnabled;
+    ui.battleControls.classList.toggle("disabled-panel", !nextEnabled);
+    for (const element of ui.battleControls.querySelectorAll("button, select, input")) {
+      element.disabled = !nextEnabled;
+    }
   }
   if (ui.mobileBattleHud) {
-    ui.mobileBattleHud.hidden = !app.mobileMode || !enabled;
+    const mobileHidden = !app.mobileMode || !nextEnabled;
+    if (lastBattleControlsMobileHidden !== mobileHidden) {
+      lastBattleControlsMobileHidden = mobileHidden;
+      ui.mobileBattleHud.hidden = mobileHidden;
+    }
   }
 }
 
@@ -2501,6 +2533,9 @@ function unmount() {
   tournamentView = null;
   lobbyView?.destroy?.();
   lobbyView = null;
+  lastNetworkReadoutAt = 0;
+  lastBattleControlsEnabled = null;
+  lastBattleControlsMobileHidden = null;
 }
 
 

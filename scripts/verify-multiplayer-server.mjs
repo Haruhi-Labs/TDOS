@@ -685,7 +685,8 @@ async function scenarioDisconnectLifecycleMatrix(server) {
     await ps[0].waitForNew((m) => m.type === "room_state" && m.room.players.filter((r) => r.playerId).every((r) => r.ready));
     ps[0].send({ type: "start_match" });
     await ps[0].waitForNew((m) => m.type === "room_state" && m.room.status === "running");
-    const ffaSnap = await ps[0].waitForNew((m) => m.type === "snapshot" && m.state?.schema === MULTI_FLEET_STATE_SCHEMA);
+    // 首帧关键帧快照与 running room_state 同帧发出，可能已先入队，使用 waitFor 读取该局首帧关键帧。
+    const ffaSnap = await ps[0].waitFor((m) => m.type === "snapshot" && m.state?.schema === MULTI_FLEET_STATE_SCHEMA);
     assert.deepEqual(ffaSnap.state.seatOrder, ["P1", "P2", "P3"], "3人混战只应实例化实际入座的3支舰队");
     ps[0].terminate();
     await ps[1].waitForNew((m) => m.type === "room_state" && m.room.players.find((r) => r.seat === "P1")?.connected === false);

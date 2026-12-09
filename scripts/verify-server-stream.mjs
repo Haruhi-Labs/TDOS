@@ -121,3 +121,29 @@ assert.equal(messages.at(-1).snapshotSeq, 1, "新对局使用新的发送序列"
 }
 
 console.log("快照流所有权校验通过：内部基线不可访问，确认、重同步、升级、降频、多席雷达隔离与重置保持契约。");
+
+// 大型关键帧的正常单帧排队不应误判为拥塞，但持续积压及硬上限仍生效。
+{
+  const stats = { snapshotMessages: 0, snapshotRawBytes: 0, keyframes: 0, deltas: 0, skippedSnapshots: 0, streamTierChanges: 0 };
+  const messages = [];
+  const peer = { networkProtocolVersion: 2, ws: { readyState: 1, bufferedAmount: 0, send: (text) => messages.push(JSON.parse(text)) } };
+  const stream = createSnapshotStream({ networkStats: stats, now: () => 1000 });
+  const frame = (seq) => {
+    const state = { tick: seq, text: "a".repeat(35 * 1024) };
+    const stateText = JSON.stringify(state);
+    return { roomId: "large", roomSnapshotSeq: seq, tick: seq, state, stateText, stateBytes: Buffer.byteLength(stateText) };
+  };
+  assert.equal(stream.sendSnapshotToPlayer(peer, frame(1)), true);
+  // 关键帧仍在途未确认时，允许约一帧关键帧的正常排队缓冲。
+  peer.ws.bufferedAmount = 35 * 1024;
+  assert.equal(stream.sendSnapshotToPlayer(peer, frame(2)), true);
+  assert.equal(stream.rateTierFor(peer), 0, "在途单份大型关键帧不能导致健康连接误降档");
+  assert.deepEqual(applyStatePatch(messages[0].state, messages[1].patch), frame(2).state);
+  // 关键帧确认后恢复常规差量阈值（24 KiB），多帧差量积压 32 KiB 必须及时降档。
+  stream.acknowledge(peer, 1);
+  peer.ws.bufferedAmount = 32 * 1024;
+  stream.sendSnapshotToPlayer(peer, frame(3));
+  assert.ok(stream.rateTierFor(peer) > 0, "关键帧确认后多帧差量积压仍须按常规阈值降档");
+  peer.ws.bufferedAmount = 256 * 1024;
+  assert.equal(stream.sendSnapshotToPlayer(peer, frame(4)), false, "硬缓冲上限保持有效");
+}

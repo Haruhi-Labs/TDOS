@@ -20,6 +20,9 @@ export class IntelTracker {
   #projectionObservation;
   #projectionParams;
   #projections = new WeakMap();
+  #contactQueryObservation;
+  #contactQueryParams;
+  #contactQueries = new Map();
   constructor(port, enemyMain = null, options = {}) {
     this.#port = port;
     if (enemyMain) {
@@ -56,6 +59,7 @@ export class IntelTracker {
   }
   #store(snapshot, trackMain = false) {
     snapshot = freezePlainData(copyPlainData(snapshot));
+    this.#contactQueries.clear();
     this.#entities.set(snapshot.id, snapshot);
     if (trackMain && snapshot.slotKey === "main") {
       if (!this.#multiFleet) {
@@ -444,6 +448,7 @@ export class IntelTracker {
   }
 
   refreshIntel() {
+    this.#contactQueries.clear();
     this.ingestRadarContacts();
     this.ingestShamisenHuntTarget();
     const visibleHostiles = readVisibleHostiles(this.obs);
@@ -649,6 +654,16 @@ export class IntelTracker {
   }
 
   knownEnemyContacts({ maxAge = 10, includeScouts = false } = {}) {
+    const observation = this.obs;
+    const params = this.params;
+    if (observation !== this.#contactQueryObservation || params !== this.#contactQueryParams) {
+      this.#contactQueryObservation = observation;
+      this.#contactQueryParams = params;
+      this.#contactQueries.clear();
+    }
+    // 常用查询参数有限，按观测与参数身份复用过滤后的列表；对外仍返回独立数组。
+    const queryKey = typeof maxAge === "number" && typeof includeScouts === "boolean" ? `${maxAge}:${includeScouts}` : null;
+    if (queryKey !== null && this.#contactQueries.has(queryKey)) return this.#contactQueries.get(queryKey).slice();
     const contacts = [];
     for (const stored of this.#entities.values()) {
       const projected = this.projectContact(stored, 1.8);
@@ -673,6 +688,7 @@ export class IntelTracker {
         }
       }
     }
+    if (queryKey !== null) this.#contactQueries.set(queryKey, contacts.slice());
     return contacts;
   }
 }

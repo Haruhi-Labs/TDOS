@@ -284,14 +284,23 @@ function sameClip(left, right) {
     && left.bottom === right.bottom);
 }
 
+function appendAll(target, source) {
+  const base = target.length;
+  const count = source.length;
+  target.length = base + count;
+  for (let i = 0; i < count; i += 1) {
+    target[base + i] = source[i];
+  }
+}
+
 export function appendColorCommand(commands, vertices, blend, clip) {
   if (!vertices.length) return;
   const previous = commands.at(-1);
   if (previous?.kind === "color" && previous.blend === blend && sameClip(previous.clip, clip)) {
-    previous.vertices.push(...vertices);
+    appendAll(previous.vertices, vertices);
     return;
   }
-  commands.push({ kind: "color", vertices: [...vertices], blend, clip: clip ? { ...clip } : null });
+  commands.push({ kind: "color", vertices: vertices.slice(), blend, clip: clip ? { ...clip } : null });
 }
 
 export function appendTextureCommand(commands, texture, vertices, blend, clip) {
@@ -303,10 +312,10 @@ export function appendTextureCommand(commands, texture, vertices, blend, clip) {
     && previous.blend === blend
     && sameClip(previous.clip, clip)
   ) {
-    previous.vertices.push(...vertices);
+    appendAll(previous.vertices, vertices);
     return;
   }
-  commands.push({ kind: "texture", texture, vertices: [...vertices], blend, clip: clip ? { ...clip } : null });
+  commands.push({ kind: "texture", texture, vertices: vertices.slice(), blend, clip: clip ? { ...clip } : null });
 }
 
 export function appendRadarCommand(commands, vertices, options) {
@@ -386,6 +395,15 @@ export class NativeWebGLDriver {
       textureBuffer: gl.createBuffer(),
       radarBuffer: gl.createBuffer(),
       huntKillBuffer: this.webgl2 ? gl.createBuffer() : null,
+      // 复用可扩容顶点暂存数组与显存容量记录，避免每帧每个 drawCall 反复分配 Float32Array 与 VBO。
+      colorStaging: new Float32Array(16384),
+      colorBufferCapacity: 0,
+      textureStaging: new Float32Array(8192),
+      textureBufferCapacity: 0,
+      radarStaging: new Float32Array(128),
+      radarBufferCapacity: 0,
+      huntKillStaging: new Float32Array(128),
+      huntKillBufferCapacity: 0,
       color: {
         position: gl.getAttribLocation(colorProgram, "a_position"),
         color: gl.getAttribLocation(colorProgram, "a_color"),
@@ -452,99 +470,186 @@ export class NativeWebGLDriver {
     gl.scissor(left, Math.max(0, this.canvas.height - bottom), Math.max(0, right - left), Math.max(0, bottom - top));
   }
 
-  drawColor(vertices) {
-    const gl = this.gl;
-    const { colorProgram, colorBuffer, color } = this.resources;
-    const data = new Float32Array(vertices);
-    gl.useProgram(colorProgram);
-    gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(color.position);
-    gl.vertexAttribPointer(color.position, 2, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(color.color);
-    gl.vertexAttribPointer(color.color, 4, gl.FLOAT, false, 24, 8);
-    gl.uniform2f(color.resolution, this.canvas.width, this.canvas.height);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
-    this.stats.drawCalls += 1;
-    this.stats.triangles += data.length / 18;
+  ensureStaging(stagingKey, neededFloats) {
+    const res = this.resources;
+    let buf = res[stagingKey];
+    if (buf.length < neededFloats) {
+      let nextCap = Math.max(1024, buf.length);
+      while (nextCap < neededFloats) nextCap *= 2;
+      buf = new Float32Array(nextCap);
+      res[stagingKey] = buf;
+    }
+    return buf;
   }
 
-  drawTexture(texture, vertices) {
+  uploadBuffer(buffer, capacityKey, staging, floatCount) {
     const gl = this.gl;
-    const { textureProgram, textureBuffer, texture: locations } = this.resources;
-    const data = new Float32Array(vertices);
-    gl.useProgram(textureProgram);
-    gl.bindBuffer(gl.ARRAY_BUFFER, textureBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(locations.position);
-    gl.vertexAttribPointer(locations.position, 2, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(locations.uv);
-    gl.vertexAttribPointer(locations.uv, 2, gl.FLOAT, false, 32, 8);
-    gl.enableVertexAttribArray(locations.color);
-    gl.vertexAttribPointer(locations.color, 4, gl.FLOAT, false, 32, 16);
-    gl.uniform2f(locations.resolution, this.canvas.width, this.canvas.height);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.uniform1i(locations.sampler, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 8);
-    this.stats.drawCalls += 1;
-    this.stats.triangles += data.length / 24;
-  }
-
-  drawRadar(command) {
-    const gl = this.gl;
-    const { radarProgram, radarBuffer, radar } = this.resources;
-    const data = new Float32Array(command.vertices);
-    gl.useProgram(radarProgram);
-    gl.bindBuffer(gl.ARRAY_BUFFER, radarBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(radar.position);
-    gl.vertexAttribPointer(radar.position, 2, gl.FLOAT, false, 16, 0);
-    gl.enableVertexAttribArray(radar.coordinate);
-    gl.vertexAttribPointer(radar.coordinate, 2, gl.FLOAT, false, 16, 8);
-    gl.uniform2f(radar.resolution, this.canvas.width, this.canvas.height);
-    gl.uniform1f(radar.length, Math.max(1, Number(command.length) || 1));
-    gl.uniform1f(radar.alpha, Math.max(0, Math.min(1, Number(command.alpha) || 0)));
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 4);
-    this.stats.drawCalls += 1;
-    this.stats.triangles += data.length / 12;
-  }
-
-  drawHuntKill(command) {
-    const gl = this.gl;
-    const {
-      huntKillProgram,
-      huntKillBuffer,
-      huntKill,
-    } = this.resources;
-    if (!this.webgl2 || !huntKillProgram || !huntKillBuffer || !huntKill) return;
-    const data = new Float32Array(command.vertices);
-    gl.useProgram(huntKillProgram);
-    gl.bindBuffer(gl.ARRAY_BUFFER, huntKillBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(huntKill.position);
-    gl.vertexAttribPointer(huntKill.position, 2, gl.FLOAT, false, 16, 0);
-    gl.enableVertexAttribArray(huntKill.local);
-    gl.vertexAttribPointer(huntKill.local, 2, gl.FLOAT, false, 16, 8);
-    gl.uniform2f(huntKill.resolution, this.canvas.width, this.canvas.height);
-    gl.uniform1f(huntKill.progress, Math.max(0, Math.min(1, Number(command.progress) || 0)));
-    gl.uniform1f(huntKill.seed, Number(command.seed) || 0);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 4);
-    this.stats.drawCalls += 1;
-    this.stats.triangles += data.length / 12;
-    this.stats.huntShaderEffects += 1;
+    const res = this.resources;
+    const view = staging.subarray(0, floatCount);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (res[capacityKey] < floatCount) {
+      let nextCap = Math.max(1024, res[capacityKey] || 1024);
+      while (nextCap < floatCount) nextCap *= 2;
+      gl.bufferData(gl.ARRAY_BUFFER, nextCap * 4, gl.DYNAMIC_DRAW);
+      res[capacityKey] = nextCap;
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
   }
 
   present(commands) {
-    for (const command of commands) {
-      this.applyBlend(command.blend);
-      this.applyClip(command.clip);
-      if (command.kind === "texture") this.drawTexture(command.texture, command.vertices);
-      else if (command.kind === "radar") this.drawRadar(command);
-      else if (command.kind === "hunt-kill") this.drawHuntKill(command);
-      else this.drawColor(command.vertices);
+    const gl = this.gl;
+    const res = this.resources;
+    if (!res || !commands.length) return;
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+
+    // 预汇总本帧所有 color 与 texture 命令的顶点数据，单次上传 GPU，绘制阶段按 offset 切片提交。
+    let totalColorFloats = 0;
+    let totalTextureFloats = 0;
+    for (let i = 0; i < commands.length; i += 1) {
+      const cmd = commands[i];
+      if (cmd.kind === "color") totalColorFloats += cmd.vertices.length;
+      else if (cmd.kind === "texture") totalTextureFloats += cmd.vertices.length;
     }
-    this.gl.disable(this.gl.SCISSOR_TEST);
+
+    let colorStaging = null;
+    if (totalColorFloats > 0) {
+      colorStaging = this.ensureStaging("colorStaging", totalColorFloats);
+      let cursor = 0;
+      for (let i = 0; i < commands.length; i += 1) {
+        const cmd = commands[i];
+        if (cmd.kind !== "color") continue;
+        cmd._vertexOffset = cursor / 6;
+        cmd._vertexCount = cmd.vertices.length / 6;
+        colorStaging.set(cmd.vertices, cursor);
+        cursor += cmd.vertices.length;
+      }
+      this.uploadBuffer(res.colorBuffer, "colorBufferCapacity", colorStaging, totalColorFloats);
+    }
+
+    let textureStaging = null;
+    if (totalTextureFloats > 0) {
+      textureStaging = this.ensureStaging("textureStaging", totalTextureFloats);
+      let cursor = 0;
+      for (let i = 0; i < commands.length; i += 1) {
+        const cmd = commands[i];
+        if (cmd.kind !== "texture") continue;
+        cmd._vertexOffset = cursor / 8;
+        cmd._vertexCount = cmd.vertices.length / 8;
+        textureStaging.set(cmd.vertices, cursor);
+        cursor += cmd.vertices.length;
+      }
+      this.uploadBuffer(res.textureBuffer, "textureBufferCapacity", textureStaging, totalTextureFloats);
+    }
+
+    let activeProgram = null;
+    let activeBlend = null;
+    let activeClip = undefined;
+    let activeTexture = null;
+    let colorUniformReady = false;
+    let textureUniformReady = false;
+    let radarUniformReady = false;
+    let huntUniformReady = false;
+
+    for (let i = 0; i < commands.length; i += 1) {
+      const command = commands[i];
+      if (command.blend !== activeBlend) {
+        this.applyBlend(command.blend);
+        activeBlend = command.blend;
+      }
+      if (activeClip === undefined || !sameClip(activeClip, command.clip)) {
+        this.applyClip(command.clip);
+        activeClip = command.clip;
+      }
+
+      if (command.kind === "color") {
+        if (activeProgram !== res.colorProgram) {
+          gl.useProgram(res.colorProgram);
+          gl.bindBuffer(gl.ARRAY_BUFFER, res.colorBuffer);
+          gl.enableVertexAttribArray(res.color.position);
+          gl.vertexAttribPointer(res.color.position, 2, gl.FLOAT, false, 24, 0);
+          gl.enableVertexAttribArray(res.color.color);
+          gl.vertexAttribPointer(res.color.color, 4, gl.FLOAT, false, 24, 8);
+          if (!colorUniformReady) {
+            gl.uniform2f(res.color.resolution, width, height);
+            colorUniformReady = true;
+          }
+          activeProgram = res.colorProgram;
+        }
+        gl.drawArrays(gl.TRIANGLES, command._vertexOffset, command._vertexCount);
+        this.stats.drawCalls += 1;
+        this.stats.triangles += command._vertexCount / 3;
+      } else if (command.kind === "texture") {
+        if (activeProgram !== res.textureProgram) {
+          gl.useProgram(res.textureProgram);
+          gl.bindBuffer(gl.ARRAY_BUFFER, res.textureBuffer);
+          gl.enableVertexAttribArray(res.texture.position);
+          gl.vertexAttribPointer(res.texture.position, 2, gl.FLOAT, false, 32, 0);
+          gl.enableVertexAttribArray(res.texture.uv);
+          gl.vertexAttribPointer(res.texture.uv, 2, gl.FLOAT, false, 32, 8);
+          gl.enableVertexAttribArray(res.texture.color);
+          gl.vertexAttribPointer(res.texture.color, 4, gl.FLOAT, false, 32, 16);
+          if (!textureUniformReady) {
+            gl.uniform2f(res.texture.resolution, width, height);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniform1i(res.texture.sampler, 0);
+            textureUniformReady = true;
+          }
+          activeProgram = res.textureProgram;
+        }
+        if (activeTexture !== command.texture) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, command.texture);
+          activeTexture = command.texture;
+        }
+        gl.drawArrays(gl.TRIANGLES, command._vertexOffset, command._vertexCount);
+        this.stats.drawCalls += 1;
+        this.stats.triangles += command._vertexCount / 3;
+      } else if (command.kind === "radar") {
+        const count = command.vertices.length;
+        const staging = this.ensureStaging("radarStaging", count);
+        staging.set(command.vertices, 0);
+        this.uploadBuffer(res.radarBuffer, "radarBufferCapacity", staging, count);
+        gl.useProgram(res.radarProgram);
+        gl.enableVertexAttribArray(res.radar.position);
+        gl.vertexAttribPointer(res.radar.position, 2, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(res.radar.coordinate);
+        gl.vertexAttribPointer(res.radar.coordinate, 2, gl.FLOAT, false, 16, 8);
+        if (!radarUniformReady) {
+          gl.uniform2f(res.radar.resolution, width, height);
+          radarUniformReady = true;
+        }
+        gl.uniform1f(res.radar.length, Math.max(1, Number(command.length) || 1));
+        gl.uniform1f(res.radar.alpha, Math.max(0, Math.min(1, Number(command.alpha) || 0)));
+        gl.drawArrays(gl.TRIANGLES, 0, count / 4);
+        activeProgram = res.radarProgram;
+        this.stats.drawCalls += 1;
+        this.stats.triangles += count / 12;
+      } else if (command.kind === "hunt-kill") {
+        if (!this.webgl2 || !res.huntKillProgram || !res.huntKillBuffer || !res.huntKill) continue;
+        const count = command.vertices.length;
+        const staging = this.ensureStaging("huntKillStaging", count);
+        staging.set(command.vertices, 0);
+        this.uploadBuffer(res.huntKillBuffer, "huntKillBufferCapacity", staging, count);
+        gl.useProgram(res.huntKillProgram);
+        gl.enableVertexAttribArray(res.huntKill.position);
+        gl.vertexAttribPointer(res.huntKill.position, 2, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(res.huntKill.local);
+        gl.vertexAttribPointer(res.huntKill.local, 2, gl.FLOAT, false, 16, 8);
+        if (!huntUniformReady) {
+          gl.uniform2f(res.huntKill.resolution, width, height);
+          huntUniformReady = true;
+        }
+        gl.uniform1f(res.huntKill.progress, Math.max(0, Math.min(1, Number(command.progress) || 0)));
+        gl.uniform1f(res.huntKill.seed, Number(command.seed) || 0);
+        gl.drawArrays(gl.TRIANGLES, 0, count / 4);
+        activeProgram = res.huntKillProgram;
+        this.stats.drawCalls += 1;
+        this.stats.triangles += count / 12;
+        this.stats.huntShaderEffects += 1;
+      }
+    }
+    gl.disable(gl.SCISSOR_TEST);
   }
 
   createTexture(source, { flipY = true } = {}) {
@@ -560,6 +665,29 @@ export class NativeWebGLDriver {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     this.stats.textureUploads += 1;
     return texture;
+  }
+
+  createAtlasTexture(width, height) {
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return texture;
+  }
+
+  uploadTextureRegion(texture, x, y, source) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    this.stats.textureUploads += 1;
   }
 
   deleteTexture(texture) {

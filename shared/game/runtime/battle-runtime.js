@@ -501,7 +501,7 @@ export class BattleRuntime {
     return team ? team.serializeRadarPassive() : null;
   }
 
-  serializeState() {
-    return this.#stateProjector.serializeState(this.#projectionSource);
+  serializeState(options) {
+    return this.#stateProjector.serializeState(this.#projectionSource, options);
   }
 }

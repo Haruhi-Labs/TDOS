@@ -17,7 +17,9 @@ function remaining(until, now) {
 
 function primitiveFields(source) {
   const output = {};
-  for (const [key, value] of Object.entries(source || {})) {
+  if (!source) return output;
+  for (const key of Object.keys(source)) {
+    const value = source[key];
     if (typeof value === "number" || typeof value === "boolean" || typeof value === "string") {
       output[key] = value;
     }
@@ -67,7 +69,7 @@ export function snapshotVisibleCharacterTactics(entity, now) {
 }
 
 // 时间相关字段保留绝对时间戳，由决策侧与观测时间比较，避免换算改变浮点结果。
-export function observeEnemyEntity(entity, now) {
+export function observeEnemyEntity(entity, now, sourceTeam = null) {
   return {
     id: entity.id,
     kind: entity.kind ?? null,
@@ -89,6 +91,7 @@ export function observeEnemyEntity(entity, now) {
       nextShotDamageMultiplier: entity.effects?.nextShotDamageMultiplier ?? null,
     },
     tactics: snapshotVisibleCharacterTactics(entity, now),
+    ...(sourceTeam ? { sourceSeat: sourceTeam.seat, sourceSideId: sourceTeam.sideId, sourceType: "vision" } : {}),
   };
 }
 
@@ -103,6 +106,21 @@ function observeBunnyState(ship) {
     positiveSuppressed: Boolean(state.positiveSuppressed),
     transformBlocked: Boolean(bunnyTransformBlockReason(ship)),
   };
+}
+
+// 导航动作只更新本舰路线和档位，其他字段仍来自同一逻辑帧的只读观测。
+export function refreshNavigationObservation(observation, ship) {
+  const previous = observation.self.ships[ship.key];
+  const route = ship.route;
+  const updated = freezePlainData({
+    ...previous,
+    throttle: ship.throttle,
+    route: route ? { p2: { x: route.p2.x, y: route.p2.y }, t: route.t } : null,
+  });
+  return freezePlainData({
+    ...observation,
+    self: { ...observation.self, ships: { ...observation.self.ships, [ship.key]: updated } },
+  });
 }
 
 export function observeOwnShip(ship) {
@@ -456,38 +474,32 @@ export function buildMultiFleetObservation(match, seat) {
   const ownShips = team.getAllShips();
 
   const visibleHostiles = [];
-  const visibleShipCountBySeat = new Map();
+  const visibleTeamBuffs = [];
   const aliveEnemyShips = [];
+  const trackEnemyShips = team.hasYukiFlagship() || hasShamisenFlagship(team);
   for (const enemyTeam of enemies) {
     let visibleShipCount = 0;
     for (const entity of enemyTeam.getEntities()) {
       if (!entity || !entity.alive || !visibleIds.has(entity.id)) continue;
-      visibleHostiles.push({
-        ...observeEnemyEntity(entity, now),
+      visibleHostiles.push(observeEnemyEntity(entity, now, enemyTeam));
+      if (entity.kind === "ship") visibleShipCount += 1;
+    }
+    if (trackEnemyShips) {
+      for (const ship of enemyTeam.getAllShips()) {
+        if (ship && ship.alive) aliveEnemyShips.push(ship);
+      }
+    }
+    // 仅当至少看见该敌对舰队一艘存活舰船时，才收录其公开的编队增益。
+    if (visibleShipCount > 0) {
+      visibleTeamBuffs.push({
         sourceSeat: enemyTeam.seat,
         sourceSideId: enemyTeam.sideId,
         sourceType: "vision",
+        sponsorUntil: enemyTeam.effects.sponsorUntil,
+        haruhiBoostUntil: enemyTeam.effects.haruhiBoostUntil,
+        visionWaveActiveUntil: enemyTeam.visionWaveSkill.activeUntil,
       });
-      if (entity.kind === "ship") visibleShipCount += 1;
     }
-    visibleShipCountBySeat.set(enemyTeam.seat, visibleShipCount);
-    for (const ship of enemyTeam.getAllShips()) {
-      if (ship && ship.alive) aliveEnemyShips.push(ship);
-    }
-  }
-
-  // 仅当至少看见该敌对舰队一艘存活舰船时，才收录其公开的编队增益。
-  const visibleTeamBuffs = [];
-  for (const enemyTeam of enemies) {
-    if ((visibleShipCountBySeat.get(enemyTeam.seat) || 0) <= 0) continue;
-    visibleTeamBuffs.push({
-      sourceSeat: enemyTeam.seat,
-      sourceSideId: enemyTeam.sideId,
-      sourceType: "vision",
-      sponsorUntil: enemyTeam.effects.sponsorUntil,
-      haruhiBoostUntil: enemyTeam.effects.haruhiBoostUntil,
-      visionWaveActiveUntil: enemyTeam.visionWaveSkill.activeUntil,
-    });
   }
 
   // 公开视野波只归属到对应敌对来源，不含队友，且不泄露隐藏朝仓的实时舰位。

@@ -7,6 +7,7 @@ import {
   buildObservation,
   observeEnemySpawn,
   observeEnemySpawns,
+  refreshNavigationObservation,
 } from "./observation.js";
 
 const OWN_SHIP_KEYS = new Set(["main", "sub1", "sub2"]);
@@ -51,7 +52,7 @@ const PERMISSION_CHECKED_TYPES = new Set([
   AI_ACTION_TYPES.SET_THROTTLE,
 ]);
 
-export function createActionPort(match, seat) {
+export function createActionPort(match, seat, { reuseNavigation = () => false } = {}) {
   if (typeof seat !== "string" || seat.length === 0) {
     throw new Error(`无法为未知席位创建 AI 动作端口：${String(seat)}`);
   }
@@ -60,6 +61,8 @@ export function createActionPort(match, seat) {
     throw new Error(`无法为未知席位创建 AI 动作端口：${seat}`);
   }
   let observation = null;
+  let navigationBase = null;
+  let navigationShip = null;
   const permissionRejections = { count: 0, controlLocked: 0, firstTick: null };
   const port = {
     seat,
@@ -70,13 +73,21 @@ export function createActionPort(match, seat) {
 
     invalidate() {
       observation = null;
+      navigationBase = null;
+      navigationShip = null;
     },
 
     // 自上次构建后没有外部刷新或动作提交时复用同一份观测。
     observe() {
       if (!observation) {
-        const built = buildObservation(match, seat);
-        observation = freezePlainData(port.strict ? pureData(built) : built);
+        if (reuseNavigation() && !port.strict && navigationBase && navigationBase.tick === match.tick) {
+          observation = refreshNavigationObservation(navigationBase, navigationShip);
+        } else {
+          const built = buildObservation(match, seat);
+          observation = freezePlainData(port.strict ? pureData(built) : built);
+        }
+        navigationBase = null;
+        navigationShip = null;
       }
       return observation;
     },
@@ -123,6 +134,14 @@ export function createActionPort(match, seat) {
         }
         return accepted;
       } finally {
+        // 只对成功的纯导航动作复用未受影响的分支；所有技能、分舰、侦察及拒绝动作仍完整重采样。
+        if (reuseNavigation() && !port.strict && accepted && observation && PERMISSION_CHECKED_TYPES.has(action.type)) {
+          navigationBase = observation;
+          navigationShip = team.ships[action.shipKey || "main"];
+        } else {
+          navigationBase = null;
+          navigationShip = null;
+        }
         observation = null;
       }
     },

@@ -441,18 +441,18 @@ function buildSnapshotFrame(room, advanceSeq = true) {
     room.nextSnapshotSequence();
   }
   const serverTime = Date.now();
-  const serializedState = room.match.serializeState();
+  const serializedState = room.match.serializeState({ includeBots: false, freeze: false });
   const {
-    bots: _bots,
     zones,
     ...dynamicState
   } = serializedState;
   const state = {
     ...quantizeNetworkState(dynamicState),
-    // 战区是整局不变的只读数据，保留同一引用可让差量比较直接跳过。
+    // 战区保留原始精度，不参与网络浮点量化。
     zones,
     selectedShips: selectedShipsForRoom(room),
   };
+  const stateText = JSON.stringify(state);
   const activeSeats = Array.isArray(room.match.seatOrder) && room.match.seatOrder.length > 0
     ? room.match.seatOrder
     : room.seatOrder;
@@ -468,7 +468,8 @@ function buildSnapshotFrame(room, advanceSeq = true) {
     simTime: room.match.elapsed,
     serverTime,
     state,
-    stateBytes: Buffer.byteLength(JSON.stringify(state)),
+    stateText,
+    stateBytes: Buffer.byteLength(stateText),
     radarBySeat,
   };
 }

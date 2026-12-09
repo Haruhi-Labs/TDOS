@@ -6,7 +6,9 @@ import { createActionPort } from "./action-port.js";
 import { isLegacyTwoFleetMatch } from "./observation.js";
 
 export function createAiRunner(match, seat, { params } = {}) {
-  const port = createActionPort(match, seat);
+  // 仅内置运行器的同步决策允许导航动作局部重采样；外部调试及严格校验完整重采样。
+  let updating = false;
+  const port = createActionPort(match, seat, { reuseNavigation: () => updating });
   if (typeof match?.allTeams === "function") {
     const teams = match.allTeams();
     if (!Array.isArray(teams) || teams.length === 0) {
@@ -39,7 +41,12 @@ export function createAiRunner(match, seat, { params } = {}) {
     port,
     policy,
     update(dt, elapsed) {
-      policy.update(dt, elapsed);
+      updating = true;
+      try {
+        policy.update(dt, elapsed);
+      } finally {
+        updating = false;
+      }
     },
   };
 }

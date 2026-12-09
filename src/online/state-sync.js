@@ -11,9 +11,15 @@ import {
 export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSeat = () => null, getRouteOverride = () => null, nowMs, worldSize, maxExtrapolateMs }) {
   const smoothEntities = new Map();
   let lastRenderMs = 0;
+  let lastSmoothSweepMs = 0;
+  let renderTick = null;
+  let lastClockMs = 0;
   function reset() {
     smoothEntities.clear();
     lastRenderMs = 0;
+    lastSmoothSweepMs = 0;
+    renderTick = null;
+    lastClockMs = 0;
   }
 
   const LOGICAL = worldSize;
@@ -142,7 +148,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return nowMs() + timeline.clockOffsetMs;
   }
   
-  function smoothEntity(entity, dt, followRate, teleportDistance, teamSeat) {
+  function smoothEntity(entity, dt, followRate, teleportDistance, teamSeat, seenAt) {
     if (!entity || !Number.isFinite(entity.id)) {
       return entity;
     }
@@ -152,7 +158,6 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     }
   
     const cache = smoothEntities.get(entity.id);
-    const seenAt = nowMs();
     // 跨舰队转移（如伴随舰策反与归还）时重置平滑缓存，避免残留旧队位置或跨越拖尾。
     const teamChanged = Boolean(cache && teamSeat !== undefined && cache.teamSeat !== undefined && cache.teamSeat !== teamSeat);
     if (!cache || teamChanged) {
@@ -168,30 +173,26 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
   
     const d = distance(cache.x, cache.y, entity.x, entity.y);
     if (d > teleportDistance) {
-      smoothEntities.set(entity.id, {
-        x: entity.x,
-        y: entity.y,
-        angle: entity.angle || 0,
-        seenAt,
-        ...(teamSeat !== undefined ? { teamSeat } : {}),
-      });
+      cache.x = entity.x;
+      cache.y = entity.y;
+      cache.angle = entity.angle || 0;
+      cache.seenAt = seenAt;
+      if (teamSeat !== undefined) cache.teamSeat = teamSeat;
       return entity;
     }
   
-    const alpha = clamp(1 - Math.exp(-dt * followRate), 0.08, 1);
+    const alpha = clamp(1 - Math.exp(-dt * followRate), 0.14, 1);
     const x = lerp(cache.x, entity.x, alpha);
     const y = lerp(cache.y, entity.y, alpha);
     const baseAngle = Number.isFinite(cache.angle) ? cache.angle : entity.angle || 0;
     const targetAngle = Number.isFinite(entity.angle) ? entity.angle : baseAngle;
     const angle = baseAngle + shortestAngleDelta(baseAngle, targetAngle) * alpha;
   
-    smoothEntities.set(entity.id, {
-      x,
-      y,
-      angle,
-      seenAt,
-      ...(teamSeat !== undefined ? { teamSeat } : {}),
-    });
+    cache.x = x;
+    cache.y = y;
+    cache.angle = angle;
+    cache.seenAt = seenAt;
+    if (teamSeat !== undefined) cache.teamSeat = teamSeat;
     return {
       ...entity,
       x,
@@ -200,39 +201,46 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
   
-  function smoothTeamState(team, isOwnTeam, dt) {
+  function smoothTeamState(team, isOwnTeam, dt, seenAt) {
     if (!team) {
       return team;
     }
-    const followRate = isOwnTeam ? 18 : 13;
+    // 单调渲染时钟已吸收大部分到达抖动，提高跟随速率以降低二次滤波带来的操作滞后。
+    const followRate = isOwnTeam ? 36 : 28;
     const teleportDistance = isOwnTeam ? 160 : 230;
     const seat = team.seat;
     return {
       ...team,
       ships: {
-        main: smoothEntity(team.ships?.main, dt, followRate, teleportDistance, seat),
-        sub1: smoothEntity(team.ships?.sub1, dt, followRate, teleportDistance, seat),
-        sub2: smoothEntity(team.ships?.sub2, dt, followRate, teleportDistance, seat),
+        main: smoothEntity(team.ships?.main, dt, followRate, teleportDistance, seat, seenAt),
+        sub1: smoothEntity(team.ships?.sub1, dt, followRate, teleportDistance, seat, seenAt),
+        sub2: smoothEntity(team.ships?.sub2, dt, followRate, teleportDistance, seat, seenAt),
       },
-      extraShips: Array.isArray(team.extraShips)
-        ? team.extraShips.map((ship) => smoothEntity(ship, dt, followRate, teleportDistance, seat))
-        : [],
-      scouts: Array.isArray(team.scouts) ? team.scouts.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9, seat)) : [],
-      wingmen: Array.isArray(team.wingmen) ? team.wingmen.map((item) => smoothEntity(item, dt, followRate - 2, teleportDistance * 0.9, seat)) : [],
+      extraShips: Array.isArray(team.extraShips) && team.extraShips.length > 0
+        ? team.extraShips.map((ship) => smoothEntity(ship, dt, followRate, teleportDistance, seat, seenAt))
+        : (Array.isArray(team.extraShips) ? team.extraShips : []),
+      scouts: Array.isArray(team.scouts) && team.scouts.length > 0
+        ? team.scouts.map((item) => smoothEntity(item, dt, followRate - 4, teleportDistance * 0.9, seat, seenAt))
+        : (Array.isArray(team.scouts) ? team.scouts : []),
+      wingmen: Array.isArray(team.wingmen) && team.wingmen.length > 0
+        ? team.wingmen.map((item) => smoothEntity(item, dt, followRate - 4, teleportDistance * 0.9, seat, seenAt))
+        : (Array.isArray(team.wingmen) ? team.wingmen : []),
     };
   }
   
-  function stabilizeRenderState(state) {
+  function stabilizeRenderState(state, renderNowMs = nowMs()) {
     if (!state || !state.teams) {
       return state;
     }
-    const renderNowMs = nowMs();
     const dt = lastRenderMs > 0 ? clamp((renderNowMs - lastRenderMs) / 1000, 1 / 144, 0.05) : 1 / 60;
     lastRenderMs = renderNowMs;
   
-    for (const [entityId, cache] of smoothEntities) {
-      if (renderNowMs - cache.seenAt > 1400) {
-        smoothEntities.delete(entityId);
+    if (renderNowMs - lastSmoothSweepMs >= 500) {
+      lastSmoothSweepMs = renderNowMs;
+      for (const [entityId, cache] of smoothEntities) {
+        if (renderNowMs - cache.seenAt > 1400) {
+          smoothEntities.delete(entityId);
+        }
       }
     }
   
@@ -244,6 +252,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
         teamBySeatStrict(state, seat),
         controlledSeat !== null && seat === controlledSeat,
         dt,
+        renderNowMs,
       );
     }
     return {
@@ -264,19 +273,58 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
       return null;
     }
   
+    const currentMs = nowMs();
     const latest = snapshots[snapshots.length - 1];
-    const serverNowMs = estimateServerNowMs();
+    const tickRate = Math.max(1, Number(timeline.serverTickRate) || 30);
+    const serverNowMs = timeline.clockReady ? currentMs + timeline.clockOffsetMs : currentMs;
     const latestServerTime = Number(latest.serverTimeMs) || 0;
-    const advanceMs = latestServerTime > 0 ? clamp(serverNowMs - latestServerTime, -120, MAX_EXTRAPOLATE_MS) : clamp(nowMs() - latest.receivedAtMs, 0, MAX_EXTRAPOLATE_MS);
-    const advancedTick = latest.tick + (advanceMs / 1000) * timeline.serverTickRate;
-    const targetTick = advancedTick - (timeline.interpDelayMs / 1000) * timeline.serverTickRate;
+    const advanceMs = latestServerTime > 0
+      ? clamp(serverNowMs - latestServerTime, -120, MAX_EXTRAPOLATE_MS)
+      : clamp(currentMs - latest.receivedAtMs, 0, MAX_EXTRAPOLATE_MS);
+    const advancedTick = latest.tick + (advanceMs / 1000) * tickRate;
+    const desiredTick = advancedTick - (timeline.interpDelayMs / 1000) * tickRate;
+    const maxTick = latest.tick + (MAX_EXTRAPOLATE_MS / 1000) * tickRate;
+    const snapForwardThreshold = Math.max(12, tickRate * 0.6);
+    const rawFrameDt = lastClockMs > 0 ? (currentMs - lastClockMs) / 1000 : 0;
+
+    // 单调连续渲染时钟：
+    // 1. 仅在初始化、后台长暂停恢复（>500ms）或严重落后时向前硬追帧；
+    // 2. 快照中断或目标缓冲滞后时减速/暂停等待，绝不把显示时间拨回过去；
+    // 3. 低帧率（如 5–10 FPS）保留真实帧间隔（<=500ms），避免截断成 100ms 导致周期性慢放+跳帧。
+    if (
+      renderTick === null
+      || lastClockMs <= 0
+      || currentMs < lastClockMs
+      || rawFrameDt > 0.5
+      || desiredTick - renderTick > snapForwardThreshold
+      || latest.tick < renderTick - snapForwardThreshold
+    ) {
+      renderTick = desiredTick;
+    } else {
+      const drift = desiredTick - renderTick;
+      if (drift <= -0.5) {
+        // 目标水位明显落后于当前显示位置（例如停止收包或插值延迟大幅上调），原地停步等待而非倒退。
+      } else {
+        const playbackRate = clamp(1 + drift * 0.18, 0.25, 1.15);
+        const nextTick = renderTick + rawFrameDt * tickRate * playbackRate;
+        renderTick = Math.min(maxTick, drift < 0 ? Math.min(nextTick, renderTick + Math.max(0, rawFrameDt * tickRate * 0.5)) : nextTick);
+      }
+    }
+    lastClockMs = currentMs;
+
+    const firstBeforePrune = snapshots[0];
+    if (renderTick < firstBeforePrune.tick) {
+      renderTick = firstBeforePrune.tick;
+    }
+    const targetTick = renderTick;
   
     pruneBefore(targetTick);
     snapshots = timeline.snapshots;
   
     const first = snapshots[0];
     if (targetTick <= first.tick) {
-      return stabilizeRenderState(first.state);
+      renderTick = first.tick;
+      return stabilizeRenderState(first.state, currentMs);
     }
   
     for (let i = 1; i < snapshots.length; i += 1) {
@@ -285,13 +333,13 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
       if (targetTick <= next.tick) {
         const span = Math.max(1, next.tick - previous.tick);
         const t = clamp((targetTick - previous.tick) / span, 0, 1);
-        return stabilizeRenderState(interpolateSnapshotState(previous, next, t));
+        return stabilizeRenderState(interpolateSnapshotState(previous, next, t), currentMs);
       }
     }
   
     const extraTicks = Math.max(0, targetTick - latest.tick);
-    const extraSeconds = clamp(extraTicks / timeline.serverTickRate, 0, MAX_EXTRAPOLATE_MS / 1000);
-    return stabilizeRenderState(extrapolateState(latest.state, extraSeconds));
+    const extraSeconds = clamp(extraTicks / tickRate, 0, MAX_EXTRAPOLATE_MS / 1000);
+    return stabilizeRenderState(extrapolateState(latest.state, extraSeconds), currentMs);
   }
   
 
