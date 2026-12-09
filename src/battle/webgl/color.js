@@ -1,50 +1,66 @@
 const NAMED_COLORS = Object.freeze({
-  transparent: [0, 0, 0, 0],
-  black: [0, 0, 0, 1],
-  white: [1, 1, 1, 1],
-  red: [1, 0, 0, 1],
+  transparent: Object.freeze([0, 0, 0, 0]),
+  black: Object.freeze([0, 0, 0, 1]),
+  white: Object.freeze([1, 1, 1, 1]),
+  red: Object.freeze([1, 0, 0, 1]),
 });
+
+const COLOR_CACHE_MAX = 512;
+const colorCache = new Map();
 
 function byte(value) {
   return Math.max(0, Math.min(255, Number(value) || 0)) / 255;
 }
 
-export function parseColor(value) {
+export function parseColorCached(value) {
   if (Array.isArray(value)) {
     return [value[0] || 0, value[1] || 0, value[2] || 0, value[3] ?? 1];
   }
-  const source = String(value || "transparent").trim().toLowerCase();
-  if (NAMED_COLORS[source]) return [...NAMED_COLORS[source]];
-  if (source.startsWith("#")) {
+  const raw = String(value || "transparent");
+  const cached = colorCache.get(raw);
+  if (cached) return cached;
+  const source = raw.trim().toLowerCase();
+  let parsed = null;
+  if (NAMED_COLORS[source]) {
+    parsed = NAMED_COLORS[source];
+  } else if (source.startsWith("#")) {
     const hex = source.slice(1);
     if (hex.length === 3 || hex.length === 4) {
-      return [
+      parsed = Object.freeze([
         parseInt(hex[0] + hex[0], 16) / 255,
         parseInt(hex[1] + hex[1], 16) / 255,
         parseInt(hex[2] + hex[2], 16) / 255,
         hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1,
-      ];
-    }
-    if (hex.length === 6 || hex.length === 8) {
-      return [
+      ]);
+    } else if (hex.length === 6 || hex.length === 8) {
+      parsed = Object.freeze([
         parseInt(hex.slice(0, 2), 16) / 255,
         parseInt(hex.slice(2, 4), 16) / 255,
         parseInt(hex.slice(4, 6), 16) / 255,
         hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1,
-      ];
+      ]);
+    }
+  } else {
+    const rgb = source.match(/^rgba?\(([^)]+)\)$/);
+    if (rgb) {
+      const values = rgb[1].split(",");
+      parsed = Object.freeze([
+        byte(values[0]),
+        byte(values[1]),
+        byte(values[2]),
+        values[3] === undefined ? 1 : Math.max(0, Math.min(1, Number(values[3]) || 0)),
+      ]);
     }
   }
-  const rgb = source.match(/^rgba?\(([^)]+)\)$/);
-  if (rgb) {
-    const values = rgb[1].split(",").map((part) => part.trim());
-    return [
-      byte(values[0]),
-      byte(values[1]),
-      byte(values[2]),
-      values[3] === undefined ? 1 : Math.max(0, Math.min(1, Number(values[3]) || 0)),
-    ];
-  }
-  return [1, 1, 1, 1];
+  if (!parsed) parsed = NAMED_COLORS.white;
+  if (colorCache.size >= COLOR_CACHE_MAX) colorCache.clear();
+  colorCache.set(raw, parsed);
+  return parsed;
+}
+
+export function parseColor(value) {
+  const c = parseColorCached(value);
+  return [c[0], c[1], c[2], c[3]];
 }
 
 function mixColor(left, right, ratio) {
@@ -102,6 +118,6 @@ export class NativeGradient {
 }
 
 export function styleColorAt(style, x, y, alpha = 1) {
-  const color = style?.nativeGradient ? style.colorAt(x, y) : parseColor(style);
+  const color = style?.nativeGradient ? style.colorAt(x, y) : parseColorCached(style);
   return [color[0], color[1], color[2], color[3] * alpha];
 }

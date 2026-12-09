@@ -259,69 +259,127 @@ export class NativeBattleContext {
       this.moveTo(x, y);
       return;
     }
-    this.currentSubpath.points.push(point);
+    this.currentSubpath.ellipseQuad = null;
+    this.ensureSubpathPoints(this.currentSubpath).push(point);
   }
 
   quadraticCurveTo(controlX, controlY, x, y) {
-    if (!this.currentSubpath?.points?.length) {
+    if (!this.currentSubpath || !this.ensureSubpathPoints(this.currentSubpath).length) {
       this.moveTo(controlX, controlY);
     }
-    const start = this.currentSubpath.points.at(-1);
+    this.currentSubpath.ellipseQuad = null;
+    const points = this.ensureSubpathPoints(this.currentSubpath);
+    const start = points.at(-1);
     const control = this.point(controlX, controlY);
     const end = this.point(x, y);
-    this.currentSubpath.points.push(...sampleQuadratic(start, control, end));
+    points.push(...sampleQuadratic(start, control, end));
   }
 
   ellipse(cx, cy, rx, ry, rotation, start, end, anticlockwise = false) {
+    const safeCx = Number(cx) || 0;
+    const safeCy = Number(cy) || 0;
+    const safeRx = Math.max(0, Number(rx) || 0);
+    const safeRy = Math.max(0, Number(ry) || 0);
+    const safeRot = Number(rotation) || 0;
+    const safeStart = Number(start) || 0;
+    const safeEnd = Number(end) || 0;
+    const full = Math.abs(safeEnd - safeStart) >= TAU - 1e-5;
+    if (!this.currentSubpath && full) {
+      // 小半径实心圆直接走软圆盘纹理四边形，延迟三角采样直到描边/大圆/渐变真正需要顶点时再计算。
+      const center = this.point(safeCx, safeCy);
+      const cosRotation = Math.cos(safeRot);
+      const sinRotation = Math.sin(safeRot);
+      const axisX = this.point(safeCx + cosRotation * safeRx, safeCy + sinRotation * safeRx);
+      const axisY = this.point(safeCx - sinRotation * safeRy, safeCy + cosRotation * safeRy);
+      const vx = axisX.x - center.x;
+      const vy = axisX.y - center.y;
+      const ux = axisY.x - center.x;
+      const uy = axisY.y - center.y;
+      const transformSnapshot = copyMatrix(this.state.transform);
+      const subpath = {
+        points: null,
+        closed: true,
+        ellipse: true,
+        ellipseSpec: {
+          cx: safeCx,
+          cy: safeCy,
+          rx: safeRx,
+          ry: safeRy,
+          rotation: safeRot,
+          start: safeStart,
+          end: safeEnd,
+          anticlockwise: Boolean(anticlockwise),
+          transform: transformSnapshot,
+        },
+        ellipseQuad: [
+          { x: center.x - vx - ux, y: center.y - vy - uy },
+          { x: center.x + vx - ux, y: center.y + vy - uy },
+          { x: center.x + vx + ux, y: center.y + vy + uy },
+          { x: center.x - vx + ux, y: center.y - vy + uy },
+        ],
+      };
+      this.path.push(subpath);
+      this.currentSubpath = subpath;
+      return;
+    }
     const sampled = sampleEllipse({
-      cx: Number(cx) || 0,
-      cy: Number(cy) || 0,
-      rx: Math.max(0, Number(rx) || 0),
-      ry: Math.max(0, Number(ry) || 0),
-      rotation: Number(rotation) || 0,
-      start: Number(start) || 0,
-      end: Number(end) || 0,
+      cx: safeCx,
+      cy: safeCy,
+      rx: safeRx,
+      ry: safeRy,
+      rotation: safeRot,
+      start: safeStart,
+      end: safeEnd,
       anticlockwise: Boolean(anticlockwise),
       transform: (x, y) => this.point(x, y),
     });
     const first = sampled.points[0];
     if (!this.currentSubpath) {
-      const center = this.point(cx, cy);
-      const cosRotation = Math.cos(Number(rotation) || 0);
-      const sinRotation = Math.sin(Number(rotation) || 0);
-      const axisX = this.point(
-        cx + cosRotation * rx,
-        cy + sinRotation * rx,
-      );
-      const axisY = this.point(
-        cx - sinRotation * ry,
-        cy + cosRotation * ry,
-      );
-      const vectorX = { x: axisX.x - center.x, y: axisX.y - center.y };
-      const vectorY = { x: axisY.x - center.x, y: axisY.y - center.y };
       const subpath = {
-        points: [],
+        points: sampled.points,
         closed: sampled.full,
         ellipse: sampled.full,
-        ellipseQuad: sampled.full ? [
-          { x: center.x - vectorX.x - vectorY.x, y: center.y - vectorX.y - vectorY.y },
-          { x: center.x + vectorX.x - vectorY.x, y: center.y + vectorX.y - vectorY.y },
-          { x: center.x + vectorX.x + vectorY.x, y: center.y + vectorX.y + vectorY.y },
-          { x: center.x - vectorX.x + vectorY.x, y: center.y - vectorX.y + vectorY.y },
-        ] : null,
+        ellipseQuad: null,
       };
       this.path.push(subpath);
       this.currentSubpath = subpath;
-    } else if (this.currentSubpath.points.length && first) {
-      const latest = this.currentSubpath.points.at(-1);
-      if (Math.hypot(latest.x - first.x, latest.y - first.y) > 1e-5) this.currentSubpath.points.push(first);
+      return;
     }
-    const startIndex = this.currentSubpath.points.length && first === this.currentSubpath.points.at(-1) ? 1 : 0;
-    this.currentSubpath.points.push(...sampled.points.slice(startIndex));
+    const points = this.ensureSubpathPoints(this.currentSubpath);
+    if (points.length && first) {
+      const latest = points.at(-1);
+      if (Math.hypot(latest.x - first.x, latest.y - first.y) > 1e-5) points.push(first);
+    }
+    const startIndex = points.length && first === points.at(-1) ? 1 : 0;
+    for (let i = startIndex; i < sampled.points.length; i += 1) points.push(sampled.points[i]);
     if (sampled.full) {
       this.currentSubpath.closed = true;
       this.currentSubpath.ellipse = true;
     }
+  }
+
+  ensureSubpathPoints(subpath) {
+    if (!subpath) return [];
+    if (subpath.points) return subpath.points;
+    if (subpath.ellipseSpec) {
+      const spec = subpath.ellipseSpec;
+      const m = spec.transform;
+      subpath.points = sampleEllipse({
+        cx: spec.cx,
+        cy: spec.cy,
+        rx: spec.rx,
+        ry: spec.ry,
+        rotation: spec.rotation,
+        start: spec.start,
+        end: spec.end,
+        anticlockwise: spec.anticlockwise,
+        transform: (x, y) => transformPoint(m, x, y),
+      }).points;
+      subpath.ellipseSpec = null;
+      return subpath.points;
+    }
+    subpath.points = [];
+    return subpath.points;
   }
 
   arc(cx, cy, radius, start, end, anticlockwise = false) {
@@ -343,11 +401,13 @@ export class NativeBattleContext {
   }
 
   arcTo(x1, y1, x2, y2, radius) {
-    if (!this.currentSubpath?.points?.length) {
+    if (!this.currentSubpath || !this.ensureSubpathPoints(this.currentSubpath).length) {
       this.moveTo(x1, y1);
       return;
     }
-    const current = this.currentSubpath.points.at(-1);
+    this.currentSubpath.ellipseQuad = null;
+    const points = this.ensureSubpathPoints(this.currentSubpath);
+    const current = points.at(-1);
     const corner = this.point(x1, y1);
     const next = this.point(x2, y2);
     const safeRadius = Math.max(0, Number(radius) || 0) * matrixScale(this.state.transform);
@@ -400,12 +460,67 @@ export class NativeBattleContext {
   }
 
   pushTriangles(triangles, style, alpha = this.state.globalAlpha) {
+    if (!triangles.length) return;
     const vertices = [];
-    for (const triangle of triangles) {
-      for (const point of triangle) appendVertex(vertices, point, styleColorAt(style, point.x, point.y, alpha));
+    if (style?.nativeGradient) {
+      for (let i = 0; i < triangles.length; i += 1) {
+        const triangle = triangles[i];
+        appendVertex(vertices, triangle[0], styleColorAt(style, triangle[0].x, triangle[0].y, alpha));
+        appendVertex(vertices, triangle[1], styleColorAt(style, triangle[1].x, triangle[1].y, alpha));
+        appendVertex(vertices, triangle[2], styleColorAt(style, triangle[2].x, triangle[2].y, alpha));
+      }
+    } else {
+      const color = styleColorAt(style, 0, 0, alpha);
+      const r = color[0], g = color[1], b = color[2], a = color[3];
+      for (let i = 0; i < triangles.length; i += 1) {
+        const t = triangles[i];
+        vertices.push(
+          t[0].x, t[0].y, r, g, b, a,
+          t[1].x, t[1].y, r, g, b, a,
+          t[2].x, t[2].y, r, g, b, a,
+        );
+      }
     }
     appendColorCommand(
       this.commands,
+      vertices,
+      this.state.globalCompositeOperation,
+      this.state.clip,
+    );
+  }
+
+  // 批量绘制静态背景星点，直接复用软圆盘纹理，避免每帧逐星触发路径创建与三角采样。
+  drawStarBatch(stars, elapsed) {
+    if (!stars || !stars.length) return;
+    const m = this.state.transform;
+    const baseColor = parseColor("#b7dbff");
+    const r = baseColor[0], g = baseColor[1], b = baseColor[2];
+    const vertices = [];
+    for (let i = 0; i < stars.length; i += 1) {
+      const star = stars[i];
+      const alpha = (0.24 + Math.sin(elapsed * 1.6 + star.p) * 0.24 + 0.34) * baseColor[3];
+      const cx = m.a * star.x + m.c * star.y + m.e;
+      const cy = m.b * star.x + m.d * star.y + m.f;
+      const vx = m.a * star.r;
+      const vy = m.b * star.r;
+      const ux = m.c * star.r;
+      const uy = m.d * star.r;
+      const tlx = cx - vx - ux, tly = cy - vy - uy;
+      const trx = cx + vx - ux, try_ = cy + vy - uy;
+      const brx = cx + vx + ux, bry = cy + vy + uy;
+      const blx = cx - vx + ux, bly = cy - vy + uy;
+      vertices.push(
+        tlx, tly, 0, 1, r, g, b, alpha,
+        blx, bly, 0, 0, r, g, b, alpha,
+        brx, bry, 1, 0, r, g, b, alpha,
+        tlx, tly, 0, 1, r, g, b, alpha,
+        brx, bry, 1, 0, r, g, b, alpha,
+        trx, try_, 1, 1, r, g, b, alpha,
+      );
+    }
+    appendTextureCommand(
+      this.commands,
+      this.discTexture,
       vertices,
       this.state.globalCompositeOperation,
       this.state.clip,
@@ -533,7 +648,7 @@ export class NativeBattleContext {
       if (diameter > 64) {
         // 大光球直接生成最终像素，避免把小圆盘纹理放大成模糊边缘。
         const center = polygonCenter(corners);
-        const points = this.path[0].points;
+        const points = this.ensureSubpathPoints(this.path[0]);
         const triangles = points.slice(1).map((point, index) => [center, points[index], point]);
         this.pushTriangles(triangles, this.state.fillStyle);
       } else this.pushTexturedQuad(this.discTexture, corners, color);
@@ -541,12 +656,13 @@ export class NativeBattleContext {
     }
     const triangles = [];
     for (const subpath of this.path) {
-      if (!subpath?.points || subpath.points.length < 3) continue;
+      const points = this.ensureSubpathPoints(subpath);
+      if (!points || points.length < 3) continue;
       if (this.state.fillStyle?.nativeGradient && this.state.fillStyle.type === "radial" && subpath.ellipse) {
         const ratios = this.state.fillStyle.stops.map((stop) => stop.offset);
-        triangles.push(...radialRingTriangles(subpath.points, ratios));
+        triangles.push(...radialRingTriangles(points, ratios));
       } else {
-        triangles.push(...triangulatePolygon(subpath.points));
+        triangles.push(...triangulatePolygon(points));
       }
     }
     this.shadowTriangles(triangles);
@@ -565,7 +681,7 @@ export class NativeBattleContext {
     if (this.state.shadowBlur > 0 && parseColor(this.state.shadowColor)[3] > 0) {
       const glow = [];
       for (const subpath of this.path) {
-        glow.push(...triangulateStroke(subpath.points, {
+        glow.push(...triangulateStroke(this.ensureSubpathPoints(subpath), {
           ...options,
           closed: subpath.closed,
           fastRing: subpath.ellipse,
@@ -578,7 +694,7 @@ export class NativeBattleContext {
     }
     const triangles = [];
     for (const subpath of this.path) {
-      triangles.push(...triangulateStroke(subpath.points, {
+      triangles.push(...triangulateStroke(this.ensureSubpathPoints(subpath), {
         ...options,
         closed: subpath.closed,
         fastRing: subpath.ellipse,
@@ -622,6 +738,7 @@ export class NativeBattleContext {
   }
 
   clip() {
+    for (const subpath of this.path) this.ensureSubpathPoints(subpath);
     const bounds = boundsForSubpaths(this.path);
     if (bounds) this.state.clip = intersectBounds(this.state.clip, bounds);
   }
@@ -673,13 +790,17 @@ export class NativeBattleContext {
     const topRight = this.point(left + entry.width, top);
     const bottomRight = this.point(left + entry.width, top + entry.height);
     const bottomLeft = this.point(left, top + entry.height);
+    const u0 = entry.u0 ?? 0;
+    const vTop = entry.v0 ?? 1;
+    const u1 = entry.u1 ?? 1;
+    const vBottom = entry.v1 ?? 0;
     const vertices = [];
-    appendTexturedVertex(vertices, topLeft, 0, 1, this.state.globalAlpha);
-    appendTexturedVertex(vertices, bottomLeft, 0, 0, this.state.globalAlpha);
-    appendTexturedVertex(vertices, bottomRight, 1, 0, this.state.globalAlpha);
-    appendTexturedVertex(vertices, topLeft, 0, 1, this.state.globalAlpha);
-    appendTexturedVertex(vertices, bottomRight, 1, 0, this.state.globalAlpha);
-    appendTexturedVertex(vertices, topRight, 1, 1, this.state.globalAlpha);
+    appendTexturedVertex(vertices, topLeft, u0, vTop, this.state.globalAlpha);
+    appendTexturedVertex(vertices, bottomLeft, u0, vBottom, this.state.globalAlpha);
+    appendTexturedVertex(vertices, bottomRight, u1, vBottom, this.state.globalAlpha);
+    appendTexturedVertex(vertices, topLeft, u0, vTop, this.state.globalAlpha);
+    appendTexturedVertex(vertices, bottomRight, u1, vBottom, this.state.globalAlpha);
+    appendTexturedVertex(vertices, topRight, u1, vTop, this.state.globalAlpha);
     appendTextureCommand(
       this.commands,
       entry.texture,

@@ -1,5 +1,7 @@
 const MAX_TEXT_TEXTURES = 320;
 const MAX_TEXT_BYTES = 32 * 1024 * 1024;
+const ATLAS_PAGE_SIZE = 2048;
+const ATLAS_GUTTER = 2;
 
 function createCanvas(width = 1, height = 1) {
   // 页面字形沿用文档的语言与字体环境；无 DOM 的渲染环境再使用 OffscreenCanvas。
@@ -32,11 +34,15 @@ export class NativeTextCache {
     this.driver = driver;
     this.measureCanvas = createCanvas();
     this.measureContext = this.measureCanvas.getContext("2d");
+    this.rasterCanvas = createCanvas();
+    this.rasterContext = this.rasterCanvas.getContext("2d");
     this.entries = new Map();
+    this.atlasPages = [];
     this.maxBytes = maxBytes;
     this.bytes = 0;
     this.inFrame = false;
     this.used = new Set();
+    this.useAtlas = typeof driver?.createAtlasTexture === "function" && typeof driver?.uploadTextureRegion === "function";
   }
 
   measure(text, font, letterSpacing = "0px") {
@@ -67,6 +73,42 @@ export class NativeTextCache {
     ].join("\u001f");
   }
 
+  allocateAtlasSlot(pixelWidth, pixelHeight) {
+    const pageSize = Math.min(ATLAS_PAGE_SIZE, this.driver.maxTextureSize || ATLAS_PAGE_SIZE);
+    const neededW = pixelWidth + ATLAS_GUTTER;
+    const neededH = pixelHeight + ATLAS_GUTTER;
+    if (neededW > pageSize || neededH > pageSize) return null;
+
+    for (const page of this.atlasPages) {
+      if (page.cursorX + neededW <= page.size && page.cursorY + neededH <= page.size) {
+        const x = page.cursorX;
+        const y = page.cursorY;
+        page.cursorX += neededW;
+        if (neededH > page.rowHeight) page.rowHeight = neededH;
+        return { page, x, y };
+      }
+      const nextY = page.cursorY + page.rowHeight;
+      if (nextY + neededH <= page.size) {
+        page.cursorX = neededW;
+        page.cursorY = nextY;
+        page.rowHeight = neededH;
+        return { page, x: 0, y: nextY };
+      }
+    }
+
+    const texture = this.driver.createAtlasTexture(pageSize, pageSize);
+    const page = {
+      texture,
+      size: pageSize,
+      cursorX: neededW,
+      cursorY: 0,
+      rowHeight: neededH,
+      refCount: 0,
+    };
+    this.atlasPages.push(page);
+    return { page, x: 0, y: 0 };
+  }
+
   get(options) {
     // 整数密度档位避免平滑缩放每帧上传；既有的两倍采样作为最低精度保留。
     options = { ...options, textureScale: Math.max(2, Math.ceil(Number(options.scale) || 1)) };
@@ -83,11 +125,18 @@ export class NativeTextCache {
     const logicalWidth = Math.max(1, Math.ceil(metrics.width + padding * 2));
     const logicalHeight = Math.max(1, Math.ceil(metrics.ascent + metrics.descent + padding * 2));
     const textureScale = Math.min(options.textureScale, (this.driver.maxTextureSize || 8192) / Math.max(logicalWidth, logicalHeight));
-    const surface = createCanvas(
-      Math.ceil(logicalWidth * textureScale),
-      Math.ceil(logicalHeight * textureScale),
-    );
-    const ctx = surface.getContext("2d");
+    const pixelWidth = Math.ceil(logicalWidth * textureScale);
+    const pixelHeight = Math.ceil(logicalHeight * textureScale);
+
+    const slot = this.useAtlas ? this.allocateAtlasSlot(pixelWidth, pixelHeight) : null;
+    const surface = slot ? this.rasterCanvas : createCanvas(pixelWidth, pixelHeight);
+    if (slot) {
+      surface.width = pixelWidth;
+      surface.height = pixelHeight;
+    }
+    const ctx = slot ? this.rasterContext : surface.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     ctx.scale(textureScale, textureScale);
     ctx.font = options.font;
     ctx.textAlign = "left";
@@ -106,8 +155,33 @@ export class NativeTextCache {
       ctx.fillStyle = options.style;
       drawSpacedText(ctx, options.text, padding, baseline, spacing, "fillText");
     }
+
+    let texture;
+    let u0 = 0;
+    let v0 = 1;
+    let u1 = 1;
+    let v1 = 0;
+    let atlasPage = null;
+    if (slot) {
+      atlasPage = slot.page;
+      atlasPage.refCount += 1;
+      texture = atlasPage.texture;
+      this.driver.uploadTextureRegion(texture, slot.x, slot.y, surface);
+      u0 = slot.x / atlasPage.size;
+      v0 = slot.y / atlasPage.size;
+      u1 = (slot.x + pixelWidth) / atlasPage.size;
+      v1 = (slot.y + pixelHeight) / atlasPage.size;
+    } else {
+      texture = this.driver.createTexture(surface);
+    }
+
     const entry = {
-      texture: this.driver.createTexture(surface),
+      texture,
+      atlasPage,
+      u0,
+      v0,
+      u1,
+      v1,
       width: logicalWidth,
       height: logicalHeight,
       contentWidth: metrics.width,
@@ -115,7 +189,7 @@ export class NativeTextCache {
       descent: metrics.descent,
       padding,
       textureScale,
-      bytes: surface.width * surface.height * 4,
+      bytes: pixelWidth * pixelHeight * 4,
     };
     this.entries.set(key, entry);
     this.bytes += entry.bytes;
@@ -132,7 +206,16 @@ export class NativeTextCache {
       if (this.entries.size <= MAX_TEXT_TEXTURES && this.bytes <= this.maxBytes) break;
       // GPU 尚未提交的本帧字形不能提前删除；提交后再完成预算回收。
       if (this.used.has(oldestKey)) continue;
-      this.driver.deleteTexture(oldest.texture);
+      if (oldest.atlasPage) {
+        oldest.atlasPage.refCount -= 1;
+        if (oldest.atlasPage.refCount <= 0) {
+          this.driver.deleteTexture(oldest.atlasPage.texture);
+          const idx = this.atlasPages.indexOf(oldest.atlasPage);
+          if (idx >= 0) this.atlasPages.splice(idx, 1);
+        }
+      } else {
+        this.driver.deleteTexture(oldest.texture);
+      }
       this.entries.delete(oldestKey);
       this.bytes -= oldest.bytes;
     }
@@ -140,8 +223,12 @@ export class NativeTextCache {
 
   clear({ deleteTextures = true } = {}) {
     if (deleteTextures) {
-      for (const entry of this.entries.values()) this.driver.deleteTexture(entry.texture);
+      for (const page of this.atlasPages) this.driver.deleteTexture(page.texture);
+      for (const entry of this.entries.values()) {
+        if (!entry.atlasPage) this.driver.deleteTexture(entry.texture);
+      }
     }
+    this.atlasPages = [];
     this.entries.clear();
     this.used.clear();
     this.bytes = 0;
