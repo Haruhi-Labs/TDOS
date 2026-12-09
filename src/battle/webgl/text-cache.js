@@ -1,6 +1,7 @@
 const MAX_TEXT_TEXTURES = 320;
 const MAX_TEXT_BYTES = 32 * 1024 * 1024;
-const ATLAS_PAGE_SIZE = 2048;
+const ATLAS_PAGE_SIZE = 1024;
+const ATLAS_MAX_GLYPH = 512;
 const ATLAS_GUTTER = 2;
 
 function createCanvas(width = 1, height = 1) {
@@ -74,6 +75,7 @@ export class NativeTextCache {
   }
 
   allocateAtlasSlot(pixelWidth, pixelHeight) {
+    if (pixelWidth > ATLAS_MAX_GLYPH || pixelHeight > ATLAS_MAX_GLYPH) return null;
     const pageSize = Math.min(ATLAS_PAGE_SIZE, this.driver.maxTextureSize || ATLAS_PAGE_SIZE);
     const neededW = pixelWidth + ATLAS_GUTTER;
     const neededH = pixelHeight + ATLAS_GUTTER;
@@ -96,16 +98,22 @@ export class NativeTextCache {
       }
     }
 
+    const pageBytes = pageSize * pageSize * 4;
+    // 单页显存超出预算上限时不再分配新图集页，交由独立纹理走细粒度淘汰。
+    if (pageBytes > this.maxBytes) return null;
     const texture = this.driver.createAtlasTexture(pageSize, pageSize);
     const page = {
       texture,
       size: pageSize,
+      bytes: pageBytes,
       cursorX: neededW,
       cursorY: 0,
       rowHeight: neededH,
-      refCount: 0,
+      keys: new Set(),
     };
     this.atlasPages.push(page);
+    // 按图集页实际分配的 GPU 显存计账，确保预算约束与真实显存占用一致。
+    this.bytes += pageBytes;
     return { page, x: 0, y: 0 };
   }
 
@@ -164,7 +172,7 @@ export class NativeTextCache {
     let atlasPage = null;
     if (slot) {
       atlasPage = slot.page;
-      atlasPage.refCount += 1;
+      atlasPage.keys.add(key);
       texture = atlasPage.texture;
       this.driver.uploadTextureRegion(texture, slot.x, slot.y, surface);
       u0 = slot.x / atlasPage.size;
@@ -175,6 +183,7 @@ export class NativeTextCache {
       texture = this.driver.createTexture(surface);
     }
 
+    const entryBytes = pixelWidth * pixelHeight * 4;
     const entry = {
       texture,
       atlasPage,
@@ -189,10 +198,10 @@ export class NativeTextCache {
       descent: metrics.descent,
       padding,
       textureScale,
-      bytes: pixelWidth * pixelHeight * 4,
+      bytes: atlasPage ? 0 : entryBytes,
     };
     this.entries.set(key, entry);
-    this.bytes += entry.bytes;
+    if (!atlasPage) this.bytes += entryBytes;
     if (this.inFrame) this.used.add(key);
     this.prune();
     return entry;
@@ -201,23 +210,56 @@ export class NativeTextCache {
   beginFrame() { this.inFrame = true; this.used.clear(); }
   endFrame() { this.inFrame = false; this.used.clear(); this.prune(); }
 
+  evictAtlasPage(page) {
+    this.driver.deleteTexture(page.texture);
+    const idx = this.atlasPages.indexOf(page);
+    if (idx >= 0) this.atlasPages.splice(idx, 1);
+    this.bytes -= page.bytes;
+    for (const pageKey of page.keys) {
+      this.entries.delete(pageKey);
+    }
+    page.keys.clear();
+  }
+
   prune() {
+    if (this.bytes > this.maxBytes) {
+      // 优先淘汰未在本帧使用的独立纹理，再按页回收无本帧引用的图集页，保证实际显存严格受控。
+      for (const [oldestKey, oldest] of this.entries) {
+        if (this.bytes <= this.maxBytes) break;
+        if (oldest.atlasPage || this.used.has(oldestKey)) continue;
+        this.driver.deleteTexture(oldest.texture);
+        this.entries.delete(oldestKey);
+        this.bytes -= oldest.bytes;
+      }
+      if (this.bytes > this.maxBytes && this.atlasPages.length > 0) {
+        for (const page of [...this.atlasPages]) {
+          if (this.bytes <= this.maxBytes) break;
+          let pageInUse = false;
+          for (const pageKey of page.keys) {
+            if (this.used.has(pageKey)) {
+              pageInUse = true;
+              break;
+            }
+          }
+          if (!pageInUse) this.evictAtlasPage(page);
+        }
+      }
+    }
     for (const [oldestKey, oldest] of this.entries) {
-      if (this.entries.size <= MAX_TEXT_TEXTURES && this.bytes <= this.maxBytes) break;
+      if (this.entries.size <= MAX_TEXT_TEXTURES) break;
       // GPU 尚未提交的本帧字形不能提前删除；提交后再完成预算回收。
       if (this.used.has(oldestKey)) continue;
       if (oldest.atlasPage) {
-        oldest.atlasPage.refCount -= 1;
-        if (oldest.atlasPage.refCount <= 0) {
-          this.driver.deleteTexture(oldest.atlasPage.texture);
-          const idx = this.atlasPages.indexOf(oldest.atlasPage);
-          if (idx >= 0) this.atlasPages.splice(idx, 1);
+        oldest.atlasPage.keys.delete(oldestKey);
+        this.entries.delete(oldestKey);
+        if (oldest.atlasPage.keys.size === 0) {
+          this.evictAtlasPage(oldest.atlasPage);
         }
       } else {
         this.driver.deleteTexture(oldest.texture);
+        this.entries.delete(oldestKey);
+        this.bytes -= oldest.bytes;
       }
-      this.entries.delete(oldestKey);
-      this.bytes -= oldest.bytes;
     }
   }
 

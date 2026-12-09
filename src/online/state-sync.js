@@ -284,21 +284,31 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     const advancedTick = latest.tick + (advanceMs / 1000) * tickRate;
     const desiredTick = advancedTick - (timeline.interpDelayMs / 1000) * tickRate;
     const maxTick = latest.tick + (MAX_EXTRAPOLATE_MS / 1000) * tickRate;
-    const snapJumpThreshold = Math.max(8, tickRate * 0.45);
+    const snapForwardThreshold = Math.max(12, tickRate * 0.6);
+    const rawFrameDt = lastClockMs > 0 ? (currentMs - lastClockMs) / 1000 : 0;
 
-    // 单调连续渲染时钟：以平滑倍速收敛到目标缓冲水位，消除服务端挂钟抖动与 interpDelay 波动引起的回退/跳帧。
+    // 单调连续渲染时钟：
+    // 1. 仅在初始化、后台长暂停恢复（>500ms）或严重落后时向前硬追帧；
+    // 2. 快照中断或目标缓冲滞后时减速/暂停等待，绝不把显示时间拨回过去；
+    // 3. 低帧率（如 5–10 FPS）保留真实帧间隔（<=500ms），避免截断成 100ms 导致周期性慢放+跳帧。
     if (
       renderTick === null
       || lastClockMs <= 0
       || currentMs < lastClockMs
-      || Math.abs(desiredTick - renderTick) > snapJumpThreshold
+      || rawFrameDt > 0.5
+      || desiredTick - renderTick > snapForwardThreshold
+      || latest.tick < renderTick - snapForwardThreshold
     ) {
       renderTick = desiredTick;
     } else {
-      const frameDt = clamp((currentMs - lastClockMs) / 1000, 0, 0.1);
       const drift = desiredTick - renderTick;
-      const playbackRate = clamp(1 + drift * 0.18, 0.92, 1.12);
-      renderTick = Math.min(maxTick, renderTick + frameDt * tickRate * playbackRate);
+      if (drift <= -0.5) {
+        // 目标水位明显落后于当前显示位置（例如停止收包或插值延迟大幅上调），原地停步等待而非倒退。
+      } else {
+        const playbackRate = clamp(1 + drift * 0.18, 0.25, 1.15);
+        const nextTick = renderTick + rawFrameDt * tickRate * playbackRate;
+        renderTick = Math.min(maxTick, drift < 0 ? Math.min(nextTick, renderTick + Math.max(0, rawFrameDt * tickRate * 0.5)) : nextTick);
+      }
     }
     lastClockMs = currentMs;
 

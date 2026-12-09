@@ -134,15 +134,16 @@ console.log("快照流所有权校验通过：内部基线不可访问，确认�
     return { roomId: "large", roomSnapshotSeq: seq, tick: seq, state, stateText, stateBytes: Buffer.byteLength(stateText) };
   };
   assert.equal(stream.sendSnapshotToPlayer(peer, frame(1)), true);
-  stream.acknowledge(peer, 1);
+  // 关键帧仍在途未确认时，允许约一帧关键帧的正常排队缓冲。
   peer.ws.bufferedAmount = 35 * 1024;
   assert.equal(stream.sendSnapshotToPlayer(peer, frame(2)), true);
-  assert.equal(stream.rateTierFor(peer), 0, "单份大型关键帧不能导致健康连接降档");
+  assert.equal(stream.rateTierFor(peer), 0, "在途单份大型关键帧不能导致健康连接误降档");
   assert.deepEqual(applyStatePatch(messages[0].state, messages[1].patch), frame(2).state);
-  stream.acknowledge(peer, 2);
-  peer.ws.bufferedAmount = 60 * 1024;
+  // 关键帧确认后恢复常规差量阈值（24 KiB），多帧差量积压 32 KiB 必须及时降档。
+  stream.acknowledge(peer, 1);
+  peer.ws.bufferedAmount = 32 * 1024;
   stream.sendSnapshotToPlayer(peer, frame(3));
-  assert.ok(stream.rateTierFor(peer) > 0, "大房间持续积压仍须降档");
+  assert.ok(stream.rateTierFor(peer) > 0, "关键帧确认后多帧差量积压仍须按常规阈值降档");
   peer.ws.bufferedAmount = 256 * 1024;
   assert.equal(stream.sendSnapshotToPlayer(peer, frame(4)), false, "硬缓冲上限保持有效");
 }

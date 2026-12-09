@@ -391,31 +391,30 @@ function drawHaruhiEsperOrb(ctx, orb, still = false) {
 
 // 舰船下方的科技感角色名牌:半透明深色托底 + 队伍色 HUD 顶边线 + 辉光亮字 + 字距,大写更硬朗
 // accent = 该舰队伍色(己方青/敌方红或多舰队配色),用于边框与辉光,区分阵营与玩家
-export function drawShipNameLabel(ctx, ship, accent, prefixTag = "") {
+function prepareShipNameLabel(ctx, ship, accent, prefixTag = "") {
   const name = characterShortName(ship.characterId, ship.characterName || ship.name || "");
   if (!name) {
-    return;
+    return null;
   }
   const base = ship.bunnyCompanion ? `${name} · ${t("伴随舰")}` : name;
   const label = String(prefixTag ? `${prefixTag} · ${base}` : base).toUpperCase();
   const cx = ship.x;
   const topY = ship.y + ship.radius + 9; // 舰体正下方,避开上方血条/能量条
   const fontSize = 12;
-  ctx.save();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  ctx.font = `600 ${fontSize}px 'Noto Sans SC','PingFang SC',sans-serif`;
-  if ("letterSpacing" in ctx) {
-    ctx.letterSpacing = "1px";
-  }
   const padX = 7;
   const padY = 3;
   const textW = ctx.measureText(label).width;
   const boxW = textW + padX * 2;
   const boxH = fontSize + padY * 2;
   const boxX = cx - boxW / 2;
+  return { label, accent, cx, topY, padY, boxX, boxW, boxH };
+}
+
+function drawShipNameLabelBox(ctx, item) {
+  const { accent, topY, boxX, boxW, boxH } = item;
   const r = 3;
   // 圆角托底
+  ctx.globalAlpha = 1;
   ctx.beginPath();
   ctx.moveTo(boxX + r, topY);
   ctx.arcTo(boxX + boxW, topY, boxX + boxW, topY + boxH, r);
@@ -435,13 +434,43 @@ export function drawShipNameLabel(ctx, ship, accent, prefixTag = "") {
   ctx.moveTo(boxX + 3, topY + 0.5);
   ctx.lineTo(boxX + boxW - 3, topY + 0.5);
   ctx.stroke();
-  // 名字:近白 + 队伍色辉光
+}
+
+function drawShipNameLabelText(ctx, item) {
   ctx.globalAlpha = 1;
-  ctx.shadowColor = accent;
+  ctx.shadowColor = item.accent;
   ctx.shadowBlur = 5;
   ctx.fillStyle = "#eef6ff";
-  ctx.fillText(label, cx, topY + padY);
+  ctx.fillText(item.label, item.cx, item.topY + item.padY);
+}
+
+// 批量绘制多艘舰船名牌：先统一绘制托底与边框（合并为单次颜色批次），再统一绘制文字（合并为单次图集批次）。
+function drawShipNameLabelBatch(ctx, items) {
+  if (!items.length) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.font = "600 12px 'Noto Sans SC','PingFang SC',sans-serif";
+  if ("letterSpacing" in ctx) {
+    ctx.letterSpacing = "1px";
+  }
+  const prepared = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const spec = items[i];
+    const info = prepareShipNameLabel(ctx, spec.ship, spec.color, spec.prefixTag);
+    if (info) prepared.push(info);
+  }
+  for (let i = 0; i < prepared.length; i += 1) {
+    drawShipNameLabelBox(ctx, prepared[i]);
+  }
+  for (let i = 0; i < prepared.length; i += 1) {
+    drawShipNameLabelText(ctx, prepared[i]);
+  }
   ctx.restore();
+}
+
+export function drawShipNameLabel(ctx, ship, accent, prefixTag = "") {
+  drawShipNameLabelBatch(ctx, [{ ship, color: accent, prefixTag }]);
 }
 
 // 猫爪命中计数：抓痕槽位直接贴在舰体状态条上方，敌我双方使用同一快照字段。
@@ -1276,11 +1305,8 @@ export function drawBattleWorld(ctx, frame) {
       }
     }
   }
-  // 统一在所有舰体之后合批绘制舰船名牌，让 WebGL 文本图集把多舰名牌合并为单次绘制调用。
-  for (let i = 0; i < shipLabels.length; i += 1) {
-    const item = shipLabels[i];
-    drawShipNameLabel(ctx, item.ship, item.color, item.prefixTag);
-  }
+  // 统一在所有舰体之后分两轮合批绘制舰船名牌（先托底后文字），让多舰名牌真正合并为 1 次颜色 + 1 次图集绘制。
+  drawShipNameLabelBatch(ctx, shipLabels);
 
   // 猎杀方、被猎杀方与可见目标绘制标记；迷雾中只画标记，不会补画敌方舰体或名字。
   drawBunnyMarkers(ctx, viewFrame);

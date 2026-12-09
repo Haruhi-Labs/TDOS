@@ -434,5 +434,45 @@ console.log("在线显示状态校验通过：航线覆盖、舰船/光球/能�
     }
     prevElapsed = frameState.elapsed;
   }
+
+  // 回归 1：降频观战（500ms 插值延迟）且停止收包时，显示时间不得倒退回播。
+  multiSync.reset();
+  multiApp.clockReady = true;
+  multiApp.clockOffsetMs = 0;
+  multiApp.interpDelayMs = 500;
+  multiApp.snapshots = [
+    { tick: 90, state: makeMultiState(3.0, 0), serverTimeMs: 40_000, receivedAtMs: 40_000 },
+    { tick: 105, state: makeMultiState(3.5, 50), serverTimeMs: 40_500, receivedAtMs: 40_500 },
+  ];
+  let stallPrev = -Infinity;
+  for (let step = 0; step < 45; step += 1) {
+    multiNow = 40_500 + step * 33;
+    const st = multiSync.getRenderState();
+    assert.ok(st.elapsed >= stallPrev - 1e-6, `停止收包时显示时钟不得回退：${stallPrev} -> ${st.elapsed}`);
+    stallPrev = st.elapsed;
+  }
+
+  // 回归 2：低帧率渲染（5 FPS，每帧 200ms）下必须按真实间隔平稳推进，不出现 112/112/464ms 锯齿跳帧。
+  multiSync.reset();
+  multiApp.clockReady = true;
+  multiApp.clockOffsetMs = 0;
+  multiApp.interpDelayMs = 120;
+  const allLowFpsSnaps = [];
+  for (let k = 0; k <= 30; k += 1) {
+    const tk = 100 + k * 2;
+    const ms = 50_000 + Math.round((k * 2000) / 30);
+    allLowFpsSnaps.push({ tick: tk, state: makeMultiState(tk / 30, k * 4), serverTimeMs: ms, receivedAtMs: ms });
+  }
+  let lowFpsPrev = null;
+  for (let frameIdx = 0; frameIdx < 8; frameIdx += 1) {
+    multiNow = 50_200 + frameIdx * 200;
+    multiApp.snapshots = allLowFpsSnaps.filter((item) => item.serverTimeMs <= multiNow);
+    const st = multiSync.getRenderState();
+    if (lowFpsPrev !== null) {
+      const stepSec = st.elapsed - lowFpsPrev;
+      assert.ok(stepSec >= 0.16 && stepSec <= 0.24, `5 FPS 低帧率推进应接近真实 0.2s，实际为 ${stepSec}`);
+    }
+    lowFpsPrev = st.elapsed;
+  }
 }
 console.log("多舰队显示状态同步校验通过：六席插值/外推/平滑、跨队转移隔离与本席航线覆盖隔离一致。");

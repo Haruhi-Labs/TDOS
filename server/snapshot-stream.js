@@ -46,6 +46,8 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
       lastState: null,
       lastRoomSnapshotSeq: 0,
       lastKeyframeRoomSeq: 0,
+      lastKeyframeSeq: 0,
+      lastKeyframeBytes: 0,
       forceKeyframe: true,
       rateTier: 0,
       phase: nextSnapshotStreamPhase,
@@ -92,10 +94,15 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     const inFlight = Math.max(0, stream.sequence - stream.lastDeliveryAckSeq);
     // 已全部确认时没有在途数据，等待阶段即使很久没有新 ACK 也不属于拥塞。
     const ackAge = inFlight > 0 ? Math.max(0, now - stream.lastDeliveryAckAt) : 0;
-    // 大房间的一份未压缩关键帧可以超过旧固定阈值；允许约一帧的正常排队，
-    // 但保留硬缓冲上限和独立的 ACK 积压门禁。
-    const bufferedLimit = Math.min(SEVERE_CONGESTION_BUFFERED_BYTES / 2,
-      Math.max(CONGESTION_BUFFERED_BYTES, Math.ceil(1.25 * Math.max(frame.stateBytes, stream.lastStateBytes || 0))));
+    // 仅在大型关键帧实际仍在途未确认时，临时放宽单帧排队门槛；
+    // 关键帧确认后立即恢复常规差量阈值，避免多帧差量积压被掩盖。
+    const keyframeInFlight = stream.lastKeyframeSeq > stream.lastDeliveryAckSeq && stream.lastKeyframeBytes > 0;
+    const bufferedLimit = keyframeInFlight
+      ? Math.min(
+          SEVERE_CONGESTION_BUFFERED_BYTES / 2,
+          Math.max(CONGESTION_BUFFERED_BYTES, Math.ceil(1.25 * stream.lastKeyframeBytes)),
+        )
+      : CONGESTION_BUFFERED_BYTES;
     const severe =
       bufferedBytes >= SEVERE_CONGESTION_BUFFERED_BYTES ||
       inFlight >= SEVERE_CONGESTION_INFLIGHT_SNAPSHOTS ||
@@ -248,6 +255,8 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     stream.forceKeyframe = false;
     if (keyframe) {
       stream.lastKeyframeRoomSeq = frame.roomSnapshotSeq;
+      stream.lastKeyframeSeq = snapshotSeq;
+      stream.lastKeyframeBytes = serializedBytes;
     }
     return true;
   }
