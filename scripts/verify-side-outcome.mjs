@@ -909,7 +909,7 @@ function destroyAllFleetUnits(targetTeam, attackerShip, match) {
   const invalidModeConfigs = [
     ["team_elimination 缺 fleets", { battleMode: "team_elimination" }],
     ["ffa_elimination 缺 fleets", { battleMode: "ffa_elimination" }],
-    ["team_elimination 启用 AI", { battleMode: "team_elimination", aiSeats: ["P1"], fleets: buildTeamFleets("2v2") }],
+    ["team_elimination 非法 AI 席位", { battleMode: "team_elimination", aiSeats: ["P9"], fleets: buildTeamFleets("2v2") }],
     ["team_elimination mode=ai", { mode: "ai", battleMode: "team_elimination", fleets: buildTeamFleets("2v2") }],
     ["team_elimination 非对称 2v1", { battleMode: "team_elimination", fleets: buildTeamFleets("2v2").slice(0, 3) }],
     ["team_elimination 声明格式冲突", { battleMode: "team_elimination", formatId: "3v3", fleets: buildTeamFleets("2v2") }],
@@ -927,7 +927,8 @@ function destroyAllFleetUnits(targetTeam, attackerShip, match) {
     assert.throws(() => new MatchSimulation(badOpts), Error, `MatchSimulation 必须拒绝：${label}`);
   }
   assert.equal(nextEntityId(), 801, "拒绝非法模式配置时不得创建部分世界或消耗实体 ID");
-  assert.equal(BATTLE_MODE_CAPABILITIES.team_elimination.supportsAi, false);
+  assert.equal(BATTLE_MODE_CAPABILITIES.team_elimination.supportsAi, true);
+  assert.equal(BATTLE_MODE_CAPABILITIES.ffa_elimination.supportsAi, true);
   assert.deepEqual(BATTLE_MODE_CAPABILITIES.team_elimination.supportedFormats, ["2v2", "3v3"]);
   assert.deepEqual(BATTLE_MODE_CAPABILITIES.ffa_elimination.supportedFormats, ["ffa"]);
 }

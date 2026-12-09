@@ -99,8 +99,9 @@ if (process.argv[2] === "--worker") {
     const regressionPercent = Object.fromEntries(["medianMs", "p95Ms"].map((key) => [key, (summaries.after[key] / summaries.before[key] - 1) * 100]));
     const output = { baseline, node: process.version, environment: { ...environment, loadAfter: loadavg() },
       runs, summaries, regressionPercent, withinSuggestedFivePercent: Object.values(regressionPercent).every((value) => value <= 5) };
-    mkdirSync(join(root, "bench/architecture-acceptance"), { recursive: true });
-    writeFileSync(join(root, "bench/architecture-acceptance/solo-session-performance.json"), JSON.stringify(output, null, 2));
+    const outputDirectory = join(root, "node_modules/.cache/architecture-acceptance");
+    mkdirSync(outputDirectory, { recursive: true });
+    writeFileSync(join(outputDirectory, "solo-session-performance.json"), JSON.stringify(output, null, 2));
     console.log(JSON.stringify({ summaries, regressionPercent, withinSuggestedFivePercent: output.withinSuggestedFivePercent }, null, 2));
   } finally {
     rmSync(directory, { recursive: true, force: true });

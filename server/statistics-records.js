@@ -40,6 +40,7 @@ export function buildMultiFleetStatisticsRecord({
   rulesetVersion = RULESET_VERSION,
   networkBuild = NETWORK_BUILD,
   startedAt,
+  difficulty = "",
   source = "server",
   verified = true,
   environment = {},
@@ -80,7 +81,7 @@ export function buildMultiFleetStatisticsRecord({
     rulesetVersion,
     networkBuild,
     campaign: summary.formatId,
-    difficulty: "",
+    difficulty: String(difficulty || "").slice(0, 24),
     startedAt: Number.isFinite(Number(startedAt)) ? Number(startedAt) : now - durationSeconds * 1000,
     finishedAt: now,
     durationSeconds,
@@ -108,15 +109,22 @@ export function buildServerMatchStatisticsRecord({
   const summary = room.match.statisticsSummary();
   if (summary?.schema === MULTI_FLEET_STATE_SCHEMA) {
     if (!SUPPORTED_MULTI_FLEET_MODES.has(summary.battleMode)) return null;
+    const aiSeatSet = new Set(Array.isArray(room.match?.aiSeats) ? room.match.aiSeats : []);
     const playersBySeat = {};
     for (const seat of summary.seatOrder || []) {
-      const playerId = room.seats && Object.hasOwn(room.seats, seat) ? room.seats[seat] : null;
-      const online = playerId && typeof getPlayerById === "function" ? getPlayerById(playerId) : null;
       const fallback = fallbackParticipantsBySeat && Object.hasOwn(fallbackParticipantsBySeat, seat)
         ? fallbackParticipantsBySeat[seat]
         : null;
+      const isBot = aiSeatSet.has(seat) || Boolean(room.isBotSeat?.(seat)) || Boolean(fallback?.isBot);
+      if (isBot) {
+        playersBySeat[seat] = { isBot: true };
+        continue;
+      }
+      const playerId = room.seats && Object.hasOwn(room.seats, seat) ? room.seats[seat] : null;
+      const online = playerId && typeof getPlayerById === "function" ? getPlayerById(playerId) : null;
       playersBySeat[seat] = online || fallback || null;
     }
+    const hasBots = Object.values(playersBySeat).some((entry) => Boolean(entry?.isBot));
     return buildMultiFleetStatisticsRecord({
       id: `server:${room.id}:${room.startedAt || room.createdAt}`,
       summary,
@@ -124,15 +132,34 @@ export function buildServerMatchStatisticsRecord({
       hashSalt,
       now,
       startedAt: room.startedAt || room.createdAt,
+      difficulty: hasBots ? (room.aiDifficulty || "master") : "",
       source: "server",
       verified: true,
     });
   }
   // 当前旧榜单只比较标准战斗规则；控制席位相同不代表规则口径相同。
   if (summary.battleMode && summary.battleMode !== "standard") return null;
-  const playerA = getPlayerById(room.seats.A);
-  const playerB = getPlayerById(room.seats.B);
-  const mode = room.mode === "pvp" ? "multiplayer" : "online_ai";
+  const aiSeatSet = new Set(
+    Array.isArray(room.match?.aiSeats)
+      ? room.match.aiSeats
+      : (room.mode === "ai" ? ["B"] : []),
+  );
+  const resolveLegacySeat = (seat) => {
+    const fallback = fallbackParticipantsBySeat && Object.hasOwn(fallbackParticipantsBySeat, seat)
+      ? fallbackParticipantsBySeat[seat]
+      : null;
+    const isBot = aiSeatSet.has(seat) || Boolean(room.isBotSeat?.(seat)) || Boolean(fallback?.isBot);
+    if (isBot) {
+      return { isBot: true, player: null };
+    }
+    const playerId = room.seats && Object.hasOwn(room.seats, seat) ? room.seats[seat] : null;
+    const online = playerId && typeof getPlayerById === "function" ? getPlayerById(playerId) : null;
+    return { isBot: false, player: online || fallback || null };
+  };
+  const seatA = resolveLegacySeat("A");
+  const seatB = resolveLegacySeat("B");
+  const hasBots = seatA.isBot || seatB.isBot;
+  const mode = hasBots ? "online_ai" : "multiplayer";
   return {
     id: `server:${room.id}:${room.startedAt || room.createdAt}`,
     mode,
@@ -142,8 +169,8 @@ export function buildServerMatchStatisticsRecord({
     buildId: process.env.GAME_BUILD_ID || "local",
     rulesetVersion: RULESET_VERSION,
     networkBuild: NETWORK_BUILD,
-    campaign: room.mode === "pvp" ? "pvp" : "online_ai",
-    difficulty: room.mode === "ai" ? "master" : "",
+    campaign: hasBots ? "online_ai" : "pvp",
+    difficulty: hasBots ? (room.aiDifficulty || "master") : "",
     startedAt: room.startedAt || room.createdAt,
     finishedAt: now,
     durationSeconds: summary.durationSeconds,
@@ -152,8 +179,8 @@ export function buildServerMatchStatisticsRecord({
     telemetry: summary.telemetry,
     environment: {},
     participants: [
-      simulationParticipant(summary, "A", playerA, summary.teams.A.loadout, false, hashSalt),
-      simulationParticipant(summary, "B", playerB, summary.teams.B.loadout, room.mode === "ai", hashSalt),
+      simulationParticipant(summary, "A", seatA.player, summary.teams.A.loadout, seatA.isBot, hashSalt),
+      simulationParticipant(summary, "B", seatB.player, summary.teams.B.loadout, seatB.isBot, hashSalt),
     ],
   };
 }

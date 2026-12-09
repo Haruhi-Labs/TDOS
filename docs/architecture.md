@@ -117,7 +117,11 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `src/battle/state-interpolation.js` 与 `src/online/state-sync.js` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
 - `src/battle/render.js` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
 - 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.js` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
-- 大厅、等待室与比赛准备台由 `src/online/room-readiness.js`、`src/online/lobby-view.js` 与 `src/online/tournament-view.js` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式暂不支持 AI 房并明确禁用）；创建、加入与换阵营请求只提交意图，席位/阵营归属、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
+- 大厅、等待室与比赛准备台由 `src/online/room-readiness.js`、`src/online/lobby-view.js`、`src/online/tournament-view.js` 与 `src/online/spectator-view.js` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式禁用旧 `mode: "ai"` 快捷建房，改为在 `mode: "pvp"` 准备房中通过 `bot_fill_v1` / `bot_difficulty_v1` 填充 AI 与切换房间统一 AI 难度）；创建、加入、换阵营及 `set_seat_bot` / `fill_bots` / `set_bot_difficulty` 请求只提交意图，席位/阵营归属、AI 难度、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
+- 多人模式 AI 填充遵循以下契约：
+  - **信息权限**：多舰队 AI 消费 `multi-fleet-ai-v1` 非特权观测（`privileged: null`、`visibleHostiles`、按来源区分的 `hostileEffects` 与有限队友摘要），不读取隐藏敌舰、敌方出生点或全场血量/存活人数，动作经 `createActionPort` 与 `applyMatchAction` 限制在本席。
+  - **席位生命周期**：`Room` 私有持有 Bot 席位配置；Bot 不占真人连接、观众席或快照流容量单位，统一按占席语义参与人数、阵营平衡、自动就绪校验与大厅人数投影；开局与运行配额由 `MAX_ACTIVE_AI_SEATS`（默认 `12` 席，含旧 `duel` AI 训练房）统一核算；真人阵亡后只要仍有存活 AI 主副舰，不触发 60 秒无人可控残局关闭；普通房最后一名真人离开或比赛房主持离开仍关闭房间。
+  - **统一难度与阵容**：多人填充 AI 支持在等待阶段由房主/主持人统一选择房间难度（默认 `master` 极限，覆盖与单人模式一致的 `easy` 简单 / `normal` 普通 / `hard` 困难 / `master` 极限四档决策与规则让分；切换难度重置真人就绪并保留既有 Bot 随机阵容），阵容在添加席位时随机生成（排除 `bunny_haruhi`），不支持逐席独立难度或自定义阵容。
 - 多舰队终局结算由 `src/online/result-view.js` 消费快照或 `room_state.room.outcome` 中的结构化 `outcome`（`win` / `draw` 与 `winnerSideId` / `winnerSeats`），按 `sideId` 分组展示全部参与者（含已淘汰队友随阵营获胜、重复终局去重与关闭倒计时）；多舰队终局若缺失或携带非法 `outcome`，进入明确的协议错误态，绝不当作平局。传统 1v1 保持原席位结算兼容。
 - 多人对局的服务器每次推进后都确认是否仍有已连接且主副舰尚存的玩家。无人可继续操作时，残存舰机仍可自动交战。连续 60 秒仍无自然终局则关闭房间，不生成胜负或统计。同一帧自然终局优先，且所有参战玩家离房仍会立即关闭。
 
@@ -173,10 +177,10 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `shared/game/characters/bunny-haruhi/view-params.js` 仅派生展示数值；`src/battle/bunny-haruhi-view.js`、`render/bunny-haruhi.js` 让单人、联机和观战共用权威舰况、技能展示元数据和基础图元。状态/锁档/施放资格采用当前权威帧，显示插值不产生规则事件。原皮占位在图片资源层映射，展示层不注册角色或复制战斗规则。
 - `shared/game/foundation/math.js`：无业务状态的几何与数值工具。
 - `shared/game/foundation/rng.js`：对局级随机源。`MatchSimulation` 传入整数 `seed` 时规则与各席 AI 使用互不干扰的种子随机流，实体 ID 也改为对局内计数，整局可复现；未传时每次取值读取调用时刻的 `Math.random`，取值顺序不变。对局内规则与 AI 不直接调用 `Math.random`；种子不进入快照。
-- `shared/game/ai/bridge/observation.js`：规则层到 AI 的唯一读取出口。`buildObservation(match, seat)` 把实时对局翻译成该席位有权知道的纯数据（己方完整状态、视野内敌方实体及其公开技能状态、长门雷达接触、猫爪标记、可感知弹体与公开波纹）；现状中未经迷雾过滤的四项读取集中在 `privileged`。时间字段保留绝对时间戳，观测可 JSON 往返。
+- `shared/game/ai/bridge/observation.js`：规则层到 AI 的唯一读取出口。`buildObservation(match, seat)` 把实时对局翻译成该席位有权知道的纯数据（己方完整状态、视野内敌方实体及其公开技能状态、长门雷达接触、猫爪标记、可感知弹体与公开波纹）；传统双席保留 `privileged` 四项读取，多舰队（`multi-fleet-ai-v1`）按来源归属 `visibleHostiles` 与 `hostileEffects`、仅公开有限队友摘要并将 `privileged` 置为 `null`。时间字段保留绝对时间戳，观测可 JSON 往返。
 - `shared/game/ai/actions.js`：AI 的动作词表。标准动作复用 `shared/protocol/match-actions.js`；带寻的点的侦察机发射与侦察机重编组是 AI 扩展动作，不进入对局动作协议，网络输入校验会拒绝它们。
 - `shared/game/ai/bridge/action-port.js`：AI 与对局之间的端口，实时舰队只保留在桥接闭包内。`observe()` 返回观测，`submit(action)` 立即执行并返回是否被接受，提交后观测失效重建。标准动作始终经 `applyMatchAction` 执行，AI 与玩家受同样的操作权限约束；旧 `direct` 执行路径及模式切换已经删除。
-- `shared/game/ai/bridge/runner.js`：为每个 AI 席位创建端口与策略，并在每个逻辑帧驱动一次。
+- `shared/game/ai/bridge/runner.js`：校验已注册席位、合法对局拓扑（A/B 双席、2v2/3v3 对称组队及 3～6 席混战）与独立随机流，为每个 AI 席位创建端口与策略并在每个逻辑帧驱动一次。
 - `shared/game/ai/params/`：AI 参数层。`default.js` 是默认参数（等于极限难度的行为），按决策阶段分节；`difficulty.js` 把单人难度拆成决策参数的覆盖层和规则层的让分表（数值缩放、集火残血），让分由 `MatchSimulation` 写入 AI 所控舰队；`presets.js` 提供 `legacy` 旧版对照预设；`index.js` 的 `resolveAiParams({ difficulty, preset, overrides })` 按「默认、难度、预设、覆盖」的顺序合并并深冻结，未知键或类型不符直接报错。`MatchSimulation` 的 `aiParams` 选项可按席位指定预设与覆盖。走位候选点几何与三个策略模块里的数值尚未外提，用 `node scripts/ai/list-literals.mjs` 查看剩余的内联数值。
 - `shared/game/ai/policy/`：`rule-policy.js` 编排决策并提交计划，`policy-program.js` 按 `policy-inputs.js` 为每个算法装配独立权限。`algorithms/` 放显式事实计算，`state/` 放记忆与时钟所有者，`heuristics/` 放移动、目标、技能、侦察等启发式。不存在向 RulePolicy 原型混入算法的路径。输入采样、命令与调试投影保留在策略目录根部，入口与定位见 [AI 导航](../shared/game/ai/README.md)。
 - `shared/game/ai/policy/characters/`：每个角色一个 AI 档案，声明分离与前探偏置、默认分离角色、技能增益是否怕净化，以及技能的施放条件与瞄准。新增角色的 AI 在这里加档案并在 `index.js` 注册。
@@ -251,6 +255,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - 原始客户端标识在落盘前做 SHA-256 截断哈希；不持久化 IP、完整 User-Agent 等直接网络身份信息。
 - 私有档案包含规则版本、模式、难度、时长、胜负、双方编队、终局舰体/能量状态、匿名玩家档案字段和战斗汇总计数，供后续平衡与留存分析。
 - 公开接口只返回 `solo`、`multiplayer` 两个榜单的有序阵容、出场场次、胜率，以及按模式划分的所选版本、全部版本和当前版本对局数，不返回玩家信息或完整对局记录。
+- 多人含 AI 对局以 `participants[].isBot` 作为唯一持久分类事实：`duel` 比赛房含 Bot 时统计模式归为 `online_ai`（不改变房间 `mode: "pvp"` 与开赛行为）；多席含 Bot 对局仍正常结算并保留完整归档与真人私有履历，但在即时聚合与启动恢复时整局排除出纯真人公开榜单。
 - `MatchSimulation.serializeState()` 不包含统计字段，常规 15Hz 快照大小和广播次数不因统计功能增加。
 
 ### 内容与素材

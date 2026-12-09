@@ -1,13 +1,29 @@
 // 每个 AI 席位的运行器：创建动作端口与策略，并在每个逻辑帧驱动策略一次。
-// 当前版本仅允许在精确 A/B 双舰队对立拓扑上启动内置 AI 策略，多席或非 A/B 拓扑明确拒绝。
+// 仅允许在已注册席位与合法对局拓扑（A/B 双席、2v2/3v3 对称组队、3～6 席混战）上启动内置 AI。
+import { assertSupportedAiSeatsForTopology } from "../../model/model-support.js";
 import { BotController } from "../bot-controller.js";
 import { createActionPort } from "./action-port.js";
 import { isLegacyTwoFleetMatch } from "./observation.js";
 
 export function createAiRunner(match, seat, { params } = {}) {
   const port = createActionPort(match, seat);
-  if (!isLegacyTwoFleetMatch(match)) {
-    throw new Error(`当前版本不支持在多席或非 A/B 拓扑下启用 AI（席位：${seat}）`);
+  if (typeof match?.allTeams === "function") {
+    const teams = match.allTeams();
+    if (!Array.isArray(teams) || teams.length === 0) {
+      throw new Error(`不支持在无效舰队集合下启用 AI（席位：${seat}）`);
+    }
+    const seatOrder = Array.isArray(match.seatOrder)
+      ? match.seatOrder
+      : teams.map((team) => team?.seat);
+    assertSupportedAiSeatsForTopology({
+      seatOrder,
+      fleets: teams.map((team) => ({ seat: team?.seat, sideId: team?.sideId })),
+    }, [seat]);
+    if (typeof match.enemyTeamsOf === "function" && match.enemyTeamsOf(seat).length === 0) {
+      throw new Error(`不支持在无敌对阵营拓扑下启用 AI（席位：${seat}）`);
+    }
+  } else if (!isLegacyTwoFleetMatch(match)) {
+    throw new Error(`不支持在未知或非法拓扑下启用 AI（席位：${seat}）`);
   }
   const rngMap = match?.aiRng;
   const rng = rngMap && Object.hasOwn(rngMap, seat) ? rngMap[seat] : null;

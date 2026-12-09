@@ -1785,6 +1785,7 @@ button.toggle-active {
 }
 .staging-seat-badges {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
   flex-wrap: wrap;
 }
@@ -1795,9 +1796,83 @@ button.toggle-active {
   border: 1px solid transparent;
 }
 .staging-badge-self { color: #bfe0ff; border-color: #5484bd; background: #142842; }
+.staging-badge-bot { color: #c7d4ff; border-color: #5b72b5; background: #17213d; }
 .staging-badge-owner { color: var(--gilt-bright); border-color: var(--brass); background: #2c200d; }
 .staging-badge-ready { color: #9ce0b5; border-color: #4f946d; background: #173324; }
 .staging-badge-pending { color: #d6c3a0; border-color: #7d6847; background: #292216; }
+.staging-bot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #354769;
+  background: rgba(15, 25, 44, 0.72);
+}
+.staging-bot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.staging-bot-meta {
+  font-size: 0.76rem;
+  color: var(--text-soft);
+}
+.staging-bot-desc {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.staging-bot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.staging-bot-difficulty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-soft);
+}
+.staging-bot-difficulty-dropdown {
+  min-width: 88px;
+}
+.staging-bot-difficulty-dropdown select {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 26px 3px 9px;
+  background-position:
+    calc(100% - 13px) 50%,
+    calc(100% - 8px) 50%,
+    0 0;
+  font-size: 0.72rem;
+}
+.staging-bot-difficulty-dropdown .ui-select-options {
+  top: calc(100% + 6px);
+  left: 0;
+  right: auto;
+  width: max(100%, 116px);
+  font-size: 0.78rem;
+  text-align: left;
+}
+.staging-bot-fill-btn,
+.staging-seat-bot-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+}
+@media (max-width: 980px), (pointer: coarse) {
+  .staging-bot-difficulty-dropdown select,
+  .staging-bot-fill-btn,
+  .staging-seat-bot-btn {
+    min-height: 34px;
+  }
+}
 .staging-seat-loadout {
   font-size: 0.72rem;
   color: var(--text-soft);

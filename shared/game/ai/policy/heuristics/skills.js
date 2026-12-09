@@ -24,19 +24,22 @@ export const skillsMethods = {
     return policyParams.features.advancedCounterplay;
   },
 
-  incomingVisionWaveWillPurge({ usesAdvancedSkillCounterplay: capUsesAdvancedSkillCounterplay, obs: policyObs }, ships, buffDuration) {
+  incomingVisionWaveWillPurge({
+    usesAdvancedSkillCounterplay: capUsesAdvancedSkillCounterplay,
+    obs: policyObs,
+    hostileEffects: capHostileEffects,
+  }, ships, buffDuration) {
     if (!capUsesAdvancedSkillCounterplay()) {
       return false;
     }
     const targets = ships.filter((ship) => ship?.alive);
-    const state = policyObs.enemy.visionWave;
+    const waveStates = capHostileEffects().visionWaves;
     const horizon = Math.max(0.2, Number(buffDuration) || 0);
-    if (targets.length === 0 || !state) {
+    if (targets.length === 0 || waveStates.length === 0) {
       return false;
     }
 
     const now = policyObs.time;
-    const waves = state.waves.filter((wave) => wave.expiresAt > now);
     const willReachWithin = (wave, ship, delay = 0) => {
       const speed = Math.max(1, Number(wave.speed) || 480);
       const width = Math.max(0, Number(wave.width) || 0);
@@ -51,26 +54,33 @@ export const skillsMethods = {
       return arrival <= horizon;
     };
 
-    for (const wave of waves) {
-      if (targets.some((ship) => willReachWithin(wave, ship))) {
+    for (const state of waveStates) {
+      if (!state || !Array.isArray(state.waves)) continue;
+      const waves = state.waves.filter((wave) => wave.expiresAt > now);
+      for (const wave of waves) {
+        if (targets.some((ship) => willReachWithin(wave, ship))) {
+          return true;
+        }
+      }
+
+      // 技能仍会继续发波时，以最新一圈公开波纹的波心预测下一圈。不会读取隐藏朝仓的
+      // 实时坐标；若朝仓正在移动，这只是困难以上 AI 对已见轨迹的合理外推。
+      const hasFuturePulse = state.pulsesRemaining > 0
+        && state.nextPulseAt < state.activeUntil - 1e-9;
+      const latestWave = waves.at(-1);
+      if (!hasFuturePulse || !latestWave) {
+        continue;
+      }
+      const nextPulseDelay = Math.max(0, state.nextPulseAt - now);
+      const projectedWave = {
+        ...latestWave,
+        emittedAt: now,
+      };
+      if (targets.some((ship) => willReachWithin(projectedWave, ship, nextPulseDelay))) {
         return true;
       }
     }
-
-    // 技能仍会继续发波时，以最新一圈公开波纹的波心预测下一圈。不会读取隐藏朝仓的
-    // 实时坐标；若朝仓正在移动，这只是困难以上 AI 对已见轨迹的合理外推。
-    const hasFuturePulse = state.pulsesRemaining > 0
-      && state.nextPulseAt < state.activeUntil - 1e-9;
-    const latestWave = waves.at(-1);
-    if (!hasFuturePulse || !latestWave) {
-      return false;
-    }
-    const nextPulseDelay = Math.max(0, state.nextPulseAt - now);
-    const projectedWave = {
-      ...latestWave,
-      emittedAt: now,
-    };
-    return targets.some((ship) => willReachWithin(projectedWave, ship, nextPulseDelay));
+    return false;
   },
 
   shouldDelayFlagshipBuff({ ownShips: capOwnShips, incomingVisionWaveWillPurge: capIncomingVisionWaveWillPurge }, characterId, meta) {

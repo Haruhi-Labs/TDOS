@@ -5,12 +5,71 @@ import { copyPlainData, freezePlainData } from "../../../data/plain-data.js";
 import { SCOUT_LAUNCH_COST } from "../../rules/combat-rules.js";
 import { normalizeAiDifficulty, resolveAiParams } from "../params/index.js";
 import { ScoutDoctrine } from "./tactics/yuki-scout.js";
-import { ObservationView } from "./observation-view.js";
+import { isMultiFleetObservation, ObservationView } from "./observation-view.js";
 import { IntelTracker } from "./state/intel-tracker.js";
 import { SearchNavigation } from "./state/search-navigation.js";
 import { SearchBelief } from "./state/belief.js";
 import { characterDecisionInput } from "./characters/decision-view.js";
 import { SkillDecisionCycle } from "./state/skill-decision-cycle.js";
+
+function computeInitialForwardSign(seat, obs) {
+  if (seat === "A") return 1;
+  if (seat === "B") return -1;
+  const main = obs.self.ships.main;
+  const cosFacing = Math.cos(Number(main.angle) || 0);
+  if (Math.abs(cosFacing) > 0.15) {
+    return cosFacing > 0 ? 1 : -1;
+  }
+  const center = obs.world.size * 0.5;
+  if (Math.abs(main.x - center) > 1) {
+    return main.x < center ? 1 : -1;
+  }
+  return Math.sin(Number(main.angle) || 0) >= 0 ? 1 : -1;
+}
+
+function buildMultiFleetSearchPriors(obs, publicSpawns, padding) {
+  const worldSize = obs.world.size;
+  const main = obs.self.ships.main;
+  const clampCoord = (value) => Math.min(worldSize - padding, Math.max(padding, value));
+  const oppX = clampCoord(worldSize - main.x);
+  const oppY = clampCoord(worldSize - main.y);
+  if (Array.isArray(publicSpawns) && publicSpawns.length > 0) {
+    const priors = publicSpawns
+      .filter((item) => item && Number.isFinite(item.x) && Number.isFinite(item.y))
+      .map((item) => ({ x: clampCoord(item.x), y: clampCoord(item.y), weight: 1 }));
+    if (priors.length > 0) {
+      let bestPoint = priors[0];
+      let bestDist = Infinity;
+      for (const point of priors) {
+        const d = Math.hypot(point.x - oppX, point.y - oppY);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPoint = point;
+        }
+      }
+      return { priors, initialPoint: { x: bestPoint.x, y: bestPoint.y } };
+    }
+  }
+  const center = worldSize * 0.5;
+  const baseAngle = Math.atan2(main.y - center, main.x - center);
+  const ringRadius = worldSize * 0.32;
+  const ringPoint = (offset, weight) => ({
+    x: clampCoord(center + Math.cos(baseAngle + offset) * ringRadius),
+    y: clampCoord(center + Math.sin(baseAngle + offset) * ringRadius),
+    weight,
+  });
+  return {
+    priors: [
+      { x: oppX, y: oppY, weight: 1.0 },
+      ringPoint(Math.PI + Math.PI / 3, 0.78),
+      ringPoint(Math.PI - Math.PI / 3, 0.78),
+      { x: center, y: center, weight: 0.62 },
+      ringPoint(Math.PI / 2, 0.45),
+      ringPoint(-Math.PI / 2, 0.45),
+    ],
+    initialPoint: { x: oppX, y: oppY },
+  };
+}
 
 export class RulePolicy {
   #program;
@@ -52,6 +111,8 @@ export class RulePolicy {
   #port;
   #seat;
   get seat() { return this.#seat; }
+  #forwardSign;
+  get forwardSign() { return this.#forwardSign; }
   ownShip(...args) { return this.#program.run("ownShip", ...args); }
   fleetMembers(...args) { return this.#program.run("fleetMembers", ...args); }
   fleetEnergy(...args) { return this.#program.run("fleetEnergy", ...args); }
@@ -221,7 +282,7 @@ export class RulePolicy {
   #belief;
   #scouting = new ScoutDoctrine();
   get scoutDoctrine() { return this.#scouting.snapshot; }
-  get rememberedMain() { return this.#intel.main; }
+  get rememberedMain() { return this.#intel.rememberedMainFor(this.#currentContext?.focus); }
   get rememberedContacts() { return this.#intel.contacts; }
   get knownContactCount() { return this.#intel.contactCount; }
   get pendingContactCount() { return this.#intel.pendingCount; }
@@ -233,6 +294,7 @@ export class RulePolicy {
     this.#program = createPolicyProgram((key) => key === "port" ? commands : key === "rng" ? this.#rng : this[key], (key, args) => this[key](...args));
     this.#port = port;
     this.#seat = port.seat;
+    this.#forwardSign = computeInitialForwardSign(this.#seat, this.obs);
     // 每席 AI 使用对局分配的随机流；未带种子的对局里它就是环境随机源。
     this.#rng = Object.freeze({ range: (...args) => rng.range(...args) });
     // 决策用到的全部数值都来自参数表；难度与旧版对照是其上的覆盖层。
@@ -257,17 +319,38 @@ export class RulePolicy {
     }));
     this.#stuckTimer = 0;
 
-    const enemyMain = this.#port.enemySpawn();
-    const spawnZone = this.zoneForPoint(enemyMain.x, enemyMain.y);
-    this.#search = new SearchNavigation(spawnZone.id, this.obs.time);
-    this.#intel = new IntelTracker({
-      observe: () => this.obs,
-      parameters: () => ({ params: this.#params, profile: this.#profile, reactionMult: this.#reactionMult }),
-      contactZone: (zoneId) => this.#search.contact(zoneId),
-    }, enemyMain);
-    // 情报占据图(belief)：像人一样推理敌人位置——持续预测(向外扩散可能区)、排除(己方视野
-    // 看过且无敌的区清零)、缩小到最高概率未排除区去搜。初始以敌出生点为峰。
-    this.#belief = new SearchBelief(this.obs.world.size, enemyMain);
+    let spawnZone;
+    if (isMultiFleetObservation(this.obs)) {
+      const publicSpawns = typeof this.#port.enemySpawns === "function"
+        ? this.#port.enemySpawns()
+        : (this.obs.publicEnemySpawns || null);
+      const { priors, initialPoint } = buildMultiFleetSearchPriors(
+        this.obs,
+        publicSpawns,
+        this.safeRoutePadding(),
+      );
+      spawnZone = this.zoneForPoint(initialPoint.x, initialPoint.y);
+      this.#search = new SearchNavigation(spawnZone.id, this.obs.time);
+      this.#belief = new SearchBelief(this.obs.world.size, priors);
+      this.#intel = new IntelTracker({
+        observe: () => this.obs,
+        parameters: () => ({ params: this.#params, profile: this.#profile, reactionMult: this.#reactionMult }),
+        contactZone: (zoneId) => this.#search.contact(zoneId),
+        searchPriorPoint: () => this.beliefPeak() || initialPoint,
+      }, null, { searchPrior: initialPoint });
+    } else {
+      const enemyMain = this.#port.enemySpawn();
+      spawnZone = this.zoneForPoint(enemyMain.x, enemyMain.y);
+      this.#search = new SearchNavigation(spawnZone.id, this.obs.time);
+      this.#intel = new IntelTracker({
+        observe: () => this.obs,
+        parameters: () => ({ params: this.#params, profile: this.#profile, reactionMult: this.#reactionMult }),
+        contactZone: (zoneId) => this.#search.contact(zoneId),
+      }, enemyMain);
+      // 情报占据图(belief)：像人一样推理敌人位置——持续预测(向外扩散可能区)、排除(己方视野
+      // 看过且无敌的区清零)、缩小到最高概率未排除区去搜。初始以敌出生点为峰。
+      this.#belief = new SearchBelief(this.obs.world.size, enemyMain);
+    }
     this.#lastTacticalPlan = freezePlainData(copyPlainData({
       focus: this.debugContact(this.rememberedMain),
       searchCenter: this.debugPoint(this.zoneCenter(spawnZone.id)),
@@ -347,6 +430,8 @@ export class RulePolicy {
   predictEnemyVector(...args) { return this.#intel.predictEnemyVector(...args); }
   projectContact(...args) { return this.#intel.projectContact(...args); }
   rememberContact(...args) { return this.#intel.rememberContact(...args); }
+  rememberedMainFor(...args) { return this.#intel.rememberedMainFor(...args); }
+  enemyHasUniformFireArcs(...args) { return this.#intel.enemyHasUniformFireArcs(...args); }
   refreshIntel(...args) { return this.#intel.refreshIntel(...args); }
   primaryEnemyEstimate(...args) { return this.#intel.primaryEnemyEstimate(...args); }
   knownEnemyContacts(...args) { return this.#intel.knownEnemyContacts(...args); }

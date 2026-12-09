@@ -1,8 +1,25 @@
 // 焦点目标选择与战术上下文。
 // 每个算法显式声明事实和查询输入；执行算法按需重读动作后的事实。
 import { clamp, distance } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 import { buildKoizumiBarrierTactics, characterTargetPriorityBonus } from "../tactics/character-counterplay.js";
 import { buildShamisenHuntTactics } from "../tactics/shamisen-hunt.js";
+
+function hasHigherFocusTiePriority(candidate, current) {
+  const candidateMain = candidate.slotKey === "main" ? 1 : 0;
+  const currentMain = current.slotKey === "main" ? 1 : 0;
+  if (candidateMain !== currentMain) {
+    return candidateMain > currentMain;
+  }
+  const candidateSeat = String(candidate.sourceSeat || "");
+  const currentSeat = String(current.sourceSeat || "");
+  if (candidateSeat !== currentSeat) {
+    return candidateSeat < currentSeat;
+  }
+  const candidateId = Number.isFinite(candidate.id) ? candidate.id : Infinity;
+  const currentId = Number.isFinite(current.id) ? current.id : Infinity;
+  return candidateId < currentId;
+}
 
 export const contextMethods = {
   selectEnemyFocus({
@@ -51,7 +68,10 @@ export const contextMethods = {
         + huntBias
         + (policyParams.features.characterPriority ? characterTargetPriorityBonus(contact, policyObs.time) : 0)
         - uncertaintyPenalty;
-      if (score > bestScore) {
+      if (
+        score > bestScore
+        || (!policyObs.privileged && score === bestScore && best && hasHigherFocusTiePriority(contact, best))
+      ) {
         bestScore = score;
         best = contact;
       }
@@ -74,6 +94,8 @@ export const contextMethods = {
     enemyIsolationScore: capEnemyIsolationScore,
     projectContact: capProjectContact,
     rememberedMain: policyRememberedMain,
+    rememberedMainFor: capRememberedMainFor,
+    enemyHasUniformFireArcs: capEnemyHasUniformFireArcs,
     usesAdvancedSkillCounterplay: capUsesAdvancedSkillCounterplay,
     edgePressure: capEdgePressure,
   }, main, focus) {
@@ -103,12 +125,12 @@ export const contextMethods = {
       && !shamisenHunt.attack.targetVisible,
     );
     const intelSolid = focus.visible || (
-      focus.source !== "spawn"
+      !isNonContactPrior(focus)
       && focus.source !== "hunt"
       && focus.age <= X.solidMaxAge
       && focus.confidence >= X.solidMinConfidence
     );
-    const searchRequired = hiddenHuntTarget || focus.source === "spawn" || focus.age > X.searchAgeAbove || focus.confidence < X.searchConfidenceBelow;
+    const searchRequired = hiddenHuntTarget || isNonContactPrior(focus) || focus.age > X.searchAgeAbove || focus.confidence < X.searchConfidenceBelow;
     const killWindow = capContactHpRatio(focus) < X.killHpBelow && dist < rangeRef * X.killRange;
     const broadsideWindow = dist > rangeRef * X.broadsideMinRange && dist < rangeRef * X.broadsideMaxRange && intelSolid;
     const detachedShips = [policyObs.self.ships.sub1, policyObs.self.ships.sub2].filter((ship) => ship.alive && !ship.attached);
@@ -132,13 +154,16 @@ export const contextMethods = {
       || Boolean(shamisenHunt.defense?.active && shamisenHunt.defense.huntedHpRatio < X.defensiveHuntedHp);
     const flankSign = capPreferredFlankSign(main, focus);
     const ownArcDensity = capArcDensityFromState(main.angle, main.x, main.y, focus.x, focus.y, policyObs.self.flags.kyonFlagship);
-    const enemyArcDensity = capArcDensityFromState(focus.angle, focus.x, focus.y, main.x, main.y, policyObs.privileged.enemyHasKyonFlagship);
+    const enemyUniform = policyObs.privileged
+      ? Boolean(policyObs.privileged.enemyHasKyonFlagship)
+      : Boolean(capEnemyHasUniformFireArcs(focus));
+    const enemyArcDensity = capArcDensityFromState(focus.angle, focus.x, focus.y, main.x, main.y, enemyUniform);
     const arcAdvantage = ownArcDensity - enemyArcDensity;
     const enemyBroadsideRisk = enemyArcDensity >= X.broadsideRiskDensity;
     const safeExchange = enemyArcDensity <= 1 && ownArcDensity >= 1;
     const focusFreshness = clamp(1 - focus.age / X.freshnessWindow, 0, 1);
-    const trackableIntel = !intelSolid && focus.source !== "spawn" && focus.age <= X.trackableMaxAge && focus.confidence >= X.trackableMinConfidence;
-    const intelUrgency = focus.visible ? X.intelUrgencyVisible : focus.source === "spawn" ? X.intelUrgencySpawn : clamp(X.intelUrgencyBase + focus.age / X.intelUrgencyAgeScale + (1 - focus.confidence) * X.intelUrgencyConfidence, X.intelUrgencyMin, X.intelUrgencyMax);
+    const trackableIntel = !intelSolid && !isNonContactPrior(focus) && focus.age <= X.trackableMaxAge && focus.confidence >= X.trackableMinConfidence;
+    const intelUrgency = focus.visible ? X.intelUrgencyVisible : isNonContactPrior(focus) ? X.intelUrgencySpawn : clamp(X.intelUrgencyBase + focus.age / X.intelUrgencyAgeScale + (1 - focus.confidence) * X.intelUrgencyConfidence, X.intelUrgencyMin, X.intelUrgencyMax);
     const isolatedTargetScore = clamp(capEnemyIsolationScore(focus, X.isolationMaxAge) + Math.max(0, localAdvantage - X.isolationAdvantageFloor) * X.isolationAdvantageWeight, X.isolatedMin, X.isolatedMax);
     const combatUrgency = clamp(
       (focus.visible ? X.combatUrgency.visible : X.combatUrgency.hidden)
@@ -202,16 +227,22 @@ export const contextMethods = {
       - (shamisenHunt.attack?.overcommitRisk ? X.pressureDrive.huntOvercommit : 0)
       - energyRecoveryNeed * X.pressureDrive.energyRecoveryNeed;
 
-    // 收尾判断：是否占优(领先) + 是否到了该收尾的窗口(敌方濒临覆灭)。
-    // 领先时不应因自身低血/低能转入防守，而应压制收尾——破解"双方都低血同时转防守"的平局僵局。
-    const enemyHullTeam = policyObs.privileged.enemyHullRatio;
-    const ownHullTeam = policyObs.self.hullRatio;
-    const enemyAliveCount = policyObs.privileged.enemyAliveCount;
-    const ownAliveCount = capOwnShips().filter((s) => s && s.alive).length;
-    const winning = !policyParams.features.closeout ? false : (ownAliveCount > enemyAliveCount || ownHullTeam > enemyHullTeam + X.winningHullLead);
-    const closeoutWindow = !policyParams.features.closeout ? false : (enemyAliveCount > 0
-      && (enemyAliveCount < ownAliveCount || enemyHullTeam < X.closeoutEnemyHull || (killWindow && winning)));
-    const enemyMainContact = capProjectContact(policyRememberedMain, X.enemyMainLead);
+    // 收尾判断：旧 1v1 读取对手全局生命与存活数；多席模式不存在跨迷雾全局敌方统计，关闭该特权分支。
+    let winning = false;
+    let closeoutWindow = false;
+    if (policyObs.privileged) {
+      const enemyHullTeam = policyObs.privileged.enemyHullRatio;
+      const ownHullTeam = policyObs.self.hullRatio;
+      const enemyAliveCount = policyObs.privileged.enemyAliveCount;
+      const ownAliveCount = capOwnShips().filter((s) => s && s.alive).length;
+      winning = !policyParams.features.closeout ? false : (ownAliveCount > enemyAliveCount || ownHullTeam > enemyHullTeam + X.winningHullLead);
+      closeoutWindow = !policyParams.features.closeout ? false : (enemyAliveCount > 0
+        && (enemyAliveCount < ownAliveCount || enemyHullTeam < X.closeoutEnemyHull || (killWindow && winning)));
+    }
+    const rawEnemyMain = policyObs.privileged
+      ? policyRememberedMain
+      : capRememberedMainFor(focus);
+    const enemyMainContact = capProjectContact(rawEnemyMain, X.enemyMainLead);
     const advancedCounterplay = capUsesAdvancedSkillCounterplay();
     const barrierTactics = buildKoizumiBarrierTactics({
       obs: policyObs,

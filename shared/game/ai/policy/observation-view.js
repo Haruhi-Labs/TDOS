@@ -10,28 +10,49 @@ const EMPTY_HOSTILE_EFFECTS = Object.freeze({
   projectiles: EMPTY_LIST,
 });
 
-function extractVisibleHostiles(observation) {
+export function isMultiFleetObservation(observation) {
+  return observation?.schema === "multi-fleet-ai-v1"
+    || (Array.isArray(observation?.visibleHostiles) && !observation?.enemy);
+}
+
+export function readVisibleHostiles(observation) {
   if (Array.isArray(observation?.visibleHostiles)) {
-    return observation.visibleHostiles;
+    const selfSeat = observation.selfSeat;
+    const selfSideId = observation.selfSideId;
+    if (!selfSeat && !selfSideId) {
+      return observation.visibleHostiles;
+    }
+    const excludeAlly = (entity) => (
+      (!selfSeat || entity?.sourceSeat !== selfSeat)
+      && (!selfSideId || !entity?.sourceSideId || entity.sourceSideId !== selfSideId)
+    );
+    if (observation.visibleHostiles.every(excludeAlly)) {
+      return observation.visibleHostiles;
+    }
+    return Object.freeze(observation.visibleHostiles.filter(excludeAlly));
   }
   return Array.isArray(observation?.enemy?.visible) ? observation.enemy.visible : EMPTY_LIST;
 }
 
-function extractHostileEffects(observation) {
+export function readHostileEffects(observation) {
   if (observation?.hostileEffects && typeof observation.hostileEffects === "object") {
     return observation.hostileEffects;
   }
   const enemy = observation?.enemy;
-  if (!enemy || typeof enemy !== "object") {
+  const self = observation?.self;
+  if ((!enemy || typeof enemy !== "object") && (!self || typeof self !== "object")) {
     return EMPTY_HOSTILE_EFFECTS;
   }
+  const huntedBy = Array.isArray(self?.huntedBy)
+    ? self.huntedBy
+    : self?.hunted ? Object.freeze([self.hunted]) : EMPTY_LIST;
   return Object.freeze({
-    visibleTeamBuffs: enemy.visibleTeamBuffs ? Object.freeze([enemy.visibleTeamBuffs]) : EMPTY_LIST,
-    visionWaves: enemy.visionWave ? Object.freeze([enemy.visionWave]) : EMPTY_LIST,
-    huntedBy: observation.self?.hunted ? Object.freeze([observation.self.hunted]) : EMPTY_LIST,
-    huntMarks: observation.self?.hunt ? Object.freeze([observation.self.hunt]) : EMPTY_LIST,
-    radarContacts: Array.isArray(observation.self?.radar?.contacts) ? observation.self.radar.contacts : EMPTY_LIST,
-    projectiles: Array.isArray(enemy.projectiles) ? enemy.projectiles : EMPTY_LIST,
+    visibleTeamBuffs: enemy?.visibleTeamBuffs ? Object.freeze([enemy.visibleTeamBuffs]) : EMPTY_LIST,
+    visionWaves: enemy?.visionWave ? Object.freeze([enemy.visionWave]) : EMPTY_LIST,
+    huntedBy,
+    huntMarks: self?.hunt ? Object.freeze([self.hunt]) : EMPTY_LIST,
+    radarContacts: Array.isArray(self?.radar?.contacts) ? self.radar.contacts : EMPTY_LIST,
+    projectiles: Array.isArray(enemy?.projectiles) ? enemy.projectiles : EMPTY_LIST,
   });
 }
 
@@ -52,7 +73,7 @@ export class ObservationView {
     this.#ships = Object.freeze([self.ships.main, self.ships.sub1, self.ships.sub2, ...(self.extraShips || EMPTY_LIST)]);
     this.#byId = new Map(this.#ships.map((ship) => [ship.id, ship]));
 
-    const visibleEntities = extractVisibleHostiles(observation);
+    const visibleEntities = readVisibleHostiles(observation);
     this.#visible = readonlyIdSet(visibleEntities.map((entity) => entity.id));
     this.#visibleHostiles = Object.freeze([...visibleEntities]);
 
@@ -76,7 +97,7 @@ export class ObservationView {
       bucket.push(entity);
     }
 
-    const effects = extractHostileEffects(observation);
+    const effects = readHostileEffects(observation);
     this.#hostileEffects = effects;
     for (const list of [
       effects.visibleTeamBuffs,

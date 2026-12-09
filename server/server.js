@@ -2,6 +2,7 @@ import { beginRoomMatch } from "./room-state.js";
 import { GAME_VERSION } from "../shared/game-version.js";
 import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { cloneLoadout, DEFAULT_AI_LOADOUT, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
 import { MatchSimulation } from "../shared/game-core.js";
 import { DEFAULT_WORLD_SIZE, TICK_RATE, SNAPSHOT_RATE } from "../shared/game/foundation/constants.js";
@@ -205,103 +206,188 @@ function captureStatsParticipant(player) {
 }
 
 function buildMultiFleetSetup(room) {
-  const entries = seatedPlayers(room);
   const formatId = room.formatId;
+  const seatOrder = Array.isArray(room.seatOrder) ? room.seatOrder : [];
+  const entries = [];
+  for (const seat of seatOrder) {
+    const sideId = room.sideOfSeat ? room.sideOfSeat(seat) : null;
+    const bot = room.botSeats?.[seat] || null;
+    if (bot) {
+      entries.push({ seat, sideId, isBot: true, bot, player: null });
+      continue;
+    }
+    const player = getPlayerById(room.seats?.[seat]);
+    if (player) {
+      entries.push({ seat, sideId, isBot: false, bot: null, player });
+    }
+  }
+
   const fleets = [];
+  const aiSeats = [];
   const matchRoster = [];
   const statsParticipants = {};
 
   if (formatId === "2v2" || formatId === "3v3") {
     const spawnsBySide = defaultTeamSpawns(formatId, DEFAULT_WORLD_SIZE);
     const sideIndices = new Map();
-    for (const { seat, sideId, player } of entries) {
+    for (const entry of entries) {
+      const { seat, sideId, isBot, bot, player } = entry;
       const index = sideIndices.get(sideId) || 0;
       sideIndices.set(sideId, index + 1);
       const spawn = spawnsBySide[sideId][index];
-      const loadout = cloneLoadout(player.loadout || DEFAULT_TEAM_LOADOUT);
+      const loadout = isBot
+        ? cloneLoadout(bot.loadout)
+        : cloneLoadout(player.loadout || DEFAULT_TEAM_LOADOUT);
+      const displayName = isBot ? bot.name : player.name;
       fleets.push({
         seat,
         sideId,
-        name: `${player.name}舰队`,
+        name: `${displayName}舰队`,
         loadout,
         spawn,
       });
+      if (isBot) {
+        aiSeats.push(seat);
+      }
       matchRoster.push({
         seat,
         sideId,
-        name: player.name,
+        name: displayName,
         loadout,
-        isBot: false,
+        isBot,
       });
-      statsParticipants[seat] = captureStatsParticipant(player);
+      statsParticipants[seat] = isBot ? { isBot: true } : captureStatsParticipant(player);
     }
   } else {
     const ffaSpawns = defaultFfaSpawns(entries.length, DEFAULT_WORLD_SIZE);
     for (let index = 0; index < entries.length; index += 1) {
-      const { seat, sideId, player } = entries[index];
+      const { seat, sideId, isBot, bot, player } = entries[index];
       const spawn = ffaSpawns[index];
-      const loadout = cloneLoadout(player.loadout || DEFAULT_TEAM_LOADOUT);
+      const loadout = isBot
+        ? cloneLoadout(bot.loadout)
+        : cloneLoadout(player.loadout || DEFAULT_TEAM_LOADOUT);
+      const displayName = isBot ? bot.name : player.name;
       fleets.push({
         seat,
         sideId,
-        name: `${player.name}舰队`,
+        name: `${displayName}舰队`,
         loadout,
         spawn,
       });
+      if (isBot) {
+        aiSeats.push(seat);
+      }
       matchRoster.push({
         seat,
         sideId,
-        name: player.name,
+        name: displayName,
         loadout,
-        isBot: false,
+        isBot,
       });
-      statsParticipants[seat] = captureStatsParticipant(player);
+      statsParticipants[seat] = isBot ? { isBot: true } : captureStatsParticipant(player);
     }
   }
 
-  return { fleets, matchRoster, statsParticipants };
+  return { fleets, aiSeats, matchRoster, statsParticipants };
 }
 
 function startMatch(room) {
   if (room.status === "countdown" || room.status === "running") {
-    return;
+    return false;
   }
 
   const needsCountdown = room.mode === "pvp";
   if ((room.formatId || "duel") === "duel") {
-    const playerA = getPlayerById(room.seats.A);
-    const playerB = getPlayerById(room.seats.B);
-    const teamNames = {
-      A: playerA ? `${playerA.name}舰队` : "玩家A舰队",
-      B: room.mode === "ai" ? "统合思念体AI舰队" : playerB ? `${playerB.name}舰队` : "玩家B舰队",
-    };
-
-    beginRoomMatch(room, {
-      countdownMs: PVP_COUNTDOWN_MS,
-      createMatch: () => new MatchSimulation({
-        mode: room.mode,
-        worldSize: DEFAULT_WORLD_SIZE,
-        teamNames,
-        teamLoadouts: {
-          A: playerA ? playerA.loadout : DEFAULT_TEAM_LOADOUT,
-          B: room.mode === "ai" ? (room.aiLoadout || DEFAULT_AI_LOADOUT) : playerB ? playerB.loadout : DEFAULT_TEAM_LOADOUT,
-        },
-      }),
-    });
+    if (room.mode === "ai") {
+      const playerA = getPlayerById(room.seats.A);
+      const teamNames = {
+        A: playerA ? `${playerA.name}舰队` : "玩家A舰队",
+        B: "统合思念体AI舰队",
+      };
+      try {
+        const begun = beginRoomMatch(room, {
+          countdownMs: PVP_COUNTDOWN_MS,
+          createMatch: () => new MatchSimulation({
+            mode: "ai",
+            worldSize: DEFAULT_WORLD_SIZE,
+            teamNames,
+            teamLoadouts: {
+              A: playerA ? playerA.loadout : DEFAULT_TEAM_LOADOUT,
+              B: room.aiLoadout || DEFAULT_AI_LOADOUT,
+            },
+            aiSeats: ["B"],
+            aiDifficulty: room.aiDifficulty || "master",
+          }),
+        });
+        if (!begun) return false;
+      } catch (_error) {
+        return false;
+      }
+    } else {
+      try {
+        const teamNames = {};
+        const teamLoadouts = {};
+        const aiSeats = [];
+        const matchRoster = [];
+        const statsParticipants = {};
+        for (const seat of ["A", "B"]) {
+          const bot = room.botSeats?.[seat] || null;
+          if (bot) {
+            const loadout = cloneLoadout(bot.loadout);
+            aiSeats.push(seat);
+            teamLoadouts[seat] = loadout;
+            teamNames[seat] = `${bot.name}舰队`;
+            matchRoster.push({ seat, sideId: room.sideOfSeat(seat), name: bot.name, loadout, isBot: true });
+            statsParticipants[seat] = { isBot: true };
+            continue;
+          }
+          const player = getPlayerById(room.seats?.[seat]);
+          const loadout = cloneLoadout(player ? player.loadout : DEFAULT_TEAM_LOADOUT);
+          const displayName = player ? player.name : `玩家${seat}`;
+          teamLoadouts[seat] = loadout;
+          teamNames[seat] = `${displayName}舰队`;
+          matchRoster.push({ seat, sideId: room.sideOfSeat(seat), name: displayName, loadout, isBot: false });
+          statsParticipants[seat] = player ? captureStatsParticipant(player) : null;
+        }
+        const begun = beginRoomMatch(room, {
+          countdownMs: PVP_COUNTDOWN_MS,
+          matchRoster: room.kind === "tournament" ? matchRoster : null,
+          createMatch: () => new MatchSimulation({
+            mode: "pvp",
+            worldSize: DEFAULT_WORLD_SIZE,
+            teamNames,
+            teamLoadouts,
+            aiSeats,
+            aiDifficulty: room.aiDifficulty || "master",
+          }),
+        });
+        if (!begun) return false;
+        roomStatisticsParticipants.set(room.id, statsParticipants);
+      } catch (_error) {
+        return false;
+      }
+    }
   } else {
-    const { fleets, matchRoster, statsParticipants } = buildMultiFleetSetup(room);
-    roomStatisticsParticipants.set(room.id, statsParticipants);
-    beginRoomMatch(room, {
-      countdownMs: PVP_COUNTDOWN_MS,
-      matchRoster,
-      createMatch: () => new MatchSimulation({
-        mode: "pvp",
-        battleMode: room.battleMode,
-        formatId: room.formatId,
-        worldSize: DEFAULT_WORLD_SIZE,
-        fleets,
-      }),
-    });
+    try {
+      const { fleets, aiSeats, matchRoster, statsParticipants } = buildMultiFleetSetup(room);
+      const begun = beginRoomMatch(room, {
+        countdownMs: PVP_COUNTDOWN_MS,
+        matchRoster,
+        createMatch: () => new MatchSimulation({
+          mode: "pvp",
+          battleMode: room.battleMode,
+          formatId: room.formatId,
+          worldSize: DEFAULT_WORLD_SIZE,
+          fleets,
+          aiSeats,
+          aiDifficulty: room.aiDifficulty || "master",
+        }),
+      });
+      if (!begun) return false;
+      roomStatisticsParticipants.set(room.id, statsParticipants);
+    } catch (_error) {
+      return false;
+    }
   }
 
   for (const { player } of seatedPlayers(room)) {
@@ -313,6 +399,7 @@ function startMatch(room) {
     // 倒计时期间先下发静止的初始战场，客户端可展示全部参战阵容但不能操作。
     sendSnapshot(room);
   }
+  return true;
 }
 
 function checkRuntimeCapability(player, room) {
@@ -422,12 +509,15 @@ function roomHasBunnyHaruhi(room) {
 const {
   closeRoom,
   createRoom,
+  fillBots,
   joinRoom,
   leaveRoom,
   spectateRoom,
   updateLoadout,
   setPlayerSide,
   setPlayerReady,
+  setSeatBot,
+  setBotDifficulty,
   startRoomMatch,
 } = createRoomLifecycle({
   rooms,
@@ -498,6 +588,7 @@ wss.on("connection", (ws) => {
     gameVersion: GAME_VERSION,
     buildId: process.env.GAME_BUILD_ID || "local",
     roomKinds: ["standard", "tournament"],
+    roomFeatures: ["bot_fill_v1", "bot_difficulty_v1"],
     stateSchemas: [...SUPPORTED_STATE_SCHEMAS],
     roomFormats: [...ROOM_FORMAT_IDS],
     protocolVersion: NETWORK_PROTOCOL_VERSION,
@@ -613,6 +704,24 @@ wss.on("connection", (ws) => {
 
     if (type === "set_ready" || type === "start_match") {
       const result = type === "set_ready" ? setPlayerReady(player, data.ready) : startRoomMatch(player);
+      if (!result.ok) sendError(player, result.message);
+      return;
+    }
+
+    if (type === "set_seat_bot") {
+      const result = setSeatBot(player, data);
+      if (!result.ok) sendError(player, result.message);
+      return;
+    }
+
+    if (type === "fill_bots") {
+      const result = fillBots(player, data);
+      if (!result.ok) sendError(player, result.message);
+      return;
+    }
+
+    if (type === "set_bot_difficulty") {
+      const result = setBotDifficulty(player, data);
       if (!result.ok) sendError(player, result.message);
       return;
     }
@@ -814,6 +923,8 @@ const tickMetrics = {
   catchUpTicks: 0,
   maxLoopTicks: 0,
 };
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 10 });
+eventLoopDelay.enable();
 
 function percentileMetric(values, ratio) {
   if (!values.length) return 0;
@@ -826,6 +937,7 @@ function flushNetworkMetrics() {
     tickMetrics.durationsMs.length = 0;
     tickMetrics.catchUpTicks = 0;
     tickMetrics.maxLoopTicks = 0;
+    eventLoopDelay.reset();
     return;
   }
   const tiers = [0, 0, 0];
@@ -846,6 +958,9 @@ function flushNetworkMetrics() {
   const tickMedianMs = percentileMetric(tickMetrics.durationsMs, 0.5);
   const tickP95Ms = percentileMetric(tickMetrics.durationsMs, 0.95);
   const tickMaxMs = tickCount ? Math.round(Math.max(...tickMetrics.durationsMs) * 1000) / 1000 : 0;
+  const eventLoopDelayP50Ms = Math.round((eventLoopDelay.percentile(50) / 1e6) * 1000) / 1000;
+  const eventLoopDelayP95Ms = Math.round((eventLoopDelay.percentile(95) / 1e6) * 1000) / 1000;
+  const eventLoopDelayMaxMs = Math.round((eventLoopDelay.max / 1e6) * 1000) / 1000;
   console.log(`网络指标 ${JSON.stringify({
     connections: players.size,
     rooms: rooms.size,
@@ -860,6 +975,9 @@ function flushNetworkMetrics() {
     tickMedianMs,
     tickP95Ms,
     tickMaxMs,
+    eventLoopDelayP50Ms,
+    eventLoopDelayP95Ms,
+    eventLoopDelayMaxMs,
     catchUpTicks: tickMetrics.catchUpTicks,
     maxLoopTicks: tickMetrics.maxLoopTicks,
     ...networkStats,
@@ -870,6 +988,7 @@ function flushNetworkMetrics() {
   tickMetrics.durationsMs.length = 0;
   tickMetrics.catchUpTicks = 0;
   tickMetrics.maxLoopTicks = 0;
+  eventLoopDelay.reset();
 }
 
 const networkMetricsTimer = setInterval(flushNetworkMetrics, NETWORK_METRICS_INTERVAL_MS);
@@ -878,6 +997,7 @@ networkMetricsTimer.unref();
 wss.on("close", () => {
   clearInterval(heartbeatTimer);
   clearInterval(networkMetricsTimer);
+  eventLoopDelay.disable();
   if (lobbyBroadcastTimer) {
     clearTimeout(lobbyBroadcastTimer);
     lobbyBroadcastTimer = null;

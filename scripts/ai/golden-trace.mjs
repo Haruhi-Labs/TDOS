@@ -26,8 +26,8 @@ import {
 import { RULESET_VERSION } from "../../shared/protocol/ruleset-version.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const DEFAULT_BASELINE = resolve(ROOT, "bench/ai/golden/baseline.json");
-const DEFAULT_PERF_OUTPUT = resolve(ROOT, "bench/ai/baseline/tick-timing.json");
+const DEFAULT_BASELINE = resolve(ROOT, "node_modules/.cache/ai/golden/baseline.json");
+const DEFAULT_PERF_OUTPUT = resolve(ROOT, "node_modules/.cache/ai/baseline/tick-timing.json");
 const WORLD_SIZE = 1440;
 const CHECKPOINT_TICKS = 30;
 

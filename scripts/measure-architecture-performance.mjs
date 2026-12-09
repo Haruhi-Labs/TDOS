@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const baseline = JSON.parse(readFileSync(join(root, "scripts/fixtures/architecture-replay.json"), "utf8")).baseline;
 const temporary = mkdtempSync(join(tmpdir(), "architecture-performance-"));
-const output = join(root, "bench/architecture-acceptance");
+const output = join(root, "node_modules/.cache/architecture-acceptance");
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 try {
   const archive = join(temporary, "baseline.tar");

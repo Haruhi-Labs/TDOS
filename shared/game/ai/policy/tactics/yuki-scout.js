@@ -1,6 +1,7 @@
 // 长门旗舰的侦察条令：前沿覆盖、动向预测、战场集中、骚扰分配与重新编组。纯数据计算。
 import { copyPlainData, freezePlainData } from "../../../../data/plain-data.js";
 import { clamp } from "../../../foundation/math.js";
+import { isNonContactPrior } from "../algorithms/evaluation.js";
 
 const YUKI_SCOUT_MODE_CONFIG = Object.freeze({
   intercept: Object.freeze({ desiredActive: 5, maxActive: 7, cadence: [2.6, 3.05], patrolRadius: 78, commitment: 5.5 }),
@@ -141,9 +142,9 @@ function selectMode(focus, context) {
     context?.maxShipThreat > 1.02
     || (context?.defensivePressure && context?.dist < (context?.rangeRef || 500) * 1.25),
   );
-  if (closeThreat && focus && focus.source !== "spawn") return "intercept";
+  if (closeThreat && focus && !isNonContactPrior(focus)) return "intercept";
   if (focus?.visible || (context?.intelSolid && (focus?.confidence ?? 1) >= 0.38)) return "concentrate";
-  if (context?.trackableIntel || focus?.source === "radar" || (focus?.source !== "spawn" && focus?.age <= 9)) return "harass";
+  if (context?.trackableIntel || focus?.source === "radar" || (focus && !isNonContactPrior(focus) && focus.age <= 9)) return "harass";
   return "screen";
 }
 

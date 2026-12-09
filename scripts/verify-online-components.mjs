@@ -780,3 +780,178 @@ console.log("房间格式协商、开局状态表与观战可用性校验通过�
   }
 }
 console.log("多舰队快照传输协议校验与异常拒绝边界通过。");
+
+// AI 填充能力协商、占席读模型与三语错误码/Bot 名翻译校验。
+{
+  const {
+    aiDifficultyMeta,
+    BOT_DIFFICULTY_FEATURE,
+    evaluateRoomStartState,
+    resolveBotFillCapabilities,
+  } = await import("../src/online/room-readiness.js");
+  const { getLocale, setLocale, t, translateServerText } = await import("../src/i18n.js");
+  const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+  const { SUPPORTED_STATE_SCHEMAS } = await import("../shared/protocol/room-formats.js");
+
+  const featureTransport = createOnlineSnapshotTransport({
+    nowMs: () => 1000,
+    socketSend: () => true,
+    updateConnectionUi: () => {},
+    log: () => {},
+  });
+  assert.deepEqual([...featureTransport.state.serverRoomFeatures], [], "初始连接状态不应默认声明 bot_fill_v1");
+
+  featureTransport.handleConnected({
+    type: "connected",
+    playerId: "p-feature",
+    rulesetVersion: RULESET_VERSION,
+    protocolVersion: 2,
+    stateSchemas: SUPPORTED_STATE_SCHEMAS,
+    roomFormats: ["duel", "2v2", "3v3", "ffa"],
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+  });
+  assert.deepEqual([...featureTransport.state.serverRoomFeatures], ["bot_fill_v1", BOT_DIFFICULTY_FEATURE]);
+
+  featureTransport.resetConnectionState();
+  assert.deepEqual([...featureTransport.state.serverRoomFeatures], [], "断连重置后必须清空 roomFeatures");
+
+  featureTransport.handleConnected({
+    type: "connected",
+    playerId: "p-legacy",
+    rulesetVersion: RULESET_VERSION,
+    protocolVersion: 2,
+    stateSchemas: SUPPORTED_STATE_SCHEMAS,
+    roomFormats: ["duel", "2v2"],
+  });
+  assert.deepEqual([...featureTransport.state.serverRoomFeatures], [], "旧服务端缺少 roomFeatures 时按不支持处理");
+
+  const mixed2v2Room = {
+    roomId: "mix-2v2",
+    formatId: "2v2",
+    kind: "standard",
+    status: "waiting",
+    players: [
+      { seat: "P1", sideId: "side1", playerId: "h1", isBot: false, ready: false },
+      { seat: "P2", sideId: "side1", playerId: null, isBot: true, ready: true },
+      { seat: "P3", sideId: "side2", playerId: null, isBot: true, ready: true },
+      { seat: "P4", sideId: "side2", playerId: null, isBot: true, ready: true },
+    ],
+  };
+  const mixedStart = evaluateRoomStartState(mixed2v2Room);
+  assert.equal(mixedStart.occupiedCount, 4);
+  assert.equal(mixedStart.humanCount, 1);
+  assert.equal(mixedStart.botCount, 3);
+  assert.equal(mixedStart.readyCount, 3);
+  assert.equal(mixedStart.canStart, false);
+
+  const mixedReadyRoom = {
+    ...mixed2v2Room,
+    players: mixed2v2Room.players.map((row) => (row.seat === "P1" ? { ...row, ready: true } : row)),
+  };
+  assert.equal(evaluateRoomStartState(mixedReadyRoom).canStart, true, "Bot 默认就绪，真人全就绪即可开局");
+
+  const ownerCapsOnlyFill = resolveBotFillCapabilities({
+    room: mixed2v2Room,
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1"],
+    compatible: true,
+  });
+  assert.equal(ownerCapsOnlyFill.canManage, true);
+  assert.equal(ownerCapsOnlyFill.supportsDifficulty, false, "未声明 bot_difficulty_v1 时不得开启难度选择");
+  assert.equal(ownerCapsOnlyFill.canManageDifficulty, false);
+  assert.equal(ownerCapsOnlyFill.aiDifficulty, "master");
+
+  const ownerCapsWithDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "easy" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+    compatible: true,
+  });
+  assert.equal(ownerCapsWithDiff.supportsDifficulty, true);
+  assert.equal(ownerCapsWithDiff.canManageDifficulty, true);
+  assert.equal(ownerCapsWithDiff.aiDifficulty, "easy");
+
+  const memberCapsWithDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "hard" },
+    isOwner: false,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+    compatible: true,
+  });
+  assert.equal(memberCapsWithDiff.canManage, false, "非房主不得管理普通多席房 AI");
+  assert.equal(memberCapsWithDiff.supportsDifficulty, true, "非房主应可只读查看房间 AI 难度");
+  assert.equal(memberCapsWithDiff.canManageDifficulty, false, "非房主不得修改 AI 难度");
+  assert.equal(memberCapsWithDiff.aiDifficulty, "hard");
+
+  const incompatibleWithDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "easy" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+    compatible: false,
+  });
+  assert.equal(incompatibleWithDiff.supported, false, "规则不兼容时不得开放 AI 管理能力");
+  assert.equal(incompatibleWithDiff.canManage, false);
+  assert.equal(incompatibleWithDiff.canManageDifficulty, false);
+  assert.equal(incompatibleWithDiff.supportsDifficulty, true, "规则不兼容时仍应按服务端能力只读反映房间当前难度");
+  assert.equal(incompatibleWithDiff.aiDifficulty, "easy");
+
+  const legacyOnlyFillWithUnexpectedDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "easy" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1"],
+    compatible: true,
+  });
+  assert.equal(legacyOnlyFillWithUnexpectedDiff.supportsDifficulty, false);
+  assert.equal(legacyOnlyFillWithUnexpectedDiff.aiDifficulty, "master", "服务端不支持难度选择时 aiDifficulty 应回落默认极限以保证标题与描述一致");
+
+  assert.equal(resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, status: "countdown" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+    compatible: true,
+  }).canManageDifficulty, false, "倒计时阶段禁止修改 AI 难度");
+  assert.equal(resolveBotFillCapabilities({
+    room: { roomId: "std-duel", formatId: "duel", kind: "standard", status: "waiting", players: [] },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1"],
+    compatible: true,
+  }).supported, false, "普通 duel 房不开放 AI 填充控件");
+  assert.equal(resolveBotFillCapabilities({
+    room: { roomId: "tour-duel", formatId: "duel", kind: "tournament", status: "waiting", players: [] },
+    isOwner: false,
+    isHost: true,
+    roomFeatures: ["bot_fill_v1"],
+    compatible: true,
+  }).canManage, true, "duel 比赛房对主持人开放 AI 填充");
+
+  const prevLocale = getLocale();
+  try {
+    setLocale("zh-CN");
+    assert.equal(translateServerText("统合思念体AI P3"), "统合思念体AI P3");
+    assert.equal(aiDifficultyMeta("master").label, "极限");
+    assert.equal(aiDifficultyMeta("easy").sub, "AI 舰队数值 ×0.8 · 反应迟钝");
+    assert.equal(t("AI 难度：极限（固定）"), "AI 难度：极限（固定）");
+    setLocale("en");
+    assert.equal(translateServerText("统合思念体AI P3"), "Data Overmind AI P3");
+    assert.equal(translateServerText("当前房间不支持AI填充", "bot_fill_unsupported"), "This room does not support AI fill");
+    assert.equal(translateServerText("服务器AI席位容量已满", "server_ai_seat_limit"), "Server AI seat capacity limit reached");
+    assert.equal(translateServerText("无效的AI难度", "invalid_bot_difficulty"), "Invalid AI difficulty");
+    assert.equal(aiDifficultyMeta("master").label, "Master");
+    assert.equal(aiDifficultyMeta("normal").sub, "AI fleet stats ×1.0 · Standard reactions");
+    setLocale("ja");
+    assert.equal(translateServerText("统合思念体AI P3"), "統合思念体AI P3");
+    assert.equal(translateServerText("只有房主可以管理AI席位", "bot_manage_owner_only"), "ルーム主のみAI席を管理できます");
+    assert.equal(translateServerText("无效的AI难度", "invalid_bot_difficulty"), "AI難易度の指定が無効です");
+    assert.equal(aiDifficultyMeta("master").label, "極限");
+    assert.equal(t("AI 难度：极限（固定）"), "AI難易度：極限（固定）");
+  } finally {
+    setLocale(prevLocale);
+  }
+}
+console.log("AI 填充能力协商、占席读模型与三语本地化校验通过。");

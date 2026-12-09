@@ -39,8 +39,16 @@ export const AI_HANDICAPS = Object.freeze({
   master: Object.freeze({ statMult: 1.2, focusLowHp: true }), // 数值×1.2（与困难持平）并智能集火残血
 });
 
+export const DEFAULT_AI_DIFFICULTY = "master";
+
+export const AI_DIFFICULTY_IDS = Object.freeze(["easy", "normal", "hard", "master"]);
+
+export function isValidAiDifficulty(level) {
+  return typeof level === "string" && Object.hasOwn(AI_DIFFICULTY_OVERLAYS, level);
+}
+
 export function normalizeAiDifficulty(level) {
-  return Object.hasOwn(AI_DIFFICULTY_OVERLAYS, level) ? level : "master";
+  return isValidAiDifficulty(level) ? level : DEFAULT_AI_DIFFICULTY;
 }
 
 export function aiHandicapFor(level) {

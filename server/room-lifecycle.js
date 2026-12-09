@@ -1,10 +1,12 @@
 import {
+  MAX_ACTIVE_AI_SEATS,
   MAX_ACTIVE_ROOMS,
   MAX_ROOMS,
   MAX_SPECTATORS_PER_ROOM,
   MAX_STREAM_CAPACITY_UNITS,
 } from "./config.js";
-import { normalizeLoadout, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
+import { normalizeLoadout, randomAiLoadout, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
+import { isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
 import { messageCode } from "./protocol.js";
 import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import {
@@ -24,6 +26,7 @@ export function createRoomLifecycle({
   onRoomClosed = () => {},
 }) {
   const {
+    activeAiSeatCount,
     activeRoomCount,
     assignPlayerToRoom,
     assignSpectatorToRoom,
@@ -31,7 +34,10 @@ export function createRoomLifecycle({
     createRoomRecord,
     findAvailableSeat,
     getPlayerById,
+    isSeatOccupied,
+    occupiedCount,
     resetPlayerRoomState,
+    roomAiSeatCount,
     roomSpectators,
     pruneRoomSpectators,
     spectatorCount,
@@ -201,7 +207,8 @@ export function createRoomLifecycle({
         return;
       }
       transferOwnerIfNeeded(room, leavingPlayerId);
-      if (connectedCount(room) === 0) {
+      const keepTournamentWithBots = room.kind === "tournament" && roomAiSeatCount(room) > 0;
+      if (connectedCount(room) === 0 && !keepTournamentWithBots) {
         closeRoom(oldRoomId, "所有参战玩家已离线，房间已关闭");
         return;
       }
@@ -273,6 +280,9 @@ export function createRoomLifecycle({
     if (safeMode === "ai" && streamCapacityUnits() + 2 > MAX_STREAM_CAPACITY_UNITS) {
       return { ok: false, message: "服务器实时流容量已满" };
     }
+    if (safeMode === "ai" && activeAiSeatCount() + 1 > MAX_ACTIVE_AI_SEATS) {
+      return { ok: false, message: "服务器AI席位容量已满" };
+    }
 
     const room = createRoomRecord(visibility, safeMode, Date.now(), kind, format.formatId);
     rooms.set(room.id, room);
@@ -286,7 +296,12 @@ export function createRoomLifecycle({
       }
     }
     if (room.mode === "ai") {
-      startMatch(room);
+      const started = startMatch(room);
+      if (started === false) {
+        rooms.delete(room.id);
+        resetPlayerRoomState(player);
+        return { ok: false, message: "对局启动失败" };
+      }
     } else {
       sendRoomStateToMembers(room);
     }
@@ -334,7 +349,11 @@ export function createRoomLifecycle({
       }
 
       assignPlayerToRoom(player, room, "B");
-      startMatch(room);
+      if (startMatch(room) === false) {
+        room.releaseSeat(player.id);
+        resetPlayerRoomState(player);
+        return { ok: false, message: "对局启动失败" };
+      }
       broadcastLobby();
       return { ok: true, seat: "B", sideId: format.seatSideMap.B };
     }
@@ -369,7 +388,7 @@ export function createRoomLifecycle({
     if (room.sideOfSeat(player.seat) === sideId) {
       return { ok: true, seat: player.seat, sideId };
     }
-    const targetSeat = seatsForSide(format.formatId, sideId).find((seat) => !room.seats[seat]);
+    const targetSeat = seatsForSide(format.formatId, sideId).find((seat) => !isSeatOccupied(room, seat));
     if (!targetSeat) {
       return { ok: false, message: "目标阵营已满" };
     }
@@ -464,6 +483,128 @@ export function createRoomLifecycle({
     return { ok: true };
   }
 
+  function validateBotManagementAccess(player) {
+    const room = rooms.get(player.roomId);
+    if (!room) {
+      return { ok: false, message: "房间不存在" };
+    }
+    const format = room.format || getRoomFormat(room.formatId || "duel");
+    const isTournament = room.kind === "tournament";
+    if (!format.supportsAiFill || room.mode !== "pvp" || (!isTournament && format.formatId === "duel")) {
+      return { ok: false, message: "当前房间不支持AI填充" };
+    }
+    if (room.ownerId !== player.id) {
+      return {
+        ok: false,
+        message: isTournament ? "只有主持人可以管理AI席位" : "只有房主可以管理AI席位",
+      };
+    }
+    if (room.status !== "waiting") {
+      return { ok: false, message: "对局开始后不能修改AI席位" };
+    }
+    if (player.rulesetVersion !== RULESET_VERSION) {
+      return { ok: false, message: "多人玩法格式需要声明当前规则版本" };
+    }
+    const capabilityError = formatCapabilityError(format.formatId, player);
+    if (capabilityError) return capabilityError;
+    return { ok: true, room, format };
+  }
+
+  function hasDisallowedBotPayloadFields(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return true;
+    return Object.hasOwn(data, "difficulty")
+      || Object.hasOwn(data, "loadout")
+      || Object.hasOwn(data, "targetCount")
+      || Object.hasOwn(data, "name")
+      || Object.hasOwn(data, "sideId");
+  }
+
+  function botSeatErrorMessage(code) {
+    switch (code) {
+      case "bot_manage_locked": return "对局开始后不能修改AI席位";
+      case "invalid_seat": return "无效的席位选择";
+      case "seat_occupied_by_player": return "该席位已有玩家入座";
+      case "invalid_bot_payload": return "AI席位参数无效";
+      case "invalid_bot_difficulty": return "无效的AI难度";
+      default: return "AI席位参数无效";
+    }
+  }
+
+  function setSeatBot(player, data) {
+    const access = validateBotManagementAccess(player);
+    if (!access.ok) return access;
+    if (hasDisallowedBotPayloadFields(data) || typeof data.seat !== "string" || typeof data.enabled !== "boolean") {
+      return { ok: false, message: "AI席位参数无效" };
+    }
+    const { room } = access;
+    const seat = data.seat;
+    const enabled = data.enabled;
+    const botConfig = enabled
+      ? { enabled: true, name: `统合思念体AI ${seat}`, loadout: randomAiLoadout() }
+      : { enabled: false };
+    const result = room.setBotSeat(seat, botConfig);
+    if (!result.ok) {
+      return { ok: false, message: botSeatErrorMessage(result.code) };
+    }
+    if (result.changed) {
+      sendRoomStateToMembers(room);
+      broadcastLobby();
+    }
+    return { ok: true, changed: result.changed };
+  }
+
+  function setBotDifficulty(player, data = {}) {
+    const access = validateBotManagementAccess(player);
+    if (!access.ok) return access;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { ok: false, message: "AI席位参数无效" };
+    }
+    for (const key of Object.keys(data)) {
+      if (key !== "type" && key !== "difficulty") {
+        return { ok: false, message: "AI席位参数无效" };
+      }
+    }
+    if (!isValidAiDifficulty(data.difficulty)) {
+      return { ok: false, message: "无效的AI难度" };
+    }
+    const { room } = access;
+    const result = room.setAiDifficulty(data.difficulty);
+    if (!result.ok) {
+      return { ok: false, message: botSeatErrorMessage(result.code) };
+    }
+    if (result.changed) {
+      sendRoomStateToMembers(room);
+    }
+    return { ok: true, changed: result.changed };
+  }
+
+  function fillBots(player, data = {}) {
+    const access = validateBotManagementAccess(player);
+    if (!access.ok) return access;
+    if (hasDisallowedBotPayloadFields(data)) {
+      return { ok: false, message: "AI席位参数无效" };
+    }
+    const { room, format } = access;
+    const freeSeats = format.seats.filter((seat) => !isSeatOccupied(room, seat));
+    if (freeSeats.length === 0) {
+      return { ok: true, changed: false };
+    }
+    const plan = freeSeats.map((seat) => ({
+      seat,
+      name: `统合思念体AI ${seat}`,
+      loadout: randomAiLoadout(),
+    }));
+    const result = room.fillBotSeats(plan);
+    if (!result.ok) {
+      return { ok: false, message: botSeatErrorMessage(result.code) };
+    }
+    if (result.changed) {
+      sendRoomStateToMembers(room);
+      broadcastLobby();
+    }
+    return { ok: true, changed: result.changed };
+  }
+
   function startRoomMatch(player) {
     const room = rooms.get(player.roomId);
     const isTournament = room?.kind === "tournament";
@@ -488,31 +629,33 @@ export function createRoomLifecycle({
     if (compatibilityError) return compatibilityError;
 
     const format = room.format || getRoomFormat(room.formatId || "duel");
-    const occupiedSeats = format.seats.filter((seat) => Boolean(room.seats[seat]));
-    const occupiedCount = occupiedSeats.length;
+    const seatsOccupied = format.seats.filter((seat) => isSeatOccupied(room, seat));
+    const totalOccupied = occupiedCount(room);
+    const humanCount = connectedCount(room);
+    const isSeatReady = (seat) => room.isBotSeat(seat) || Boolean(room.ready[seat]);
 
     if (!isMultiFleet) {
-      if (!["A", "B"].every((seat) => room.seats[seat] && room.ready[seat])) {
+      if (!["A", "B"].every((seat) => isSeatOccupied(room, seat) && isSeatReady(seat))) {
         return { ok: false, message: "双方选手就绪后才能开始比赛" };
       }
     } else if (format.formatId === "2v2" || format.formatId === "3v3") {
-      if (occupiedCount < format.minPlayers) {
+      if (totalOccupied < format.minPlayers || (!isTournament && humanCount < 1)) {
         return { ok: false, message: "参战人数不足，无法开始对局" };
       }
       const sidesBalanced = format.sides.every(
-        (sideId) => seatsForSide(format.formatId, sideId).filter((seat) => Boolean(room.seats[seat])).length === format.sideCapacity,
+        (sideId) => seatsForSide(format.formatId, sideId).filter((seat) => isSeatOccupied(room, seat)).length === format.sideCapacity,
       );
-      if (!sidesBalanced || occupiedCount !== format.capacity) {
+      if (!sidesBalanced || totalOccupied !== format.capacity) {
         return { ok: false, message: "双方阵营人数不满足开局要求" };
       }
-      if (!occupiedSeats.every((seat) => Boolean(room.ready[seat]))) {
+      if (!seatsOccupied.every(isSeatReady)) {
         return { ok: false, message: "所有参战玩家就绪后才能开始对局" };
       }
     } else if (format.formatId === "ffa") {
-      if (occupiedCount < format.minPlayers || occupiedCount > format.maxPlayers) {
+      if (totalOccupied < format.minPlayers || totalOccupied > format.maxPlayers || (!isTournament && humanCount < 1)) {
         return { ok: false, message: "参战人数不足，无法开始对局" };
       }
-      if (!occupiedSeats.every((seat) => Boolean(room.ready[seat]))) {
+      if (!seatsOccupied.every(isSeatReady)) {
         return { ok: false, message: "所有参战玩家就绪后才能开始对局" };
       }
     }
@@ -520,13 +663,20 @@ export function createRoomLifecycle({
     if (activeRoomCount() >= MAX_ACTIVE_ROOMS) {
       return { ok: false, message: "服务器活跃对局已满" };
     }
-    // 准备阶段没有快照流，开赛时按实际参战席位（每席 2 单位）及在房观众（每人 1 单位）统一核算容量。
-    const neededStreamUnits = occupiedCount * 2 + spectatorCount(room);
+    const neededAiSeats = roomAiSeatCount(room);
+    if (neededAiSeats > 0 && activeAiSeatCount() + neededAiSeats > MAX_ACTIVE_AI_SEATS) {
+      return { ok: false, message: "服务器AI席位容量已满" };
+    }
+    // 准备阶段没有快照流，开赛时按实际参战真人数（每席 2 单位）及在房观众（每人 1 单位）统一核算容量；Bot 不占流容量。
+    const neededStreamUnits = humanCount * 2 + spectatorCount(room);
     if (streamCapacityUnits() + neededStreamUnits > MAX_STREAM_CAPACITY_UNITS) {
       return { ok: false, message: "服务器实时流容量已满" };
     }
 
-    startMatch(room);
+    const started = startMatch(room);
+    if (started === false) {
+      return { ok: false, message: "对局启动失败" };
+    }
     broadcastLobby();
     return { ok: true };
   }
@@ -534,12 +684,15 @@ export function createRoomLifecycle({
   return {
     closeRoom,
     createRoom,
+    fillBots,
     joinRoom,
     leaveRoom,
     spectateRoom,
     updateLoadout,
     setPlayerSide,
     setPlayerReady,
+    setSeatBot,
+    setBotDifficulty,
     startRoomMatch,
     startTournament: startRoomMatch,
   };

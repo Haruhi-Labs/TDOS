@@ -229,7 +229,16 @@ export function translateServerText(text, code = "") {
     server_room_limit: "服务器房间数已满",
     server_active_room_limit: "服务器活跃对局已满",
     server_stream_capacity_limit: "服务器实时流容量已满",
+    server_ai_seat_limit: "服务器AI席位容量已满",
     room_spectator_limit: "该房间观战人数已满",
+    bot_fill_unsupported: "当前房间不支持AI填充",
+    bot_manage_owner_only: "只有房主可以管理AI席位",
+    bot_manage_host_only: "只有主持人可以管理AI席位",
+    bot_manage_locked: "对局开始后不能修改AI席位",
+    invalid_seat: "无效的席位选择",
+    seat_occupied_by_player: "该席位已有玩家入座",
+    invalid_bot_payload: "AI席位参数无效",
+    invalid_bot_difficulty: "无效的AI难度",
     match_ended_draw: "对局结束，已返回大厅",
   };
   if (codeText[code]) {
@@ -272,13 +281,26 @@ export function translateServerText(text, code = "") {
     "服务器房间数已满": t("服务器房间数已满"),
     "服务器活跃对局已满": t("服务器活跃对局已满"),
     "服务器实时流容量已满": t("服务器实时流容量已满"),
+    "服务器AI席位容量已满": t("服务器AI席位容量已满"),
     "该房间观战人数已满": t("该房间观战人数已满"),
+    "当前房间不支持AI填充": t("当前房间不支持AI填充"),
+    "只有房主可以管理AI席位": t("只有房主可以管理AI席位"),
+    "只有主持人可以管理AI席位": t("只有主持人可以管理AI席位"),
+    "对局开始后不能修改AI席位": t("对局开始后不能修改AI席位"),
+    "无效的席位选择": t("无效的席位选择"),
+    "该席位已有玩家入座": t("该席位已有玩家入座"),
+    "AI席位参数无效": t("AI席位参数无效"),
+    "无效的AI难度": t("无效的AI难度"),
     "消息格式错误": t("消息格式错误"),
     "未知消息类型": t("未知消息类型"),
     "空位": t("空位"),
     "统合思念体AI": t("统合思念体AI"),
   };
   if (simple[raw]) return simple[raw];
+  const botName = raw.match(/^统合思念体AI(?:\s+([A-Za-z0-9_-]+))?$/);
+  if (botName) {
+    return botName[1] ? `${t("统合思念体AI")} ${botName[1]}` : t("统合思念体AI");
+  }
   const ended = raw.match(/^对局结束，(.+)获胜，已返回大厅$/);
   if (ended) {
     const seat = ended[1] === "左翼舰队" ? fleetSideLabel("A") : ended[1] === "右翼舰队" ? fleetSideLabel("B") : ended[1];

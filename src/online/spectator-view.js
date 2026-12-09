@@ -466,7 +466,7 @@ export function createSpectatorView(battleView, { onInspectSeat = null } = {}) {
     const player = room?.players?.find((row) => row.seat === seat);
     const team = entry.team || teamBySeatStrict(state, seat);
     const rawName = player?.name || team?.name;
-    const displayName = player?.isBot ? translateServerText("统合思念体AI") : rawName || "—";
+    const displayName = player?.isBot ? translateServerText(rawName || "统合思念体AI") : rawName || "—";
     // 用户昵称只能写入文本节点，不能解释为 HTML。
     const heading = panel.querySelector("h2");
     heading.textContent = displayName;
@@ -475,16 +475,18 @@ export function createSpectatorView(battleView, { onInspectSeat = null } = {}) {
       sideBadge.hidden = !multi || !entry.sideId;
       sideBadge.textContent = entry.sideId ? sideLabel(entry.sideId) : "";
     }
+    const isOccupied = Boolean(player?.playerId || player?.isBot);
+    const isReady = Boolean(player?.isBot || player?.ready);
     panel.querySelector(".spectator-bot").hidden = !player?.isBot;
-    panel.dataset.ready = String(Boolean(preparing && player?.ready));
+    panel.dataset.ready = String(Boolean(preparing && isReady));
     const aliveCount = team ? SLOTS.filter((slot) => team.ships?.[slot]?.alive).length : 0;
     panel.querySelector(".spectator-survivors").textContent = preparing
-      ? (player?.playerId ? t("选手") : t("空位"))
+      ? (isOccupied ? (player?.isBot ? t("AI") : t("选手")) : t("空位"))
       : team
         ? t("存活 {count}/3", { count: aliveCount })
         : "—";
     panel.querySelector(".spectator-formation").textContent = preparing
-      ? (player?.playerId ? player.ready ? t("已就绪") : t("未就绪") : t("等待加入"))
+      ? (isOccupied ? (isReady ? t("已就绪") : t("未就绪")) : t("等待加入"))
       : team
         ? splitLabel(team.splitLevel)
         : "—";
@@ -494,7 +496,7 @@ export function createSpectatorView(battleView, { onInspectSeat = null } = {}) {
       const tabName = tab.querySelector(".spectator-tab-name");
       if (tabName && tabName.textContent !== displayName) tabName.textContent = displayName;
       const tabCount = tab.querySelector(".spectator-tab-count");
-      const countText = team ? `${aliveCount}/3` : (player?.playerId ? (player.ready ? "✓" : "…") : "—");
+      const countText = team ? `${aliveCount}/3` : (isOccupied ? (isReady ? "✓" : "…") : "—");
       if (tabCount && tabCount.textContent !== countText) tabCount.textContent = countText;
       tab.classList.toggle("is-eliminated", Boolean(team && aliveCount === 0));
     }
