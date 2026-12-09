@@ -561,7 +561,7 @@ async function websocketIntegrationChecks() {
     assert.ok(Array.isArray(ownerConnected.roomFeatures) && ownerConnected.roomFeatures.includes("bot_fill_v1"), "connected 必须声明 bot_fill_v1");
     assert.ok(ownerConnected.roomFeatures.includes("bot_difficulty_v1"), "connected 必须声明 bot_difficulty_v1");
 
-    const { client: member } = await connectClient("成员");
+    const { client: member, connected: memberConnected } = await connectClient("成员");
     const { client: legacyClient } = await connectClient("旧端", { rulesetVersion: "" });
 
     // 2. 多席 mode: "ai" 仍被拒绝
@@ -740,14 +740,35 @@ async function websocketIntegrationChecks() {
     soloAi.send({ type: "create_room", visibility: "public", mode: "ai", formatId: "duel" });
     assert.equal((await soloAi.waitFor((m) => m.type === "error", "旧 AI 房配额拒绝")).code, "server_ai_seat_limit");
 
-    // 6. 普通 2v2 房所有真人离开 -> 即使仍有 Bot 也关闭房间；比赛房主持仍在且含 AI 则继续，主持离开才关闭
+    // 6. 普通 2v2 房房主离开后若仍有真人在场则继续运行并转移房主；全部真人离开后即使仍有 Bot 也关闭并释放配额
+    member.clearMessages();
     owner.send({ type: "leave_room" });
-    await delay(50);
-    // 成员仍在运行中，房间继续
-    assert.equal(duelRunning.room.status, "running");
+    const memberAfterOwnerLeft = await member.waitFor(
+      (m) => m.type === "room_state"
+        && m.room?.roomId === roomId2v2
+        && m.room?.status === "running"
+        && m.room?.ownerId === memberConnected.playerId,
+      "房主离开后普通 2v2 房应继续运行并将房主转移给剩余成员",
+    );
+    const p1RowAfterOwnerLeft = memberAfterOwnerLeft.room.players.find((p) => p.seat === "P1");
+    assert.equal(p1RowAfterOwnerLeft?.connected, false, "离房房主席位应标记为已离线");
+    assert.equal(
+      memberAfterOwnerLeft.room.players.filter((p) => p.isBot && p.connected).length,
+      2,
+      "2v2 房内 Bot 席位应保持在线运行",
+    );
+
+    member.clearMessages();
     member.send({ type: "leave_room" });
-    await delay(80);
-    // 此时 2v2 普通房无真人，配额已释放 2 席；主持离开比赛房，比赛房关闭
+    await member.waitFor((m) => m.type === "lobby", "最后一名真人离开 2v2 房返回大厅");
+    // 2v2 普通房无真人应立即关闭并释放 2 席 AI 配额，此时新建旧 AI 房（2+1=3 <= 4）应可成功
+    soloAi.clearMessages();
+    soloAi.send({ type: "create_room", visibility: "public", mode: "ai", formatId: "duel" });
+    await soloAi.waitFor((m) => m.type === "room_state" && m.room?.status === "running", "2v2 释放配额后旧 AI 房应可开局");
+    soloAi.send({ type: "leave_room" });
+    await soloAi.waitFor((m) => m.type === "lobby", "旧 AI 房离开返回大厅");
+
+    // 比赛房主持仍在且含 AI 时持续运行，主持离开才关闭
     host.send({ type: "leave_room" });
     await host.waitFor((m) => m.type === "lobby", "主持离开返回大厅");
     await delay(80);

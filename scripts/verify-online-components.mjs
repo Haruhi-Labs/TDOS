@@ -885,6 +885,29 @@ console.log("多舰队快照传输协议校验与异常拒绝边界通过。");
   assert.equal(memberCapsWithDiff.canManageDifficulty, false, "非房主不得修改 AI 难度");
   assert.equal(memberCapsWithDiff.aiDifficulty, "hard");
 
+  const incompatibleWithDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "easy" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1", BOT_DIFFICULTY_FEATURE],
+    compatible: false,
+  });
+  assert.equal(incompatibleWithDiff.supported, false, "规则不兼容时不得开放 AI 管理能力");
+  assert.equal(incompatibleWithDiff.canManage, false);
+  assert.equal(incompatibleWithDiff.canManageDifficulty, false);
+  assert.equal(incompatibleWithDiff.supportsDifficulty, true, "规则不兼容时仍应按服务端能力只读反映房间当前难度");
+  assert.equal(incompatibleWithDiff.aiDifficulty, "easy");
+
+  const legacyOnlyFillWithUnexpectedDiff = resolveBotFillCapabilities({
+    room: { ...mixed2v2Room, aiDifficulty: "easy" },
+    isOwner: true,
+    isHost: false,
+    roomFeatures: ["bot_fill_v1"],
+    compatible: true,
+  });
+  assert.equal(legacyOnlyFillWithUnexpectedDiff.supportsDifficulty, false);
+  assert.equal(legacyOnlyFillWithUnexpectedDiff.aiDifficulty, "master", "服务端不支持难度选择时 aiDifficulty 应回落默认极限以保证标题与描述一致");
+
   assert.equal(resolveBotFillCapabilities({
     room: { ...mixed2v2Room, status: "countdown" },
     isOwner: true,
@@ -912,7 +935,7 @@ console.log("多舰队快照传输协议校验与异常拒绝边界通过。");
     setLocale("zh-CN");
     assert.equal(translateServerText("统合思念体AI P3"), "统合思念体AI P3");
     assert.equal(aiDifficultyMeta("master").label, "极限");
-    assert.equal(aiDifficultyMeta("easy").sub, "敌方数值 ×0.8 · 反应迟钝");
+    assert.equal(aiDifficultyMeta("easy").sub, "AI 舰队数值 ×0.8 · 反应迟钝");
     assert.equal(t("AI 难度：极限（固定）"), "AI 难度：极限（固定）");
     setLocale("en");
     assert.equal(translateServerText("统合思念体AI P3"), "Data Overmind AI P3");
@@ -920,7 +943,7 @@ console.log("多舰队快照传输协议校验与异常拒绝边界通过。");
     assert.equal(translateServerText("服务器AI席位容量已满", "server_ai_seat_limit"), "Server AI seat capacity limit reached");
     assert.equal(translateServerText("无效的AI难度", "invalid_bot_difficulty"), "Invalid AI difficulty");
     assert.equal(aiDifficultyMeta("master").label, "Master");
-    assert.equal(aiDifficultyMeta("normal").sub, "Enemy stats ×1.0 · Standard reactions");
+    assert.equal(aiDifficultyMeta("normal").sub, "AI fleet stats ×1.0 · Standard reactions");
     setLocale("ja");
     assert.equal(translateServerText("统合思念体AI P3"), "統合思念体AI P3");
     assert.equal(translateServerText("只有房主可以管理AI席位", "bot_manage_owner_only"), "ルーム主のみAI席を管理できます");

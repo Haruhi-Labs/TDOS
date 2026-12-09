@@ -16,10 +16,10 @@ export const BOT_FILL_FEATURE = "bot_fill_v1";
 export const BOT_DIFFICULTY_FEATURE = "bot_difficulty_v1";
 
 export const AI_DIFFICULTY_OPTIONS = Object.freeze([
-  Object.freeze({ key: "easy", label: "简单", sub: "敌方数值 ×0.8 · 反应迟钝" }),
-  Object.freeze({ key: "normal", label: "普通", sub: "敌方数值 ×1.0 · 标准反应" }),
-  Object.freeze({ key: "hard", label: "困难", sub: "敌方数值 ×1.2 · 反应敏捷" }),
-  Object.freeze({ key: "master", label: "极限", sub: "敌方数值 ×1.2 · 最快反应与智能集火" }),
+  Object.freeze({ key: "easy", label: "简单", sub: "AI 舰队数值 ×0.8 · 反应迟钝" }),
+  Object.freeze({ key: "normal", label: "普通", sub: "AI 舰队数值 ×1.0 · 标准反应" }),
+  Object.freeze({ key: "hard", label: "困难", sub: "AI 舰队数值 ×1.2 · 反应敏捷" }),
+  Object.freeze({ key: "master", label: "极限", sub: "AI 舰队数值 ×1.2 · 最快反应与智能集火" }),
 ]);
 
 export function resolveAiDifficultyKey(level) {
@@ -307,19 +307,21 @@ export function resolveBotFillCapabilities({
   const serverSupportsBotDifficulty = Array.isArray(roomFeatures) && roomFeatures.includes(BOT_DIFFICULTY_FEATURE);
   const isTournament = Boolean(room?.kind === "tournament");
   const roomTypeSupportsFill = isTournament ? true : Boolean(startState.isMultiFleet);
-  const supported = Boolean(
+  const serverSupportsRoomFill = Boolean(
     room
-    && compatible
     && serverSupportsBotFill
     && format?.supportsAiFill
     && roomTypeSupportsFill,
   );
+  const supported = Boolean(serverSupportsRoomFill && compatible);
   const locked = Boolean(room && room.status !== "waiting");
   const isManager = isTournament ? Boolean(isHost) : Boolean(isOwner && !isHost);
   const canManage = Boolean(supported && isManager && !locked);
-  const supportsDifficulty = Boolean(supported && serverSupportsBotDifficulty);
+  const supportsDifficulty = Boolean(serverSupportsRoomFill && serverSupportsBotDifficulty);
   const canManageDifficulty = Boolean(canManage && serverSupportsBotDifficulty);
-  const aiDifficulty = resolveAiDifficultyKey(room?.aiDifficulty);
+  const aiDifficulty = supportsDifficulty
+    ? resolveAiDifficultyKey(room?.aiDifficulty)
+    : DEFAULT_AI_DIFFICULTY;
   const hasEmptySeat = startState.occupiedCount < startState.capacity;
 
   return Object.freeze({

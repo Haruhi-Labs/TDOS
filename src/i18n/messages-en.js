@@ -1046,6 +1046,10 @@ export const EN_MESSAGES = {
     "AI 难度": "AI Difficulty",
     "AI 难度：{difficulty}": "AI Difficulty: {difficulty}",
     "AI 难度：极限（固定）": "AI Difficulty: Master (Fixed)",
+    "AI 舰队数值 ×0.8 · 反应迟钝": "AI fleet stats ×0.8 · Slow reactions",
+    "AI 舰队数值 ×1.0 · 标准反应": "AI fleet stats ×1.0 · Standard reactions",
+    "AI 舰队数值 ×1.2 · 反应敏捷": "AI fleet stats ×1.2 · Fast reactions",
+    "AI 舰队数值 ×1.2 · 最快反应与智能集火": "AI fleet stats ×1.2 · Fastest reactions and smart focus fire",
     "真人 {humans} · AI {bots}": "Human {humans} · AI {bots}",
     "目标阵营已满，请先移除 AI 或等待空位": "Target side is full; remove an AI or wait for an open seat first",
 };

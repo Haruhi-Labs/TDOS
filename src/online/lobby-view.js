@@ -186,16 +186,22 @@ export function createOnlineLobbyView({
             optNode.textContent = t(option.label);
             diffSelect.append(optNode);
           }
-          diffSelect.value = botCaps.aiDifficulty;
-          diffSelect.addEventListener("change", () => {
-            onSetBotDifficulty(diffSelect.value);
-          });
+          const authoritativeDifficulty = botCaps.aiDifficulty;
+          diffSelect.value = authoritativeDifficulty;
           diffDropdown.append(diffSelect);
           stagingDropdownAbort = new AbortController();
-          enhanceCustomSelect(diffDropdown, {
+          const diffDropdownApi = enhanceCustomSelect(diffDropdown, {
             signal: stagingDropdownAbort.signal,
             listId: "staging-bot-difficulty-options",
             optionIdPrefix: "staging-bot-difficulty-option",
+          });
+          diffSelect.addEventListener("change", () => {
+            const requested = diffSelect.value;
+            if (requested === authoritativeDifficulty) return;
+            // 仅提交意图，恢复当前权威显示值，避免被限流或拒绝时界面与服务端状态失步。
+            diffSelect.value = authoritativeDifficulty;
+            diffDropdownApi?.sync();
+            onSetBotDifficulty(requested);
           });
           diffField.append(diffText, diffDropdown);
           botActions.append(diffField);
@@ -405,6 +411,7 @@ export function createOnlineLobbyView({
   function updateRoomSummary() {
     const context = getContext();
     if (!context.room) {
+      clearStagingDropdown();
       ui.roomSummary.textContent = t("未进入房间");
       ui.leaveRoomBtn.disabled = true;
       if (ui.roomStagingPanel) {

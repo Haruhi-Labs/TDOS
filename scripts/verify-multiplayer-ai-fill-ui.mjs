@@ -127,11 +127,14 @@ async function startLegacyWsMock() {
               { seat: "P4", sideId: "side2", playerId: null, name: "空位", isBot: false, ready: false, connected: false },
             ],
           },
-          seat: "P1",
-          sideId: "side1",
-          spectating: false,
-          isHost: false,
-          isOwner: true,
+          self: {
+            playerId: "legacy-player-1",
+            seat: "P1",
+            sideId: "side1",
+            spectating: false,
+            isHost: false,
+            isOwner: true,
+          },
         }));
       }
     });
@@ -162,7 +165,10 @@ async function openClient(browser, baseUrl, wsUrl, { name, locale = "zh-CN", mob
     window.WebSocket = class extends NativeSocket {
       constructor(...args) {
         super(...args);
-        window.__aiFillTestSocket = this;
+        const url = String(args[0] || "");
+        if (!url.includes("?token=")) {
+          window.__aiFillTestSocket = this;
+        }
       }
     };
   }, locale);
@@ -170,8 +176,27 @@ async function openClient(browser, baseUrl, wsUrl, { name, locale = "zh-CN", mob
   const page = await context.newPage();
   const incoming = [];
   const outgoing = [];
+  const gameSocketUrls = [];
+  const viteOrigin = new URL(baseUrl);
   page.on("pageerror", (error) => errors.push(`[${name}] ${error.message}`));
   page.on("websocket", (socket) => {
+    const socketUrl = socket.url();
+    let parsed = null;
+    try {
+      parsed = new URL(socketUrl);
+    } catch {
+      parsed = null;
+    }
+    const isViteInternal = Boolean(
+      parsed
+      && parsed.host === viteOrigin.host
+      && parsed.pathname === "/"
+      && parsed.searchParams.has("token"),
+    );
+    if (isViteInternal) {
+      return;
+    }
+    gameSocketUrls.push(socketUrl);
     socket.on("framereceived", (frame) => {
       incoming.push(JSON.parse(String(frame.payload)));
     });
@@ -182,6 +207,14 @@ async function openClient(browser, baseUrl, wsUrl, { name, locale = "zh-CN", mob
 
   await page.goto(`${baseUrl}/online?ws=${encodeURIComponent(wsUrl)}`, { waitUntil: "networkidle" });
   await until(() => outgoing.some((m) => m.type === "protocol_hello"), `${name} 完成能力握手`);
+  assert.ok(gameSocketUrls.length > 0, `${name} 必须建立至少一条游戏 WebSocket 连接`);
+  for (const actualUrl of gameSocketUrls) {
+    assert.equal(
+      actualUrl.replace(/\/$/, ""),
+      wsUrl.replace(/\/$/, ""),
+      `${name} 必须连接到本次隔离启动的测试服务（实际：${actualUrl}，期望：${wsUrl}）`,
+    );
+  }
   await page.locator("#playerNameInput").fill(name);
   await page.locator("#applyNameBtn").click();
   return {
@@ -209,21 +242,35 @@ async function assertNoOverflow(page, label) {
   );
 }
 
-const server = await startIsolatedServer();
-const legacyServer = await startLegacyWsMock();
-const vite = await createServer({
-  root,
-  server: { host: "127.0.0.1", port: 0, strictPort: false },
-  logLevel: "silent",
-});
-await vite.listen();
-const viteAddress = vite.httpServer.address();
-const baseUrl = `http://127.0.0.1:${viteAddress.port}`;
-const browser = await chromium.launch({ headless: true });
+let server = null;
+let legacyServer = null;
+let vite = null;
+let browser = null;
 const errors = [];
 let mixedRoom;
 
 try {
+  server = await startIsolatedServer();
+  legacyServer = await startLegacyWsMock();
+  // 显式关闭仓库默认 Vite 配置、代理与 HMR，分配独立端口并清除 staging 渠道环境变量，防止宿主机配置把流量路由到本机其他端口。
+  delete process.env.VITE_DEPLOY_CHANNEL;
+  delete process.env.VITE_BASE;
+  const vitePort = await allocatePort();
+  vite = await createServer({
+    root,
+    configFile: false,
+    envFile: false,
+    base: "/",
+    appType: "spa",
+    publicDir: "public",
+    server: { host: "127.0.0.1", port: vitePort, strictPort: true, proxy: {}, hmr: false },
+    logLevel: "silent",
+  });
+  await vite.listen();
+  const viteAddress = vite.httpServer.address();
+  const baseUrl = `http://127.0.0.1:${viteAddress.port}`;
+  browser = await chromium.launch({ headless: true });
+
   // 场景 1：旧版服务端（无 roomFeatures）与断连重置校验
   {
     const legacyClient = await openClient(browser, baseUrl, legacyServer.wsUrl, {
@@ -233,10 +280,21 @@ try {
     await legacyClient.page.locator("#roomFormatSelect").selectOption("2v2");
     await legacyClient.page.locator("#createPublicBtn").click();
     await legacyClient.page.locator('.staging-seat-row[data-seat="P1"]').waitFor({ state: "visible" });
+    await legacyClient.page.locator('[data-room-action="start"]').waitFor({ state: "visible" });
     assert.equal(
       await legacyClient.page.locator('[data-room-action="fill-bots"]').count(),
       0,
-      "服务端缺少 roomFeatures 时不得显示 AI 填充控件",
+      "服务端缺少 roomFeatures 时即使已获房主权限也不得显示 AI 填充控件",
+    );
+    assert.equal(
+      await legacyClient.page.locator('[data-room-action="add-bot"]').count(),
+      0,
+      "服务端缺少 roomFeatures 时不得显示逐席添加 AI 按钮",
+    );
+    assert.equal(
+      await legacyClient.page.locator('[data-room-action="set-bot-difficulty"]').count(),
+      0,
+      "服务端缺少 roomFeatures 时不得显示 AI 难度选择器",
     );
     await legacyClient.close();
   }
@@ -313,7 +371,7 @@ try {
       () => member.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI 难度：简单")),
       "成员等待室同步显示 AI 难度：简单",
     );
-    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "敌方数值 ×0.8 · 反应迟钝");
+    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "AI 舰队数值 ×0.8 · 反应迟钝");
 
     // 房主点击填满 AI（含重复点击幂等校验）
     const fillBtn = owner.page.locator('[data-room-action="fill-bots"]');
@@ -395,7 +453,14 @@ try {
       () => hostEn.page.locator(".tournament-bot-meta").textContent().then((text) => text.includes("AI Difficulty: Normal")),
       "英文比赛准备台同步显示 AI Difficulty: Normal",
     );
-    assert.equal(await hostEn.page.locator(".tournament-bot-desc").textContent(), "Enemy stats ×1.0 · Standard reactions");
+    assert.equal(await hostEn.page.locator(".tournament-bot-desc").textContent(), "AI fleet stats ×1.0 · Standard reactions");
+    // 验证主持人键盘聚焦席位按钮跨过心跳（>1.2s）后焦点不会因 pong 刷新丢失
+    const p1SeatBtn = hostEn.page.locator('button[data-tournament="seat-bot"][data-seat="P1"]');
+    await p1SeatBtn.focus();
+    const pongBefore = hostEn.incoming.filter((m) => m.type === "pong").length;
+    await until(() => hostEn.incoming.filter((m) => m.type === "pong").length > pongBefore, "比赛准备台收到下一次心跳 pong");
+    const focusedSeat = await hostEn.page.evaluate(() => document.activeElement?.getAttribute?.("data-seat") || "");
+    assert.equal(focusedSeat, "P1", "心跳刷新不得销毁主持人当前聚焦的席位按钮");
     await hostEn.page.locator('[data-tournament="fill-bots"]').click();
 
     await until(
@@ -454,7 +519,7 @@ try {
       () => ffaHostJa.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI難易度：難しい")),
       "日文 FFA 等待室同步显示 AI難易度：難しい",
     );
-    assert.equal(await ffaHostJa.page.locator(".staging-bot-desc").textContent(), "敵能力 ×1.2 ・ 俊敏な反応");
+    assert.equal(await ffaHostJa.page.locator(".staging-bot-desc").textContent(), "AI艦隊能力 ×1.2 ・ 俊敏な反応");
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P2"]').click();
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P3"]').click();
     await ffaHostJa.page.locator('.staging-seat-row[data-seat="P3"][data-bot="true"]').waitFor({ state: "visible" });
@@ -555,8 +620,8 @@ try {
   assert.deepEqual(errors, [], `AI 填充 UI 测试出现页面异常：${errors.join(" | ")}`);
   console.log("AI 填充 UI 端到端验收通过：旧端兼容、四种格式、真人淘汰与 Bot 结算、三语和窄屏均正常。");
 } finally {
-  await browser.close();
-  await vite.close();
-  await legacyServer.close();
-  await server.close();
+  if (browser) await browser.close();
+  if (vite) await vite.close();
+  if (legacyServer) await legacyServer.close();
+  if (server) await server.close();
 }

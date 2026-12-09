@@ -63,6 +63,10 @@ export function createTournamentView(battleView, {
   const errorMessage = panel.querySelector(".tournament-error");
   let activeRoomId = null;
   let ready = false;
+  let authoritativeDifficulty = "master";
+  let lastDifficultyOptionsSignature = "";
+  let lastSideActionsSignature = "";
+  let lastBotSeatsSignature = "";
   function showError(message) {
     errorMessage.textContent = message;
   }
@@ -71,8 +75,37 @@ export function createTournamentView(battleView, {
   }
   loadoutButton.addEventListener("click", onAction(onLoadout), { signal: events.signal });
   readyButton.addEventListener("click", onAction(() => onReady(!ready)), { signal: events.signal });
-  botDifficultySelect.addEventListener("change", onAction(() => onSetBotDifficulty(botDifficultySelect.value)), { signal: events.signal });
+  botDifficultySelect.addEventListener("change", () => {
+    const requested = botDifficultySelect.value;
+    if (requested === authoritativeDifficulty) return;
+    showError("");
+    // 仅提交意图，恢复当前权威显示值，避免被限流或拒绝时界面与服务端状态失步。
+    botDifficultySelect.value = authoritativeDifficulty;
+    botDifficultyDropdown?.sync();
+    onSetBotDifficulty(requested);
+  }, { signal: events.signal });
   fillBotsButton.addEventListener("click", onAction(onFillBots), { signal: events.signal });
+  sideActions.addEventListener("click", (event) => {
+    const button = event.target instanceof Element
+      ? event.target.closest('button[data-tournament="switch-side"]')
+      : null;
+    if (!button || button.disabled || !sideActions.contains(button)) return;
+    const side = button.dataset.side;
+    if (!side) return;
+    showError("");
+    onSetSide(side);
+  }, { signal: events.signal });
+  botSeats.addEventListener("click", (event) => {
+    const button = event.target instanceof Element
+      ? event.target.closest('button[data-tournament="seat-bot"]')
+      : null;
+    if (!button || button.disabled || !botSeats.contains(button)) return;
+    const seatKey = button.dataset.seat;
+    const action = button.dataset.botAction;
+    if (!seatKey || (action !== "add" && action !== "remove")) return;
+    showError("");
+    onSetSeatBot(seatKey, action === "add");
+  }, { signal: events.signal });
   startButton.addEventListener("click", onAction(onStart), { signal: events.signal });
 
   function update({ room, seat, sideId = null, isHost, connected, compatible, roomFeatures = [] }) {
@@ -112,25 +145,36 @@ export function createTournamentView(battleView, {
     readyButton.disabled = !connected || !compatible;
     loadoutButton.disabled = !connected || !compatible;
 
-    sideActions.innerHTML = "";
     const showSideSwitch = Boolean(canActAsPlayer && startState.format?.allowSideSwitch);
     sideActions.hidden = !showSideSwitch;
     if (showSideSwitch) {
+      const sideSpecs = [];
       for (let index = 0; index < startState.sides.length; index += 1) {
         const side = startState.sides[index];
         if (side.sideId === currentSideId) continue;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.dataset.tournament = "switch-side";
-        button.dataset.side = side.sideId;
-        button.textContent = t("切换到{side}", { side: sideLabel(side.sideId, index) });
-        button.disabled = !connected || !compatible || !side.hasEmptySeat;
-        if (!side.hasEmptySeat) {
-          button.title = t("目标阵营已满，请先移除 AI 或等待空位");
-        }
-        button.addEventListener("click", onAction(() => onSetSide(side.sideId)), { signal: events.signal });
-        sideActions.append(button);
+        const disabled = !connected || !compatible || !side.hasEmptySeat;
+        const label = t("切换到{side}", { side: sideLabel(side.sideId, index) });
+        const title = !side.hasEmptySeat ? t("目标阵营已满，请先移除 AI 或等待空位") : "";
+        sideSpecs.push({ sideId: side.sideId, disabled, label, title });
       }
+      const sideSig = sideSpecs.map((spec) => `${spec.sideId}|${spec.disabled ? 1 : 0}|${spec.label}|${spec.title}`).join("\u0001");
+      if (sideSig !== lastSideActionsSignature) {
+        lastSideActionsSignature = sideSig;
+        sideActions.innerHTML = "";
+        for (const spec of sideSpecs) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.tournament = "switch-side";
+          button.dataset.side = spec.sideId;
+          button.textContent = spec.label;
+          button.disabled = spec.disabled;
+          if (spec.title) button.title = spec.title;
+          sideActions.append(button);
+        }
+      }
+    } else if (lastSideActionsSignature !== "") {
+      lastSideActionsSignature = "";
+      sideActions.innerHTML = "";
     }
 
     const botCaps = resolveBotFillCapabilities({
@@ -139,6 +183,7 @@ export function createTournamentView(battleView, {
       roomFeatures,
       compatible,
     });
+    authoritativeDifficulty = botCaps.aiDifficulty;
     const showBotMeta = Boolean(botCaps.supported || startState.botCount > 0);
     const diffMeta = aiDifficultyMeta(botCaps.aiDifficulty);
     botMeta.hidden = !showBotMeta;
@@ -157,7 +202,6 @@ export function createTournamentView(battleView, {
       botDesc.textContent = "";
     }
 
-    botSeats.innerHTML = "";
     const showBotControls = Boolean(botCaps.canManage);
     botControls.hidden = !showBotControls;
     const showBotDifficulty = Boolean(botCaps.canManageDifficulty);
@@ -166,12 +210,20 @@ export function createTournamentView(battleView, {
       botDifficultyLabel.textContent = t("AI 难度");
       botDifficultySelect.setAttribute("aria-label", t("AI 难度"));
       botDifficultySelect.title = diffMeta.sub;
-      botDifficultySelect.innerHTML = "";
-      for (const option of AI_DIFFICULTY_OPTIONS) {
-        const optNode = document.createElement("option");
-        optNode.value = option.key;
-        optNode.textContent = t(option.label);
-        botDifficultySelect.append(optNode);
+      const optionSpecs = AI_DIFFICULTY_OPTIONS.map((option) => ({
+        key: option.key,
+        label: t(option.label),
+      }));
+      const optionsSig = optionSpecs.map((option) => `${option.key}:${option.label}`).join("\u0001");
+      if (optionsSig !== lastDifficultyOptionsSignature) {
+        lastDifficultyOptionsSignature = optionsSig;
+        botDifficultySelect.innerHTML = "";
+        for (const option of optionSpecs) {
+          const optNode = document.createElement("option");
+          optNode.value = option.key;
+          optNode.textContent = option.label;
+          botDifficultySelect.append(optNode);
+        }
       }
       botDifficultySelect.value = botCaps.aiDifficulty;
       botDifficultySelect.disabled = !connected || !compatible;
@@ -181,29 +233,62 @@ export function createTournamentView(battleView, {
     }
     if (showBotControls) {
       fillBotsButton.disabled = !connected || !compatible || !botCaps.hasEmptySeat;
+      const seatSpecs = [];
       for (const side of startState.sides) {
         for (const entry of side.entries) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "tournament-bot-seat-btn";
-          btn.dataset.tournament = "seat-bot";
-          btn.dataset.seat = entry.seat;
           if (entry.playerId) {
-            btn.disabled = true;
-            btn.dataset.botAction = "human";
-            btn.textContent = `${entry.seat} · ${t("真人")}`;
+            seatSpecs.push({
+              seat: entry.seat,
+              action: "human",
+              disabled: true,
+              label: `${entry.seat} · ${t("真人")}`,
+            });
           } else {
-            const enable = !entry.isBot;
-            btn.disabled = !connected || !compatible;
-            btn.dataset.botAction = entry.isBot ? "remove" : "add";
-            btn.textContent = entry.isBot
-              ? `${entry.seat} · ${t("移除 AI")}`
-              : `${entry.seat} · ${t("添加 AI")}`;
-            btn.addEventListener("click", onAction(() => onSetSeatBot(entry.seat, enable)), { signal: events.signal });
+            seatSpecs.push({
+              seat: entry.seat,
+              action: entry.isBot ? "remove" : "add",
+              disabled: !connected || !compatible,
+              label: entry.isBot
+                ? `${entry.seat} · ${t("移除 AI")}`
+                : `${entry.seat} · ${t("添加 AI")}`,
+            });
           }
-          botSeats.append(btn);
         }
       }
+      const seatSig = seatSpecs.map((spec) => `${spec.seat}|${spec.action}|${spec.disabled ? 1 : 0}|${spec.label}`).join("\u0001");
+      if (seatSig !== lastBotSeatsSignature) {
+        lastBotSeatsSignature = seatSig;
+        // 按席位复用已有按钮，避免心跳刷新或状态变更时打断主持人键盘焦点。
+        const existingBySeat = new Map(
+          Array.from(botSeats.querySelectorAll('button[data-tournament="seat-bot"]'))
+            .map((btn) => [btn.dataset.seat, btn]),
+        );
+        const keepSeats = new Set(seatSpecs.map((spec) => spec.seat));
+        for (const [seatKey, btn] of existingBySeat.entries()) {
+          if (!keepSeats.has(seatKey)) btn.remove();
+        }
+        seatSpecs.forEach((spec, index) => {
+          let btn = existingBySeat.get(spec.seat);
+          if (!btn) {
+            btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "tournament-bot-seat-btn";
+            btn.dataset.tournament = "seat-bot";
+            btn.dataset.seat = spec.seat;
+          }
+          btn.disabled = spec.disabled;
+          btn.dataset.botAction = spec.action;
+          if (btn.textContent !== spec.label) {
+            btn.textContent = spec.label;
+          }
+          if (botSeats.children[index] !== btn) {
+            botSeats.insertBefore(btn, botSeats.children[index] || null);
+          }
+        });
+      }
+    } else if (lastBotSeatsSignature !== "") {
+      lastBotSeatsSignature = "";
+      botSeats.innerHTML = "";
     }
 
     startButton.hidden = !isHost;

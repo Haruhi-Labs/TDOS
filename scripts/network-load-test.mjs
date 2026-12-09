@@ -546,7 +546,7 @@ async function runSingleScenario({
           return client;
         },
       );
-      rooms.push({ players, host, spectators, roomId: null });
+      rooms.push({ players, host, spectators, roomId: null, botLoadouts: [] });
       clients.push(...players, ...(host ? [host] : []), ...spectators);
     }
 
@@ -612,11 +612,14 @@ async function runSingleScenario({
 
         if (aiFillMode && expectedAiSeatsPerRoom > 0) {
           owner.send({ type: "fill_bots" });
-          await owner.waitFor(
+          const filledRoomState = await owner.waitFor(
             (message) => message.type === "room_state"
               && message.room?.roomId === room.roomId
               && (message.room.players || []).filter((row) => row.isBot).length === expectedAiSeatsPerRoom,
           );
+          room.botLoadouts = (filledRoomState.room.players || [])
+            .filter((row) => row.isBot)
+            .map((row) => ({ seat: row.seat, loadout: row.loadout || null }));
         }
 
         if (formatId !== "duel" || isTournamentHost) {
@@ -742,7 +745,11 @@ async function runSingleScenario({
         spectators: roomCount * (spectatorsPerRoom + (isTournamentHost ? 1 : 0)),
         totalConnections: clients.length,
         durationSeconds,
-        denseRoles,
+        denseRoles: Boolean(denseRoles && actualHumanPlayers > 0),
+        botLoadoutMode: aiFillMode && expectedAiSeatsPerRoom > 0 ? "random_bot_loadout" : "none",
+        ...(aiFillMode && expectedAiSeatsPerRoom > 0
+          ? { botLoadouts: rooms.map((room) => room.botLoadouts) }
+          : {}),
         radarLoadout: radarLoadoutEnabled,
         tickBudgetMs: 33.33,
       },
@@ -816,7 +823,7 @@ async function main() {
         humanPlayersPerRoom: 0,
         spectatorsPerRoom: 2,
         durationSeconds: duration,
-        denseRoles: true,
+        denseRoles: false,
         aiFillMode: true,
         roomKind: "tournament",
         forceLocalServer: true,
@@ -828,7 +835,7 @@ async function main() {
         humanPlayersPerRoom: 0,
         spectatorsPerRoom: 2,
         durationSeconds: duration,
-        denseRoles: true,
+        denseRoles: false,
         aiFillMode: true,
         roomKind: "tournament",
         forceLocalServer: true,
