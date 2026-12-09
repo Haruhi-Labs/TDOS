@@ -262,6 +262,12 @@ export function syncMobileHud(ui, own, opts = {}) {
   syncThrottleGearControls(ui, selected?.throttle);
 }
 
+function setTextIfChanged(element, next) {
+  if (element && element.textContent !== next) {
+    element.textContent = next;
+  }
+}
+
 // 全队舰况：逐舰刷新血/能量条 + 状态，并高亮当前选中舰
 export function renderFleetRoster(ui, own, opts = {}) {
   const { selectedShipKey } = opts;
@@ -276,20 +282,20 @@ export function renderFleetRoster(ui, own, opts = {}) {
     renderCommandShip(cell.row, ship, cell.key, own, opts.portraitColor);
     if (!ship) {
       cell.row.classList.add("gone");
-      cell.name.textContent = fleetSlotLabel(cell.key);
-      cell.state.textContent = "—";
+      setTextIfChanged(cell.name, fleetSlotLabel(cell.key));
+      setTextIfChanged(cell.state, "—");
       cell.state.classList.remove("danger");
-      cell.hullFill.style.width = "0%";
-      cell.enFill.style.width = "0%";
-      cell.hullPct.textContent = "—";
-      cell.enPct.textContent = "—";
+      if (cell.hullFill.style.width !== "0%") cell.hullFill.style.width = "0%";
+      if (cell.enFill.style.width !== "0%") cell.enFill.style.width = "0%";
+      setTextIfChanged(cell.hullPct, "—");
+      setTextIfChanged(cell.enPct, "—");
       continue;
     }
     const dead = !ship.alive;
     const hull = dead ? 0 : Math.max(0, Math.round((Number(ship.hp) / Math.max(1, Number(ship.maxHp))) * 100));
     const energy = energyPercentForShip(ship);
     cell.row.classList.toggle("gone", dead);
-    cell.name.textContent = `${fleetSlotLabel(cell.key)} ${shipCharacterName(ship)}`;
+    setTextIfChanged(cell.name, `${fleetSlotLabel(cell.key)} ${shipCharacterName(ship)}`);
     let state = "";
     if (dead) {
       state = `✖ ${t("阵亡")}`;
@@ -302,13 +308,15 @@ export function renderFleetRoster(ui, own, opts = {}) {
     } else if (cell.key !== "main" && ship.attached === false) {
       state = t("分离中");
     }
-    cell.state.textContent = state;
+    setTextIfChanged(cell.state, state);
     cell.state.classList.toggle("danger", dead);
-    cell.hullFill.style.width = `${hull}%`;
+    const hullWidth = `${hull}%`;
+    const energyWidth = `${energy}%`;
+    if (cell.hullFill.style.width !== hullWidth) cell.hullFill.style.width = hullWidth;
     cell.hullFill.classList.toggle("low", !dead && hull <= 30);
-    cell.enFill.style.width = `${energy}%`;
-    cell.hullPct.textContent = `${hull}%`;
-    cell.enPct.textContent = `${energy}%`;
+    if (cell.enFill.style.width !== energyWidth) cell.enFill.style.width = energyWidth;
+    setTextIfChanged(cell.hullPct, hullWidth);
+    setTextIfChanged(cell.enPct, energyWidth);
   }
 }
 
@@ -379,67 +387,97 @@ export function renderAllyRoster(ui, battleView, opts = {}) {
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
     const dot = button.querySelector(".ally-fleet-dot");
-    if (dot) dot.style.background = entry.color;
+    if (dot && dot.style.background !== entry.color) dot.style.background = entry.color;
     const nameEl = button.querySelector(".ally-fleet-name");
-    if (nameEl) nameEl.textContent = `${entry.seat} · ${team?.name || entry.seat}`;
+    setTextIfChanged(nameEl, `${entry.seat} · ${team?.name || entry.seat}`);
     const summaryEl = button.querySelector(".ally-fleet-summary");
-    if (summaryEl) summaryEl.textContent = `${aliveCount}/3 · ${hullPct}%`;
+    setTextIfChanged(summaryEl, `${aliveCount}/3 · ${hullPct}%`);
   }
 
   if (!detail) return;
   const inspectedEntry = inspectedSeat ? allyEntries.find((entry) => entry.seat === inspectedSeat) : null;
   if (!inspectedEntry) {
     detail.hidden = true;
-    detail.innerHTML = "";
+    if (detail.childElementCount > 0) detail.innerHTML = "";
     return;
   }
 
   detail.hidden = false;
-  detail.innerHTML = "";
-  const head = document.createElement("div");
-  head.className = "ally-inspect-head";
-  const title = document.createElement("strong");
-  title.textContent = `${inspectedEntry.seat} · ${inspectedEntry.team?.name || inspectedEntry.seat}`;
-  const tag = document.createElement("span");
-  tag.textContent = t("只读");
-  head.append(title, tag);
-  detail.append(head);
-
-  const list = document.createElement("div");
-  list.className = "ally-inspect-ships";
+  const rowSpecs = [];
   for (const slotKey of ["main", "sub1", "sub2"]) {
     const ship = inspectedEntry.team?.ships?.[slotKey];
-    const row = document.createElement("div");
-    row.className = "ally-inspect-ship";
-    row.dataset.slot = slotKey;
     const dead = !ship?.alive;
-    row.classList.toggle("is-destroyed", dead);
-    const left = document.createElement("span");
-    left.textContent = `${fleetSlotLabel(slotKey)} ${ship ? shipCharacterName(ship) : "—"}`;
-    const right = document.createElement("span");
-    if (!ship) {
-      right.textContent = "—";
-    } else if (dead) {
-      right.textContent = t("已击沉");
-    } else {
-      const hpPct = Math.round((Number(ship.hp) / Math.max(1, Number(ship.maxHp))) * 100);
-      right.textContent = `${t("舰体")}${hpPct}% · ${t("能量")}${energyPercentForShip(ship)}%`;
+    let rightText = "—";
+    if (ship) {
+      if (dead) {
+        rightText = t("已击沉");
+      } else {
+        const hpPct = Math.round((Number(ship.hp) / Math.max(1, Number(ship.maxHp))) * 100);
+        rightText = `${t("舰体")}${hpPct}% · ${t("能量")}${energyPercentForShip(ship)}%`;
+      }
     }
-    row.append(left, right);
-    list.append(row);
+    rowSpecs.push({
+      key: `slot:${slotKey}`,
+      slot: slotKey,
+      extraShipId: null,
+      dead,
+      leftText: `${fleetSlotLabel(slotKey)} ${ship ? shipCharacterName(ship) : "—"}`,
+      rightText,
+    });
   }
   for (const extra of inspectedEntry.team?.extraShips || []) {
     if (!extra?.alive) continue;
-    const row = document.createElement("div");
-    row.className = "ally-inspect-ship";
-    row.dataset.extraShipId = String(extra.id ?? "");
-    const left = document.createElement("span");
-    left.textContent = `${t("额外")} ${shipCharacterName(extra)}`;
-    const right = document.createElement("span");
     const hpPct = Math.round((Number(extra.hp) / Math.max(1, Number(extra.maxHp))) * 100);
-    right.textContent = `${t("舰体")}${hpPct}%`;
-    row.append(left, right);
-    list.append(row);
+    rowSpecs.push({
+      key: `extra:${String(extra.id ?? "")}`,
+      slot: null,
+      extraShipId: String(extra.id ?? ""),
+      dead: false,
+      leftText: `${t("额外")} ${shipCharacterName(extra)}`,
+      rightText: `${t("舰体")}${hpPct}%`,
+    });
   }
-  detail.append(list);
+
+  // 复用既有详情节点，避免 10Hz 刷新时反复 innerHTML 清空重建 DOM。
+  let head = detail.querySelector(":scope > .ally-inspect-head");
+  let list = detail.querySelector(":scope > .ally-inspect-ships");
+  if (!head || !list) {
+    detail.innerHTML = "";
+    head = document.createElement("div");
+    head.className = "ally-inspect-head";
+    const title = document.createElement("strong");
+    const tag = document.createElement("span");
+    head.append(title, tag);
+    list = document.createElement("div");
+    list.className = "ally-inspect-ships";
+    detail.append(head, list);
+  }
+  setTextIfChanged(head.children[0], `${inspectedEntry.seat} · ${inspectedEntry.team?.name || inspectedEntry.seat}`);
+  setTextIfChanged(head.children[1], t("只读"));
+
+  const existingRowKeys = Array.from(list.children).map((node) => node.dataset.inspectKey);
+  const rowsChanged = existingRowKeys.length !== rowSpecs.length
+    || existingRowKeys.some((key, index) => key !== rowSpecs[index].key);
+  if (rowsChanged) {
+    list.innerHTML = "";
+    for (const spec of rowSpecs) {
+      const row = document.createElement("div");
+      row.className = "ally-inspect-ship";
+      row.dataset.inspectKey = spec.key;
+      if (spec.slot) row.dataset.slot = spec.slot;
+      if (spec.extraShipId !== null) row.dataset.extraShipId = spec.extraShipId;
+      const left = document.createElement("span");
+      const right = document.createElement("span");
+      row.append(left, right);
+      list.append(row);
+    }
+  }
+  for (let index = 0; index < rowSpecs.length; index += 1) {
+    const spec = rowSpecs[index];
+    const row = list.children[index];
+    if (!row) continue;
+    row.classList.toggle("is-destroyed", spec.dead);
+    setTextIfChanged(row.children[0], spec.leftText);
+    setTextIfChanged(row.children[1], spec.rightText);
+  }
 }

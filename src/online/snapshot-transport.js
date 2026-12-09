@@ -25,6 +25,7 @@ export function createOnlineSnapshotTransport({
   nowMs,
   socketSend,
   updateConnectionUi,
+  updateNetworkReadout = updateConnectionUi,
   log,
   isConnected = () => false,
   onPlayerId = () => {},
@@ -34,6 +35,10 @@ export function createOnlineSnapshotTransport({
 }) {
   // 连接时钟、收包历史与差量基线只由传输模块持有。
   const state = { pendingPings: new Map(), pingTimer: null };
+  let snapshotsView = Object.freeze([]);
+  function invalidateSnapshotsView() {
+    snapshotsView = null;
+  }
 
   function resetConnectionState() {
     state.pingMs = 0;
@@ -60,6 +65,7 @@ export function createOnlineSnapshotTransport({
 
   function resetMatchState() {
     state.snapshots = [];
+    snapshotsView = Object.freeze([]);
     state.latestSnapshot = null;
     state.lastSnapshotTick = 0;
     state.lastSnapshotSeq = 0;
@@ -87,7 +93,7 @@ export function createOnlineSnapshotTransport({
     const minDelay = Math.max(MIN_INTERP_MS, state.snapshotIntervalMs * 1.05);
     const maxDelay = Math.max(MAX_INTERP_MS, state.snapshotIntervalMs * 4.5);
     state.interpDelayMs = clamp(lerp(state.interpDelayMs, target, 0.28), minDelay, maxDelay);
-    updateConnectionUi();
+    updateNetworkReadout();
   }
 
   function sendPingProbe() {
@@ -160,6 +166,7 @@ export function createOnlineSnapshotTransport({
 
     state.jitterMs = lerp(state.jitterMs, Math.max(state.rttVarianceMs, state.snapshotArrivalJitterMs), 0.18);
     updateInterpolationDelay();
+    if (updateNetworkReadout !== updateConnectionUi) updateConnectionUi();
   }
 
   function handleConnected(message) {
@@ -224,6 +231,7 @@ export function createOnlineSnapshotTransport({
       });
     }
     updateInterpolationDelay();
+    if (updateNetworkReadout !== updateConnectionUi) updateConnectionUi();
   }
 
   function handleRulesetMismatch(message) {
@@ -270,19 +278,36 @@ export function createOnlineSnapshotTransport({
   }
 
   function insertSnapshot(snapshot) {
-    const existingIndex = state.snapshots.findIndex((item) => item.tick === snapshot.tick);
-    if (existingIndex >= 0) state.snapshots[existingIndex] = snapshot;
-    else state.snapshots.push(snapshot);
-    state.snapshots.sort((left, right) => left.tick !== right.tick
-      ? left.tick - right.tick
-      : left.receivedAtMs - right.receivedAtMs);
+    const list = state.snapshots;
+    const len = list.length;
+    if (len === 0 || snapshot.tick > list[len - 1].tick) {
+      // 常规顺序到达：O(1) 追加，避免每帧扫描与全量排序。
+      list.push(snapshot);
+    } else if (snapshot.tick === list[len - 1].tick) {
+      list[len - 1] = snapshot;
+    } else {
+      const existingIndex = list.findIndex((item) => item.tick === snapshot.tick);
+      if (existingIndex >= 0) list[existingIndex] = snapshot;
+      else {
+        list.push(snapshot);
+        list.sort((left, right) => left.tick !== right.tick
+          ? left.tick - right.tick
+          : left.receivedAtMs - right.receivedAtMs);
+      }
+    }
 
-    const latest = state.snapshots[state.snapshots.length - 1] || null;
+    const latest = list[list.length - 1] || null;
     state.latestSnapshot = latest;
-    if (!latest) return;
+    if (!latest) {
+      invalidateSnapshotsView();
+      return;
+    }
     const minimumTick = Math.max(0, latest.tick - Math.ceil(state.serverTickRate * SNAPSHOT_HISTORY_SECONDS));
-    while (state.snapshots.length > 0 && state.snapshots[0].tick < minimumTick) state.snapshots.shift();
-    if (state.snapshots.length > 260) state.snapshots.splice(0, state.snapshots.length - 260);
+    let dropCount = 0;
+    while (dropCount < list.length && list[dropCount].tick < minimumTick) dropCount += 1;
+    if (dropCount > 0) list.splice(0, dropCount);
+    if (list.length > 260) list.splice(0, list.length - 260);
+    invalidateSnapshotsView();
   }
 
   function rejectSchemaState(validation) {
@@ -295,6 +320,7 @@ export function createOnlineSnapshotTransport({
     state.schemaError = schemaError;
     state.activeStateSchema = null;
     state.snapshots = [];
+    snapshotsView = Object.freeze([]);
     state.latestSnapshot = null;
     state.decodedSnapshotState = null;
     state.decodedSnapshotSeq = 0;
@@ -391,12 +417,23 @@ export function createOnlineSnapshotTransport({
   const publicKeys = Object.keys(state).filter((key) => !["pendingPings", "pingTimer", "decodedSnapshotState"].includes(key));
   const readState = Object.freeze(Object.defineProperties({}, Object.fromEntries(publicKeys.map((key) => [key, {
     enumerable: true,
-    get: () => key === "snapshots" ? Object.freeze([...state.snapshots]) : state[key],
+    get: () => {
+      if (key !== "snapshots") return state[key];
+      if (!snapshotsView) snapshotsView = Object.freeze([...state.snapshots]);
+      return snapshotsView;
+    },
   }]))));
 
   function pruneBefore(targetTick) {
-    while (state.snapshots.length > 4 && state.snapshots[1].tick < targetTick - state.serverTickRate * 0.6) {
-      state.snapshots.shift();
+    const list = state.snapshots;
+    const cutoff = targetTick - state.serverTickRate * 0.6;
+    let dropCount = 0;
+    while (list.length - dropCount > 4 && list[dropCount + 1].tick < cutoff) {
+      dropCount += 1;
+    }
+    if (dropCount > 0) {
+      list.splice(0, dropCount);
+      invalidateSnapshotsView();
     }
   }
 

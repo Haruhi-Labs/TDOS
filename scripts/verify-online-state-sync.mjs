@@ -410,5 +410,29 @@ console.log("在线显示状态校验通过：航线覆盖、舰船/光球/能�
   const transferRender = multiSync.getRenderState();
   assert.equal(transferRender.teams.P1.extraShips.length, 0);
   assert.equal(transferRender.teams.P4.extraShips[0].x, 460, "伴随舰转移至新舰队后平滑缓存必须重置");
+
+  // 单调渲染时钟：服务端挂钟抖动与 interpDelay 波动期间，显示时间必须严格单调推进且无大幅跳帧。
+  multiSync.reset();
+  multiApp.clockReady = true;
+  multiApp.clockOffsetMs = 0;
+  multiApp.interpDelayMs = 120;
+  multiApp.snapshots = [
+    { tick: 100, state: makeMultiState(100 / 30, 0), serverTimeMs: 30_000, receivedAtMs: 30_000 },
+    { tick: 102, state: makeMultiState(102 / 30, 10), serverTimeMs: 30_067, receivedAtMs: 30_067 },
+    { tick: 104, state: makeMultiState(104 / 30, 20), serverTimeMs: 30_133, receivedAtMs: 30_133 },
+    { tick: 106, state: makeMultiState(106 / 30, 30), serverTimeMs: 30_225, receivedAtMs: 30_225 }, // 模拟 25ms 挂钟抖动
+  ];
+  let prevElapsed = -Infinity;
+  for (let step = 0; step < 12; step += 1) {
+    multiNow = 30_200 + step * 16;
+    // 模拟 15Hz 下 interpDelay 剧烈上下抖动 ±30ms
+    multiApp.interpDelayMs = step % 2 === 0 ? 150 : 105;
+    const frameState = multiSync.getRenderState();
+    assert.ok(frameState.elapsed >= prevElapsed - 1e-6, `渲染时间不得因抖动倒退：${prevElapsed} -> ${frameState.elapsed}`);
+    if (prevElapsed > 0) {
+      assert.ok(frameState.elapsed - prevElapsed < 0.04, `单帧推进不得发生大幅跳变：${frameState.elapsed - prevElapsed}`);
+    }
+    prevElapsed = frameState.elapsed;
+  }
 }
 console.log("多舰队显示状态同步校验通过：六席插值/外推/平滑、跨队转移隔离与本席航线覆盖隔离一致。");
