@@ -2,6 +2,7 @@ import { setScenarioField } from './ship-fixture.mjs';
 import assert from "node:assert/strict";
 import { MatchSimulation, throttleForGear } from "../../shared/game-core.js";
 import { AI_ACTION_TYPES, aiActions } from "../../shared/game/ai/actions.js";
+import { buildObservation } from "../../shared/game/ai/bridge/observation.js";
 import { createActionPort } from "../../shared/game/ai/bridge/action-port.js";
 import { validateMatchAction } from "../../shared/protocol/match-actions.js";
 
@@ -82,6 +83,33 @@ function portCheck() {
   assert.equal(port.submit({ type: "unknown_action" }), false);
 }
 
+function navigationReuseCheck() {
+  for (const strict of [false, true]) {
+    const sim = createMatch();
+    const port = createActionPort(sim, "B", { reuseNavigation: () => true });
+    port.strict = strict;
+    const steps = [
+      aiActions.split(1),
+      aiActions.setRoute({ shipKey: "sub1", endX: 700, endY: 500, throttle: 1.4 }),
+      aiActions.routeEnd({ shipKey: "sub1", endX: 640, endY: 520 }),
+      aiActions.setThrottle({ shipKey: "sub1", throttle: 0.72 }),
+    ];
+    let previous = port.observe();
+    for (const action of steps) {
+      assert.equal(port.submit(action), true);
+      const next = port.observe();
+      assert.notEqual(next, previous);
+      assert.deepEqual(next, JSON.parse(JSON.stringify(buildObservation(sim, "B"))), "局部刷新必须与完整观测逐字段相同");
+      assert.throws(() => { next.self.ships.sub1.route = null; }, TypeError);
+      if (!strict && action.type !== AI_ACTION_TYPES.SPLIT) assert.equal(next.enemy, previous.enemy);
+      previous = next;
+    }
+    sim.teamB.ships.main.takeDamage(10, null, sim);
+    port.submit({ type: "invalid" });
+    assert.deepEqual(port.observe(), JSON.parse(JSON.stringify(buildObservation(sim, "B"))), "动作拒绝后必须完整刷新");
+  }
+}
+
 function permissionCheck() {
   const sim = createMatch();
   const ship = sim.teamB.ships.main;
@@ -108,6 +136,7 @@ function runnerCheck() {
 export function runAiActionsSuite() {
   vocabularyCheck();
   portCheck();
+  navigationReuseCheck();
   permissionCheck();
   runnerCheck();
 }

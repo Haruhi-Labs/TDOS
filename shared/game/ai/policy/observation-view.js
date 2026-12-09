@@ -76,6 +76,7 @@ export function readHostileEffects(observation) {
 // 索引仅由本对象持有；消费者不能修改缓存，也不能取得内部 Map。
 export class ObservationView {
   #observation;
+  #hostileObservation;
   #ships;
   #byId;
   #visible;
@@ -89,7 +90,12 @@ export class ObservationView {
     const self = observation.self;
     this.#ships = Object.freeze([self.ships.main, self.ships.sub1, self.ships.sub2, ...(self.extraShips || EMPTY_LIST)]);
     this.#byId = new Map(this.#ships.map((ship) => [ship.id, ship]));
+    this.#observation = observation;
+  }
 
+  // 高频的己方舰船/能量查询无需连带构建敌方来源索引。
+  #refreshHostiles(observation) {
+    if (this.#hostileObservation === observation) return;
     const visibleEntities = readVisibleHostiles(observation);
     this.#visible = readonlyIdSet(visibleEntities.map((entity) => entity.id));
     this.#visibleHostiles = Object.freeze([...visibleEntities]);
@@ -134,20 +140,20 @@ export class ObservationView {
     }
     this.#visibleBySourceSeat = frozenBySourceSeat;
     this.#hostileSourceSeats = Object.freeze(sourceOrder);
-    this.#observation = observation;
+    this.#hostileObservation = observation;
   }
 
   ships(observation) { this.#refresh(observation); return this.#ships; }
   ship(observation, id) { this.#refresh(observation); return this.#byId.get(id) || null; }
-  visible(observation) { this.#refresh(observation); return this.#visible; }
-  visibleHostiles(observation) { this.#refresh(observation); return this.#visibleHostiles; }
+  visible(observation) { this.#refreshHostiles(observation); return this.#visible; }
+  visibleHostiles(observation) { this.#refreshHostiles(observation); return this.#visibleHostiles; }
   visibleHostilesBySeat(observation, sourceSeat) {
-    this.#refresh(observation);
+    this.#refreshHostiles(observation);
     if (typeof sourceSeat !== "string" || !this.#visibleBySourceSeat.has(sourceSeat)) {
       return EMPTY_LIST;
     }
     return this.#visibleBySourceSeat.get(sourceSeat);
   }
-  hostileSourceSeats(observation) { this.#refresh(observation); return this.#hostileSourceSeats; }
-  hostileEffects(observation) { this.#refresh(observation); return this.#hostileEffects; }
+  hostileSourceSeats(observation) { this.#refreshHostiles(observation); return this.#hostileSourceSeats; }
+  hostileEffects(observation) { this.#refreshHostiles(observation); return this.#hostileEffects; }
 }

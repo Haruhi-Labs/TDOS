@@ -600,6 +600,13 @@ function destroyAllFleetUnits(targetTeam, attackerShip, match) {
     assert.deepEqual(JSON.parse(runningStateJson), runningState, "多舰队快照必须可 JSON 无损往返");
     assert.throws(() => { runningState.phase = "finished"; }, TypeError, "新快照读模型必须冻结");
     assert.throws(() => { runningState.teams.P1.sideId = "side2"; }, TypeError);
+    const { bots, ...publicState } = runningState;
+    assert.deepEqual(Object.keys(bots), runningState.seatOrder, "无参投影保留全部 AI 调试槽");
+    const networkState = match2v2.serializeState({ includeBots: false, freeze: false });
+    assert.deepEqual(networkState, publicState, "网络投影只能省略 AI 调试字段");
+    assert.equal(Object.isFrozen(networkState), false);
+    networkState.teams.P1.name = "外部修改";
+    assert.equal(JSON.stringify(match2v2.serializeState()), runningStateJson, "省略冻结仍须隔离权威实体");
 
     // P1 先全灭，再由 P2 击溃 side2
     match2v2.recordAction("P1", "set_route");

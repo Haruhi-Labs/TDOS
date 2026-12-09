@@ -38,6 +38,18 @@ function basicStructureCheck() {
   assert.equal(restored.stable, previous.stable, "未变化分支没有复用旧对象");
 }
 
+function stableEntityOrderCheck() {
+  const previous = [{ id: 1, x: 1 }, { id: 2, x: 2 }];
+  const next = [{ id: 1, x: 3 }, previous[1]];
+  const patch = createStatePatch(previous, next);
+  assert.equal(patch[0], 1, "实体顺序稳定时使用更紧凑的位置差量");
+  assert.deepEqual(applyStatePatch(previous, jsonRoundTrip(patch)), next);
+  const reordered = [next[1], next[0]];
+  const reorderPatch = createStatePatch(next, reordered);
+  assert.equal(reorderPatch[0], 4, "实体顺序变化时仍按 ID 复用");
+  assert.deepEqual(applyStatePatch(next, jsonRoundTrip(reorderPatch)), reordered);
+}
+
 function noChangeCheck() {
   const state = { value: 1, rows: [{ id: "a", x: 2 }] };
   assert.equal(createStatePatch(state, state), null, "完全相同状态应返回空差量");
@@ -146,6 +158,7 @@ function battleSequenceCheck() {
 }
 
 basicStructureCheck();
+stableEntityOrderCheck();
 noChangeCheck();
 malformedPatchCheck();
 quantizationCheck();

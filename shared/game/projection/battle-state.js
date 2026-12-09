@@ -46,8 +46,8 @@ function cloneOutcome(outcome) {
 
 const legacyProjector = Object.freeze({
   schema: LEGACY_STATE_SCHEMA,
-  serializeState(source) {
-    return {
+  serializeState(source, { includeBots = true, freeze = false } = {}) {
+    const state = {
       world: {
         size: source.worldSize,
       },
@@ -68,11 +68,14 @@ const legacyProjector = Object.freeze({
         A: source.teamA.serialize(),
         B: source.teamB.serialize(),
       },
-      bots: {
-        A: source.botBySeat("A") ? source.botBySeat("A").serializeDebugState() : null,
-        B: source.botBySeat("B") ? source.botBySeat("B").serializeDebugState() : null,
-      },
+      ...(includeBots ? {
+        bots: {
+          A: source.botBySeat("A") ? source.botBySeat("A").serializeDebugState() : null,
+          B: source.botBySeat("B") ? source.botBySeat("B").serializeDebugState() : null,
+        },
+      } : {}),
     };
+    return freeze ? freezePlainData(state) : state;
   },
   statisticsSummary(source) {
     return {
@@ -92,17 +95,17 @@ const legacyProjector = Object.freeze({
 
 const multiFleetProjector = Object.freeze({
   schema: MULTI_FLEET_STATE_SCHEMA,
-  serializeState(source) {
+  serializeState(source, { includeBots = true, freeze = true } = {}) {
     const teams = Object.fromEntries(
       source.allTeams().map((team) => [team.seat, projectMultiFleetTeam(team)]),
     );
-    const bots = Object.fromEntries(
+    const bots = includeBots ? Object.fromEntries(
       source.seatOrder.map((seat) => {
         const bot = source.botBySeat(seat);
         return [seat, bot ? bot.serializeDebugState() : null];
       }),
-    );
-    return freezePlainData({
+    ) : null;
+    const state = {
       schema: MULTI_FLEET_STATE_SCHEMA,
       battleMode: source.battleMode,
       formatId: source.formatId,
@@ -124,8 +127,9 @@ const multiFleetProjector = Object.freeze({
       koizumiBarrierImpacts: source.serializeBarrierImpacts(),
       floatingTexts: source.floatingTexts.map((label) => label.serialize()),
       teams,
-      bots,
-    });
+      ...(includeBots ? { bots } : {}),
+    };
+    return freeze ? freezePlainData(state) : state;
   },
   statisticsSummary(source) {
     const outcome = cloneOutcome(source.outcome);

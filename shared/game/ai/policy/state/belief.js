@@ -6,10 +6,12 @@ import { readHostileEffects, readVisibleHostiles } from "../observation-view.js"
 export class SearchBelief {
   #grid;
   #priors = null;
+  #scratch;
   constructor(worldSize, initialPriors) {
     const cols = 16;
     const rows = 16;
     this.#grid = { cols, rows, cell: worldSize / cols, w: new Float64Array(cols * rows) };
+    this.#scratch = new Float64Array(cols * rows);
     if (Array.isArray(initialPriors)) {
       const validPriors = initialPriors
         .filter((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))
@@ -42,39 +44,40 @@ export class SearchBelief {
     const n = cols * rows;
 
     const visibleHostiles = readVisibleHostiles(observation);
-    const visible = [];
+    let hasVisibleShip = false;
     for (const s of visibleHostiles) {
-      if (s.kind === "ship") visible.push(s);
-    }
-    if (visible.length) {
+      if (s.kind !== "ship") continue;
       // 坍缩：看得见就把概率集中到可见位置(清掉旧弥散)
-      b.w.fill(0);
-      for (const s of visible) b.w[this.beliefIdxFor(b, s.x, s.y)] = 1;
-      return;
+      if (!hasVisibleShip) b.w.fill(0);
+      hasVisibleShip = true;
+      b.w[this.beliefIdxFor(b, s.x, s.y)] = 1;
     }
+    if (hasVisibleShip) return;
 
     // ① 预测：敌可能已移动→概率按"敌最大速度×dt"向四邻扩散
     const enemyMaxSpeed = 46;
     const leak = clamp((enemyMaxSpeed * Math.max(dt, 0)) / Math.max(cell, 1), 0, 0.22);
     let w = b.w;
     if (leak > 0.0008) {
-      const next = new Float64Array(n);
+      const next = this.#scratch;
+      next.fill(0);
       for (let cy = 0; cy < rows; cy++) {
         for (let cx = 0; cx < cols; cx++) {
           const i = cy * cols + cx;
           const v = w[i];
           if (v <= 1e-9) continue;
-          const nb = [];
-          if (cx > 0) nb.push(i - 1);
-          if (cx < cols - 1) nb.push(i + 1);
-          if (cy > 0) nb.push(i - cols);
-          if (cy < rows - 1) nb.push(i + cols);
+          const neighbors = Number(cx > 0) + Number(cx < cols - 1) + Number(cy > 0) + Number(cy < rows - 1);
           const out = v * leak;
           next[i] += v - out;
-          const share = out / Math.max(1, nb.length);
-          for (const j of nb) next[j] += share;
+          const share = out / Math.max(1, neighbors);
+          // 保持左、右、上、下的浮点累加顺序。
+          if (cx > 0) next[i - 1] += share;
+          if (cx < cols - 1) next[i + 1] += share;
+          if (cy > 0) next[i - cols] += share;
+          if (cy < rows - 1) next[i + cols] += share;
         }
       }
+      this.#scratch = w;
       b.w = next;
       w = next;
     }

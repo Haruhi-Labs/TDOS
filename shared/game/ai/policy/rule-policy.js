@@ -514,7 +514,8 @@ export class RulePolicy {
     this.updateStuckState(dt);
     const leadShip = resolveCommandShip(this.obs);
     const focus = leadShip?.alive ? this.selectEnemyFocus(leadShip) : null;
-    this.#currentContext = freezePlainData(copyPlainData(leadShip?.alive && focus ? this.buildTacticalContext(leadShip, focus) : null));
+    // 上下文由纯计算新建，引用的情报记录也已不可变，无需再次深拷贝。
+    this.#currentContext = freezePlainData(leadShip?.alive && focus ? this.buildTacticalContext(leadShip, focus) : null);
     this.evaluateSplit(elapsed, this.#currentContext);
     this.enforceEnergyThrottleCaps();
     const scoutPlan = this.#scouting.selectPlan({

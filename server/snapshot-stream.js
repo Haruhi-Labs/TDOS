@@ -20,6 +20,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
   let nextSnapshotStreamPhase = 0;
   const streams = new WeakMap();
   const framePatches = new WeakMap();
+  const frameTexts = new WeakMap();
 
   function send(ws, payload) {
     if (!ws || ws.readyState !== 1) {
@@ -85,19 +86,23 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     return options.spectating ? SPECTATOR_STREAM_DIVISORS : PLAYER_STREAM_DIVISORS;
   }
   
-  function updateStreamCongestion(player, now, options) {
+  function updateStreamCongestion(player, now, options, frame) {
     const stream = streams.get(player);
     const bufferedBytes = Number(player.ws.bufferedAmount) || 0;
     const inFlight = Math.max(0, stream.sequence - stream.lastDeliveryAckSeq);
     // 已全部确认时没有在途数据，等待阶段即使很久没有新 ACK 也不属于拥塞。
     const ackAge = inFlight > 0 ? Math.max(0, now - stream.lastDeliveryAckAt) : 0;
+    // 大房间的一份未压缩关键帧可以超过旧固定阈值；允许约一帧的正常排队，
+    // 但保留硬缓冲上限和独立的 ACK 积压门禁。
+    const bufferedLimit = Math.min(SEVERE_CONGESTION_BUFFERED_BYTES / 2,
+      Math.max(CONGESTION_BUFFERED_BYTES, Math.ceil(1.25 * Math.max(frame.stateBytes, stream.lastStateBytes || 0))));
     const severe =
       bufferedBytes >= SEVERE_CONGESTION_BUFFERED_BYTES ||
       inFlight >= SEVERE_CONGESTION_INFLIGHT_SNAPSHOTS ||
       ackAge >= SEVERE_CONGESTION_ACK_AGE_MS;
     const congested =
       severe ||
-      bufferedBytes >= CONGESTION_BUFFERED_BYTES ||
+      bufferedBytes >= bufferedLimit ||
       inFlight >= CONGESTION_INFLIGHT_SNAPSHOTS ||
       ackAge >= CONGESTION_ACK_AGE_MS;
     const maxTier = streamDivisors(options).length - 1;
@@ -151,7 +156,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     const currentTime = now();
     const supportsDeltaProtocol = Number(player.networkProtocolVersion) >= 2;
     if (supportsDeltaProtocol) {
-      updateStreamCongestion(player, currentTime, options);
+      updateStreamCongestion(player, currentTime, options, frame);
     } else {
       stream.rateTier = 0;
       stream.healthySince = 0;
@@ -188,6 +193,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
       !stream.lastState ||
       frame.roomSnapshotSeq - stream.lastKeyframeRoomSeq >= SNAPSHOT_KEYFRAME_INTERVAL;
     let serialized = null;
+    let serializedBytes = 0;
     let keyframe = keyframeDue;
   
     if (!keyframeDue) {
@@ -195,39 +201,41 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
       const cacheKey = `${String(options.viewKey || "shared")}:${baseRoomSeq}`;
       if (!framePatches.has(frame)) framePatches.set(frame, new Map());
       const patchCache = framePatches.get(frame);
-      let patch = patchCache.get(cacheKey);
+      let patchText = patchCache.get(cacheKey);
       if (!patchCache.has(cacheKey)) {
-        // 同一房间、同一视图权限与基线序号的连接复用差量树，
-        // 避免连接数增加后重复遍历整份战场状态，并隔离不同权限视图。
-        patch = createStatePatch(stream.lastState, frame.state);
-        patchCache.set(cacheKey, patch);
+        // 同一房间、同一视图权限与基线序号的连接复用差量 JSON 文本，
+        // 避免连接数增加后重复遍历及序列化战场状态，并隔离不同权限视图。
+        patchText = JSON.stringify(createStatePatch(stream.lastState, frame.state));
+        patchCache.set(cacheKey, patchText);
       }
-      const deltaPayload = {
-        type: "snapshot_delta",
-        ...header,
-        baseSnapshotSeq: stream.sequence,
-        patch,
-      };
-      const deltaText = JSON.stringify(deltaPayload);
+      const deltaHeader = JSON.stringify({
+        type: "snapshot_delta", ...header, baseSnapshotSeq: stream.sequence,
+      });
+      const deltaText = deltaHeader.slice(0, -1) + ',"patch":' + patchText + '}';
       const privateBytes = options.radar ? Buffer.byteLength(JSON.stringify(options.radar)) : 0;
-      if (Buffer.byteLength(deltaText) <= (frame.stateBytes + privateBytes) * MAX_DELTA_TO_FULL_RATIO) {
+      const deltaBytes = Buffer.byteLength(deltaText);
+      if (deltaBytes <= (frame.stateBytes + privateBytes) * MAX_DELTA_TO_FULL_RATIO) {
         serialized = deltaText;
+        serializedBytes = deltaBytes;
       } else {
         keyframe = true;
       }
     }
   
     if (!serialized) {
-      serialized = JSON.stringify({
-        type: "snapshot",
-        ...header,
-        state: frame.state,
-      });
+      let stateText = frame.stateText ?? frameTexts.get(frame);
+      if (stateText === undefined) {
+        stateText = JSON.stringify(frame.state);
+        frameTexts.set(frame, stateText);
+      }
+      const fullHeader = JSON.stringify({ type: "snapshot", ...header });
+      serialized = fullHeader.slice(0, -1) + ',"state":' + stateText + '}';
+      serializedBytes = Buffer.byteLength(serialized);
     }
   
     player.ws.send(serialized);
     networkStats.snapshotMessages += 1;
-    networkStats.snapshotRawBytes += Buffer.byteLength(serialized);
+    networkStats.snapshotRawBytes += serializedBytes;
     if (keyframe) {
       networkStats.keyframes += 1;
     } else {
@@ -235,6 +243,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     }
     stream.sequence = snapshotSeq;
     stream.lastState = freezePlainData(frame.state);
+    stream.lastStateBytes = frame.stateBytes;
     stream.lastRoomSnapshotSeq = frame.roomSnapshotSeq;
     stream.forceKeyframe = false;
     if (keyframe) {
