@@ -67,7 +67,7 @@ export const detachedMethods = {
     detachedRetreatNeed: capDetachedRetreatNeed,
     shipVitality: capShipVitality,
   }, main, enemyEstimate, context) {
-    const detachedShips = [policyObs.self.ships.sub1, policyObs.self.ships.sub2].filter((ship) => ship.alive && !ship.attached);
+    const detachedShips = [policyObs.self.ships.sub1, policyObs.self.ships.sub2].filter((ship) => ship.alive && !ship.attached && ship.key !== main?.key);
     const preferredSign = context?.flankSign || capPreferredFlankSign(main, enemyEstimate);
     const intelLead = capChooseDetachedIntelLead(detachedShips, enemyEstimate, context);
     let retreatShip = null;

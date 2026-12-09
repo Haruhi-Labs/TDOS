@@ -1,6 +1,6 @@
 // 三味线“猫爪印记”的攻守编队。只消费观测中的猎杀标记、可见接触与己方舰船。
 import { clamp, distance } from "../../../foundation/math.js";
-import { readHostileEffects } from "../observation-view.js";
+import { readHostileEffects, resolveCommandShip } from "../observation-view.js";
 
 const SLOT_DEFENSE_ORDER = Object.freeze(["main", "sub1", "sub2"]);
 
@@ -297,7 +297,7 @@ function defenseFormationPlan({ tactics, obs, ships, focus, now, padding }) {
   if (!hunted?.alive || !focus) {
     return null;
   }
-  const main = obs.self.ships.main;
+  const main = resolveCommandShip(obs) || obs.self.ships.main;
   const center = fleetCenter(livingFleet(ships), main);
   const towardEnemy = normalizedDirection(center, focus);
   const side = { x: -towardEnemy.y, y: towardEnemy.x };

@@ -100,7 +100,7 @@ export const contextMethods = {
     edgePressure: capEdgePressure,
   }, main, focus) {
     const X = policyParams.context;
-    const fleetEnergy = capEnergyProfile("main");
+    const fleetEnergy = capEnergyProfile(main.key);
     const rangeRef = main.stats.range;
     const dist = distance(main.x, main.y, focus.x, focus.y);
     const mainHull = main.hp / Math.max(main.maxHp, 1);
@@ -133,7 +133,7 @@ export const contextMethods = {
     const searchRequired = hiddenHuntTarget || isNonContactPrior(focus) || focus.age > X.searchAgeAbove || focus.confidence < X.searchConfidenceBelow;
     const killWindow = capContactHpRatio(focus) < X.killHpBelow && dist < rangeRef * X.killRange;
     const broadsideWindow = dist > rangeRef * X.broadsideMinRange && dist < rangeRef * X.broadsideMaxRange && intelSolid;
-    const detachedShips = [policyObs.self.ships.sub1, policyObs.self.ships.sub2].filter((ship) => ship.alive && !ship.attached);
+    const detachedShips = [policyObs.self.ships.sub1, policyObs.self.ships.sub2].filter((ship) => ship.alive && !ship.attached && ship.key !== main.key);
     const detachedSpread = detachedShips.reduce((max, ship) => Math.max(max, distance(ship.x, ship.y, main.x, main.y)), 0);
     const overextended = detachedSpread > X.overextendedSpread && localAdvantage < X.overextendedAdvantage;
     const shipThreats = {};

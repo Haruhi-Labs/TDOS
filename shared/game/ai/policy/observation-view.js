@@ -15,6 +15,18 @@ export function isMultiFleetObservation(observation) {
     || (Array.isArray(observation?.visibleHostiles) && !observation?.enemy);
 }
 
+// 主舰存活或旧 1v1 拓扑沿用主舰（保持历史逐帧回放一致）；多舰队主舰阵亡后由仍存活的副舰暂代指挥锚点，避免残余副舰停摆。
+export function resolveCommandShip(observation) {
+  const ships = observation?.self?.ships;
+  if (!ships) return null;
+  if (ships.main?.alive || !isMultiFleetObservation(observation)) {
+    return ships.main || null;
+  }
+  if (ships.sub1?.alive) return ships.sub1;
+  if (ships.sub2?.alive) return ships.sub2;
+  return ships.main || null;
+}
+
 export function readVisibleHostiles(observation) {
   if (Array.isArray(observation?.visibleHostiles)) {
     const selfSeat = observation.selfSeat;

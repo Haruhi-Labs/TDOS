@@ -3,6 +3,7 @@
 import { clamp, distance } from "../../../foundation/math.js";
 import { throttleForGear } from "../../../rules/throttle.js";
 import { isNonContactPrior } from "../algorithms/evaluation.js";
+import { resolveCommandShip } from "../observation-view.js";
 import { bunnyStageRoute } from "../tactics/bunny-stage.js";
 import { applyKoizumiBarrierMainStrategy, clampPointToAnchorRadius, keepDirectiveInsideKoizumiBarrier } from "../tactics/character-counterplay.js";
 import { planShamisenHuntFormation } from "../tactics/shamisen-hunt.js";
@@ -11,10 +12,10 @@ export const movementMethods = {
   sampleStuckState({ stuckTimer: policyStuckTimer, lastMainPos: policyLastMainPos, obs: policyObs, edgePressure: capEdgePressure }, dt) {
     let stuckTimer = policyStuckTimer;
     let lastMainPos = policyLastMainPos;
-    const main = policyObs.self.ships.main;
-    if (!main.alive || !main.route) {
+    const main = resolveCommandShip(policyObs);
+    if (!main || !main.alive || !main.route) {
       stuckTimer = 0;
-      lastMainPos = { x: main.x, y: main.y };
+      lastMainPos = main ? { x: main.x, y: main.y } : policyLastMainPos;
       return { stuckTimer, lastMainPos };
     }
 
@@ -138,8 +139,8 @@ export const movementMethods = {
     primaryEnemyEstimate: capPrimaryEnemyEstimate,
     buildTacticalContext: capBuildTacticalContext,
   }, context = policyCurrentContext) {
-    const main = policyObs.self.ships.main;
-    if (!main.alive) {
+    const main = resolveCommandShip(policyObs);
+    if (!main || !main.alive) {
       return;
     }
 
@@ -290,8 +291,8 @@ export const movementMethods = {
     if (!mainHeldForIntelLead && !shamisenHuntPlan) {
       mainTarget = capEngageTarget(main, enemyEstimate, mainTarget, mode, tactical);
     }
-    if (shamisenHuntPlan?.points?.main) {
-      mainTarget = shamisenHuntPlan.points.main;
+    if (shamisenHuntPlan?.points?.[main.key]) {
+      mainTarget = shamisenHuntPlan.points[main.key];
     }
     mainTarget = applyKoizumiBarrierMainStrategy({
       main,
@@ -325,8 +326,8 @@ export const movementMethods = {
               : tactical.pressureDrive > 0.95 || tactical.emergencyCommit
                 ? throttleBand(1.02, 1.18)
                 : throttleBand(0.94, 1.14);
-    if (shamisenHuntPlan?.throttles?.main) {
-      const band = shamisenHuntPlan.throttles.main;
+    if (shamisenHuntPlan?.throttles?.[main.key]) {
+      const band = shamisenHuntPlan.throttles[main.key];
       mainThrottle = throttleBand(band.min, band.max);
     }
     const attachedBladeQueenActive = capFleetMembers(main).some(
@@ -340,10 +341,10 @@ export const movementMethods = {
       || (
         tactical.barrierTactics?.enemy?.active
         && (
-          tactical.barrierTactics.breachShipKey === "main"
+          tactical.barrierTactics.breachShipKey === main.key
           || (
             tactical.barrierTactics.infiltration?.phase === "commit"
-            && tactical.barrierTactics.infiltration.shipKeys.includes("main")
+            && tactical.barrierTactics.infiltration.shipKeys.includes(main.key)
           )
         )
       )
@@ -351,22 +352,23 @@ export const movementMethods = {
       mainThrottle = throttleForGear(4);
     } else if (
       tactical.barrierTactics?.infiltration?.phase === "stage"
-      && tactical.barrierTactics.infiltration.shipKeys.includes("main")
+      && tactical.barrierTactics.infiltration.shipKeys.includes(main.key)
     ) {
       mainThrottle = throttleForGear(3);
     }
+    const leadShip = readObs().self.ships[main.key] || readObs().self.ships.main;
     const mainIssued = capIssueShipRoute(
-      readObs().self.ships.main,
+      leadShip,
       mainTarget.x,
       mainTarget.y,
       mainThrottle,
       capSafeRoutePadding(mode === "recover" ? 24 : 0),
     );
     if (mainIssued) {
-      debugPlan.orders.main = {
-        shipKey: "main",
-        role: shamisenHuntPlan?.roles?.main || mode,
-        detached: false,
+      debugPlan.orders[leadShip.key] = {
+        shipKey: leadShip.key,
+        role: shamisenHuntPlan?.roles?.[leadShip.key] || mode,
+        detached: leadShip.key !== "main",
         target: capDebugPoint(mainTarget),
         throttle: mainIssued.throttle,
         padding: mainIssued.padding,
@@ -464,7 +466,7 @@ export const movementMethods = {
       }
     };
 
-    if (readObs().self.splitLevel >= 1 && readObs().self.ships.sub1.alive) {
+    if (main.key !== "sub1" && readObs().self.splitLevel >= 1 && readObs().self.ships.sub1.alive) {
       if (shouldUseDetachedRoles) {
         routeDetachedShip(readObs().self.ships.sub1);
       } else {
@@ -531,7 +533,7 @@ export const movementMethods = {
       }
     }
 
-    if (readObs().self.splitLevel >= 2 && readObs().self.ships.sub2.alive) {
+    if (main.key !== "sub2" && readObs().self.splitLevel >= 2 && readObs().self.ships.sub2.alive) {
       if (shouldUseDetachedRoles) {
         routeDetachedShip(readObs().self.ships.sub2);
       } else {

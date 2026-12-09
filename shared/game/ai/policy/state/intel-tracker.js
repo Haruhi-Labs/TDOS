@@ -5,7 +5,7 @@ import { CHARACTER_DEFS } from "../../../characters/catalog.js";
 import { TICK_DT } from "../../../foundation/constants.js";
 import { zoneContains, clamp, distance } from "../../../foundation/math.js";
 import { isNonContactPrior } from "../algorithms/evaluation.js";
-import { readHostileEffects, readVisibleHostiles } from "../observation-view.js";
+import { readHostileEffects, readVisibleHostiles, resolveCommandShip } from "../observation-view.js";
 
 export class IntelTracker {
   #port;
@@ -318,7 +318,7 @@ export class IntelTracker {
     let vx = Math.cos(contact.angle || 0) * baseSpeed;
     let vy = Math.sin(contact.angle || 0) * baseSpeed;
 
-    const pressureTarget = this.obs.self.ships.main;
+    const pressureTarget = resolveCommandShip(this.obs) || this.obs.self.ships.main;
     const pullX = pressureTarget.x - contact.x;
     const pullY = pressureTarget.y - contact.y;
     const pullLen = Math.max(1, Math.hypot(pullX, pullY));
@@ -495,7 +495,7 @@ export class IntelTracker {
       return this.projectContact(this.#main, 0.3);
     }
 
-    const ownMain = this.obs.self.ships.main;
+    const ownMain = resolveCommandShip(this.obs) || this.obs.self.ships.main;
     let best = null;
     for (const contact of this.#entities.values()) {
       if (contact.slotKey !== "main" || contact.source !== "visible") continue;
@@ -531,7 +531,7 @@ export class IntelTracker {
   }
 
   freshestKnownContact({ requireShip = false, maxAge = 12 } = {}) {
-    const ownMain = this.obs.self.ships.main;
+    const ownMain = resolveCommandShip(this.obs) || this.obs.self.ships.main;
     let best = null;
     for (const contact of this.#entities.values()) {
       if (requireShip && contact.kind !== "ship") {
@@ -564,7 +564,7 @@ export class IntelTracker {
 
   #buildSearchPriorEstimate() {
     const targetPoint = this.#port.searchPriorPoint?.() || this.#priorFallback;
-    const ownMain = this.obs.self.ships.main;
+    const ownMain = resolveCommandShip(this.obs) || this.obs.self.ships.main;
     const I = this.params.intel.projection;
     const padding = this.safeRoutePadding();
     const worldSize = this.obs.world.size;

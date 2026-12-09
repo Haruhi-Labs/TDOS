@@ -459,7 +459,8 @@ export function applyKoizumiBarrierMainStrategy({
     };
   }
 
-  if (enemy?.active && tactics.breachShipKey === "main") {
+  const leadKey = main.key || "main";
+  if (enemy?.active && tactics.breachShipKey === leadKey) {
     return {
       ...target,
       x: match.clampX(enemy.x, padding),
@@ -469,8 +470,8 @@ export function applyKoizumiBarrierMainStrategy({
     };
   }
 
-  if (enemy?.active && tactics.infiltration?.shipKeys?.includes("main")) {
-    const point = infiltrationPoint(tactics.infiltration, "main");
+  if (enemy?.active && tactics.infiltration?.shipKeys?.includes(leadKey)) {
+    const point = infiltrationPoint(tactics.infiltration, leadKey);
     return {
       ...target,
       x: match.clampX(point.x, padding),

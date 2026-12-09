@@ -5,7 +5,7 @@ import { copyPlainData, freezePlainData } from "../../../data/plain-data.js";
 import { SCOUT_LAUNCH_COST } from "../../rules/combat-rules.js";
 import { normalizeAiDifficulty, resolveAiParams } from "../params/index.js";
 import { ScoutDoctrine } from "./tactics/yuki-scout.js";
-import { isMultiFleetObservation, ObservationView } from "./observation-view.js";
+import { isMultiFleetObservation, ObservationView, resolveCommandShip } from "./observation-view.js";
 import { IntelTracker } from "./state/intel-tracker.js";
 import { SearchNavigation } from "./state/search-navigation.js";
 import { SearchBelief } from "./state/belief.js";
@@ -512,9 +512,9 @@ export class RulePolicy {
     this.refreshIntel();
     this.updateBelief(dt);
     this.updateStuckState(dt);
-    const main = this.obs.self.ships.main;
-    const focus = main.alive ? this.selectEnemyFocus(main) : null;
-    this.#currentContext = freezePlainData(copyPlainData(main.alive && focus ? this.buildTacticalContext(main, focus) : null));
+    const leadShip = resolveCommandShip(this.obs);
+    const focus = leadShip?.alive ? this.selectEnemyFocus(leadShip) : null;
+    this.#currentContext = freezePlainData(copyPlainData(leadShip?.alive && focus ? this.buildTacticalContext(leadShip, focus) : null));
     this.evaluateSplit(elapsed, this.#currentContext);
     this.enforceEnergyThrottleCaps();
     const scoutPlan = this.#scouting.selectPlan({
@@ -549,7 +549,7 @@ export class RulePolicy {
     if (this.#scoutTimer <= 0 && !this.obs.self.scoutsDisabled) {
       if (this.shouldLaunchScout(this.#currentContext, scoutPlan)) {
         const focusEst = this.#currentContext?.focus || this.primaryEnemyEstimate();
-        const zoneId = scoutPlan?.zoneId || this.#selectScoutZone(this.obs.self.ships.main, focusEst);
+        const zoneId = scoutPlan?.zoneId || this.#selectScoutZone(resolveCommandShip(this.obs) || this.obs.self.ships.main, focusEst);
         // 侦察目标点：看得见就奔可见处；看不见就奔 belief 占据图的最高概率(未排除)区——
         // 让侦察去"最该排查"的地方，系统化缩小可能区(类人搜索)。前出分离舰就近发出，最快覆盖。
         const peak = (focusEst && focusEst.visible) ? null : this.beliefPeak();

@@ -1210,6 +1210,69 @@ function testMultiMainMemoryFireArcsAndLifecycle() {
   assert.ok(reengaged.age < 0.6);
 }
 
+// 9. 多舰队主舰阵亡后，存活副舰必须接任代理指挥锚点并继续生成上下文与航线，不得原地停摆。
+function testSurvivingSubShipsContinueAfterFlagshipLoss() {
+  __resetEntityIds(1);
+  const spawns = defaultFfaSpawns(3, DEFAULT_WORLD_SIZE);
+  const fleets = [
+    makeFleetConfig("P1", "side1", { main: "yuki", sub1: "kyon", sub2: "future1096" }, spawns[0]),
+    makeFleetConfig("P2", "side2", { main: "haruhi", sub1: "asakura", sub2: "tsuruya" }, spawns[1]),
+    makeFleetConfig("P3", "side3", { main: "koizumi", sub1: "shamisen", sub2: "haruhi" }, spawns[2]),
+  ];
+  const sim = new MatchSimulation({
+    mode: "pvp",
+    battleMode: "ffa_elimination",
+    formatId: "ffa",
+    worldSize: DEFAULT_WORLD_SIZE,
+    seed: 20261209,
+    fleets,
+    aiSeats: ["P1", "P2", "P3"],
+  });
+  const p1 = sim.teamBySeat("P1");
+  const botP1 = sim.botBySeat("P1");
+
+  // 推进 1 秒后击沉 P1 主舰，保留 sub1/sub2 存活并触发伤亡编队收尾。
+  for (let i = 0; i < 30; i += 1) sim.update(TICK_DT);
+  setScenarioField(p1.ships.main, "hp", 0);
+  setScenarioField(p1.ships.main, "alive", false);
+  p1.resolvePostCasualtyState();
+  p1.ships.sub1.clearRoute();
+  p1.ships.sub2.clearRoute();
+  const sub1Start = { x: p1.ships.sub1.x, y: p1.ships.sub1.y };
+  const sub2Start = { x: p1.ships.sub2.x, y: p1.ships.sub2.y };
+
+  for (let i = 0; i < 90 && sim.phase === "running"; i += 1) sim.update(TICK_DT);
+  assert.ok(botP1.currentContext, "主舰阵亡但副舰存活时，多舰队 AI 仍必须持续产出战术上下文");
+  assert.ok(p1.ships.sub1.alive && p1.ships.sub1.route, "主舰阵亡后存活 sub1 必须获得代理指挥航线");
+  assert.ok(
+    Math.hypot(p1.ships.sub1.x - sub1Start.x, p1.ships.sub1.y - sub1Start.y) > 8,
+    "主舰阵亡后存活 sub1 必须持续机动，不得原地停摆",
+  );
+  if (p1.ships.sub2.alive) {
+    assert.ok(p1.ships.sub2.route, "主舰阵亡后其余存活副舰 sub2 也必须继续受控");
+    assert.ok(
+      Math.hypot(p1.ships.sub2.x - sub2Start.x, p1.ships.sub2.y - sub2Start.y) > 8,
+      "主舰阵亡后存活 sub2 必须持续机动",
+    );
+  }
+
+  // 再击沉 sub1，仅剩 sub2 存活时应由 sub2 接任代理指挥继续行动。
+  setScenarioField(p1.ships.sub1, "hp", 0);
+  setScenarioField(p1.ships.sub1, "alive", false);
+  p1.resolvePostCasualtyState();
+  p1.ships.sub2.clearRoute();
+  const sub2SoloStart = { x: p1.ships.sub2.x, y: p1.ships.sub2.y };
+  for (let i = 0; i < 90 && sim.phase === "running"; i += 1) sim.update(TICK_DT);
+  assert.ok(botP1.currentContext, "仅剩 sub2 存活时仍必须维持战术上下文");
+  if (p1.ships.sub2.alive) {
+    assert.ok(p1.ships.sub2.route, "仅剩 sub2 存活时必须继续获得有效航线");
+    assert.ok(
+      Math.hypot(p1.ships.sub2.x - sub2SoloStart.x, p1.ships.sub2.y - sub2SoloStart.y) > 8,
+      "仅剩 sub2 存活时必须继续机动搜敌",
+    );
+  }
+}
+
 testObservationIsolationAndWhitelist();
 testMultiSourceHostileEffectsAndAttribution();
 testActionAuthorizationIsolation();
@@ -1218,5 +1281,6 @@ testObservationViewAndLegacyReplayParity();
 testSupportedAndInvalidAiConfigurations();
 testHiddenStatePerturbationAndFogExceptions();
 testMultiMainMemoryFireArcsAndLifecycle();
+testSurvivingSubShipsContinueAfterFlagshipLoss();
 
 console.log("多舰队 AI 观测、策略与边界校验通过：权限隔离、隐藏状态扰动不变性、多来源归属、多主舰记忆、防越权动作与拓扑守卫均符合契约。");
