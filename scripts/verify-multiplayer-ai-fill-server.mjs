@@ -31,8 +31,9 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function randomPort() {
-  return 27000 + Math.floor(Math.random() * 2000);
+function parseListeningPort(output) {
+  const match = output.match(/网络对战服务器已启动 ws:\/\/localhost:(\d+)/);
+  return match ? Number(match[1]) : 0;
 }
 
 class WsClient {
@@ -128,12 +129,11 @@ class WsClient {
 
 async function startLoopbackServer({ maxActiveAiSeats = 12, countdownMs = 150 } = {}) {
   const statsDir = await mkdtemp(join(tmpdir(), "haruhi-ai-fill-server-"));
-  const port = randomPort();
   const child = spawn(process.execPath, ["server/server.js"], {
     cwd: process.cwd(),
     env: {
       ...process.env,
-      PORT: String(port),
+      PORT: "0",
       STATS_DATA_DIR: statsDir,
       PVP_COUNTDOWN_MS: String(countdownMs),
       FINISHED_ROOM_CLOSE_DELAY_MS: "400",
@@ -144,15 +144,16 @@ async function startLoopbackServer({ maxActiveAiSeats = 12, countdownMs = 150 } 
 
   let stdout = "";
   let stderr = "";
-  await new Promise((resolve, reject) => {
+  const port = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`回环服务启动超时：${stdout}\n${stderr}`));
     }, 5000);
     child.stdout.on("data", (chunk) => {
       stdout += String(chunk);
-      if (stdout.includes("网络对战服务器已启动")) {
+      const listeningPort = parseListeningPort(stdout);
+      if (listeningPort > 0) {
         clearTimeout(timer);
-        resolve();
+        resolve(listeningPort);
       }
     });
     child.stderr.on("data", (chunk) => {

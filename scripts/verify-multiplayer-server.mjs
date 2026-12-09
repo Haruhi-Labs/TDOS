@@ -23,8 +23,9 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function randomPort() {
-  return 25000 + Math.floor(Math.random() * 2000);
+function parseListeningPort(output) {
+  const match = output.match(/网络对战服务器已启动 ws:\/\/localhost:(\d+)/);
+  return match ? Number(match[1]) : 0;
 }
 
 class WsClient {
@@ -167,15 +168,14 @@ class WsClient {
 }
 
 async function startIsolatedServer(envOverrides = {}) {
-  const port = randomPort();
-  const url = `ws://127.0.0.1:${port}`;
   const statsDir = await mkdtemp(join(tmpdir(), "haruhi-multiplayer-server-"));
   let output = "";
   const child = spawn(process.execPath, ["server/server.js"], {
     cwd: process.cwd(),
     env: {
       ...process.env,
-      PORT: String(port),
+      // 由内核原子分配空闲端口，避免同一进程内主服务与容量边界服务随机撞端口。
+      PORT: "0",
       STATS_DATA_DIR: statsDir,
       PVP_COUNTDOWN_MS: "250",
       FINISHED_ROOM_CLOSE_DELAY_MS: "1000",
@@ -191,7 +191,9 @@ async function startIsolatedServer(envOverrides = {}) {
   child.stderr.on("data", (chunk) => { output += String(chunk); });
 
   for (let i = 0; i < 300; i += 1) {
-    if (output.includes("网络对战服务器已启动")) {
+    const port = parseListeningPort(output);
+    if (port > 0) {
+      const url = `ws://127.0.0.1:${port}`;
       const clients = new Set();
       return {
         url,
@@ -710,26 +712,26 @@ async function scenarioCapacityBoundaryAndStatistics() {
     for (let i = 0; i < 6; i += 1) ps.push(await capServer.connect(`容量${i + 1}`));
     const viewer = await capServer.connect("容量观众");
     ps[0].send({ type: "create_room", visibility: "public", mode: "pvp", formatId: "3v3" });
-    const roomId = (await ps[0].waitForNew((m) => m.type === "room_state")).room.roomId;
+    const roomId = (await ps[0].waitForNew((m) => m.type === "room_state", 6000, "容量建房")).room.roomId;
     for (let i = 1; i < 6; i += 1) {
       ps[i].send({ type: "join_room", roomId });
-      await ps[i].waitForNew((m) => m.type === "room_state");
+      await ps[i].waitForNew((m) => m.type === "room_state", 6000, `容量入房${i + 1}`);
     }
     viewer.send({ type: "spectate_room", roomId });
-    await viewer.waitForNew((m) => m.type === "room_state" && m.self?.spectating === true);
+    await viewer.waitForNew((m) => m.type === "room_state" && m.self?.spectating === true, 6000, "容量观战");
     for (const p of ps) p.send({ type: "set_ready", ready: true });
-    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.players.every((r) => r.ready));
+    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.players.every((r) => r.ready), 6000, "容量全员就绪");
 
     // 6*2 + 1 = 13 > 12 → 拒绝且保持 waiting
     ps[0].send({ type: "start_match" });
-    const capErr = await ps[0].waitForNew((m) => m.type === "error");
+    const capErr = await ps[0].waitForNew((m) => m.type === "error", 6000, "容量超限拒绝");
     assert.equal(capErr.code, "server_stream_capacity_limit");
 
     // 观众退出后 6*2 = 12 <= 12 → 合法开局
     viewer.send({ type: "leave_room" });
-    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.spectatorCount === 0);
+    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.spectatorCount === 0, 6000, "容量观众离房");
     ps[0].send({ type: "start_match" });
-    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.status === "running");
+    await ps[0].waitForNew((m) => m.type === "room_state" && m.room.status === "running", 6000, "容量合法开局");
 
     // 全部离房释放资源后，再开一局 2v2 正常通过
     for (const p of ps) p.terminate();
@@ -747,6 +749,11 @@ async function scenarioCapacityBoundaryAndStatistics() {
     await p2v2[0].waitForNew((m) => m.type === "room_state" && m.room.players.every((r) => r.ready));
     p2v2[0].send({ type: "start_match" });
     await p2v2[0].waitForNew((m) => m.type === "room_state" && m.room.status === "running");
+  } catch (error) {
+    if (capServer.getOutput().trim()) {
+      console.error(`容量边界回环服务输出：\n${capServer.getOutput().trim()}`);
+    }
+    throw error;
   } finally {
     await capServer.stop();
   }

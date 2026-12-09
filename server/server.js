@@ -1044,4 +1044,9 @@ const matchRuntime = createMatchRuntime({
 });
 matchRuntime.runServerLoop();
 
-console.log(`网络对战服务器已启动 ws://localhost:${PORT}，统计目录 ${STATS_DATA_DIR}`);
+// 仅在底层监听套接字真正绑定成功后输出启动就绪日志，避免端口冲突时先报就绪再因 EADDRINUSE 退出。
+wss.once("listening", () => {
+  const address = wss.address();
+  const actualPort = typeof address === "object" && address ? address.port : PORT;
+  console.log(`网络对战服务器已启动 ws://localhost:${actualPort}，统计目录 ${STATS_DATA_DIR}`);
+});

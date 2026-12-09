@@ -11,8 +11,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const port = 24000 + Math.floor(Math.random() * 1000);
-const url = `ws://127.0.0.1:${port}`;
+let url = "";
 let server = null;
 let serverOutput = "";
 const clients = new Set();
@@ -105,7 +104,7 @@ async function startServer() {
     cwd: process.cwd(),
     env: {
       ...process.env,
-      PORT: String(port),
+      PORT: "0",
       MAX_PAYLOAD_BYTES: "1024",
       MAX_CONNECTIONS: "8",
       MAX_ROOMS: "4",
@@ -125,7 +124,9 @@ async function startServer() {
     serverOutput += String(chunk);
   });
   for (let index = 0; index < 200; index += 1) {
-    if (serverOutput.includes("网络对战服务器已启动")) {
+    const match = serverOutput.match(/网络对战服务器已启动 ws:\/\/localhost:(\d+)/);
+    if (match) {
+      url = `ws://127.0.0.1:${Number(match[1])}`;
       return;
     }
     if (server.exitCode !== null) {
