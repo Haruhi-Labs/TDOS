@@ -214,7 +214,27 @@ try {
     const view = await page.evaluate(() => window.resolutionFixture.camera.currentViewState());
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 4, mobile: false });
-    await page.waitForFunction(() => document.querySelector("#gameCanvas").width === 1904);
+    try {
+      await page.waitForFunction(() => document.querySelector("#gameCanvas").width === 1904);
+    } catch (error) {
+      const diag = await page.evaluate(() => {
+        const canvas = document.querySelector("#gameCanvas");
+        const style = canvas ? getComputedStyle(canvas) : null;
+        const rect = canvas ? canvas.getBoundingClientRect() : null;
+        return {
+          dpr: window.devicePixelRatio,
+          width: canvas?.width,
+          height: canvas?.height,
+          rectWidth: rect?.width,
+          borderLeft: style?.borderLeftWidth,
+          borderRight: style?.borderRightWidth,
+          maxDim: window.resolutionFixture?.renderer?.maxCanvasDimension,
+        };
+      }).catch((evalError) => ({ evalError: evalError.message }));
+      throw new Error(`跨屏密度切换等待 1904 超时 (${mode} ${width}x${height} dpr=${dpr} -> 4): ${JSON.stringify({ diag, errors })}`, { cause: error });
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
     assert.deepEqual(await page.evaluate(() => window.resolutionFixture.camera.currentViewState()), view, "分辨率变化不得改变镜头取景");
     await page.evaluate(() => window.resolutionFixture.stop());
     const stopped = (await measure()).backing;

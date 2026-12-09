@@ -14,10 +14,20 @@ export function startStarfield(canvas, signal, options = {}) {
   let stars = [];
 
   function resize() {
-    const dpr = window.devicePixelRatio || 1;
-    w = canvas.width = Math.max(1, canvas.clientWidth * dpr);
-    h = canvas.height = Math.max(1, canvas.clientHeight * dpr);
-    const count = Math.round((w * h) / density);
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    if (cw <= 0 || ch <= 0) {
+      if (w > 1 || h > 1 || stars.length > 0) {
+        w = canvas.width = 1;
+        h = canvas.height = 1;
+        stars = [];
+      }
+      return;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = canvas.width = Math.max(1, Math.round(cw * dpr));
+    h = canvas.height = Math.max(1, Math.round(ch * dpr));
+    const count = Math.round((cw * ch) / density);
     stars = Array.from({ length: count }, () => ({
       x: Math.random() * w,
       y: Math.random() * h,
@@ -32,7 +42,18 @@ export function startStarfield(canvas, signal, options = {}) {
 
   let t = 0;
   function frame() {
-    const dpr = window.devicePixelRatio || 1;
+    if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) {
+      // 大厅切入对战隐藏后释放离屏缓冲并跳过绘制，避免高分屏后台空转。
+      if (w > 1 || h > 1 || stars.length > 0) {
+        w = canvas.width = 1;
+        h = canvas.height = 1;
+        stars = [];
+      }
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    if (w <= 1 || h <= 1) resize();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     t += 0.016;
     ctx.clearRect(0, 0, w, h);
     for (const s of stars) {
