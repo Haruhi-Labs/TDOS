@@ -15,16 +15,21 @@ export function isMultiFleetObservation(observation) {
     || (Array.isArray(observation?.visibleHostiles) && !observation?.enemy);
 }
 
-// 主舰存活或旧 1v1 拓扑沿用主舰（保持历史逐帧回放一致）；多舰队主舰阵亡后由仍存活的副舰暂代指挥锚点，避免残余副舰停摆。
+// 主舰存活或旧 1v1 拓扑沿用主舰（保持历史逐帧回放一致）；多舰队主舰阵亡后由血量比例更健康的存活副舰暂代指挥锚点，避免残余副舰停摆或被濒死副舰拖入持续撤退。
 export function resolveCommandShip(observation) {
   const ships = observation?.self?.ships;
   if (!ships) return null;
   if (ships.main?.alive || !isMultiFleetObservation(observation)) {
     return ships.main || null;
   }
-  if (ships.sub1?.alive) return ships.sub1;
-  if (ships.sub2?.alive) return ships.sub2;
-  return ships.main || null;
+  const sub1 = ships.sub1?.alive ? ships.sub1 : null;
+  const sub2 = ships.sub2?.alive ? ships.sub2 : null;
+  if (sub1 && sub2) {
+    const sub1Ratio = sub1.hp / Math.max(sub1.maxHp, 1);
+    const sub2Ratio = sub2.hp / Math.max(sub2.maxHp, 1);
+    return sub1Ratio >= sub2Ratio ? sub1 : sub2;
+  }
+  return sub1 || sub2 || ships.main || null;
 }
 
 export function readVisibleHostiles(observation) {

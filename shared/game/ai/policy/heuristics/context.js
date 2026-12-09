@@ -227,7 +227,8 @@ export const contextMethods = {
       - (shamisenHunt.attack?.overcommitRisk ? X.pressureDrive.huntOvercommit : 0)
       - energyRecoveryNeed * X.pressureDrive.energyRecoveryNeed;
 
-    // 收尾判断：旧 1v1 读取对手全局生命与存活数；多席模式不存在跨迷雾全局敌方统计，关闭该特权分支。
+    // 收尾判断：旧 1v1 读取对手全局生命与存活数；多席非特权模式仅依据己方存活、局部兵力优势与已观测焦点血量推导，
+    // 破解残局双方低血互防拉锯且绝不读取迷雾外隐藏敌舰统计。
     let winning = false;
     let closeoutWindow = false;
     if (policyObs.privileged) {
@@ -238,6 +239,17 @@ export const contextMethods = {
       winning = !policyParams.features.closeout ? false : (ownAliveCount > enemyAliveCount || ownHullTeam > enemyHullTeam + X.winningHullLead);
       closeoutWindow = !policyParams.features.closeout ? false : (enemyAliveCount > 0
         && (enemyAliveCount < ownAliveCount || enemyHullTeam < X.closeoutEnemyHull || (killWindow && winning)));
+    } else if (policyParams.features.closeout && !isNonContactPrior(focus) && (focus.visible || focus.age <= X.solidMaxAge)) {
+      const ownAliveCount = capOwnShips().filter((s) => s && s.alive).length;
+      const focusHpRatio = capContactHpRatio(focus);
+      // 单舰血量比例同口径对比，避免已阵亡编队计入分母导致残局领先方误判劣势而双方同时撤退。
+      winning = localAdvantage >= 1.25
+        || mainHull > focusHpRatio + X.winningHullLead
+        || (focusHpRatio < X.closeoutEnemyHull && mainHull >= focusHpRatio)
+        || (ownAliveCount >= 2 && localAdvantage >= 1.05);
+      closeoutWindow = (killWindow && (winning || localAdvantage >= 1.05))
+        || (intelSolid && focusHpRatio < X.closeoutEnemyHull)
+        || (intelSolid && ownAliveCount >= 2 && localAdvantage >= 1.35);
     }
     const rawEnemyMain = policyObs.privileged
       ? policyRememberedMain
