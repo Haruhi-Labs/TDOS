@@ -307,6 +307,7 @@ const requiredLinks = [
   ["src/battle/render.js", "./render/koizumi-barrier.js"],
   ["src/battle/render.js", "./render/shamisen-hunt.js"],
   ["src/battle/render.js", "./render/haruhi-hero-power.js"],
+  ["src/battle/render.js", "./render/wizard-yuki.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/driver.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/native-context.js"],
   ["server/server.js", "./config.js"],

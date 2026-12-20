@@ -129,7 +129,7 @@ export function advanceNanoWingmen(match, isExempt = null) {
         match.spawnBurst(scout.x, scout.y, "#c98cff", 8);
         target.takeDamage(NANO.contactDamage, sourceMain, match, { kind: DAMAGE_KIND.SKILL });
         if (target.alive && !target.isControlImmune() && (nanoImmunityUntil.get(target) || 0) <= now) {
-          target.silenceUntil(now + NANO.silenceSeconds);
+          target.silenceUntil(now + NANO.silenceSeconds, NANO.silenceSeconds);
           nanoImmunityUntil.set(target, now + NANO.silenceImmunitySeconds);
           match.spawnFloatingTextKey(target.x + 12, target.y - 18, "沉默", {}, "#c98cff");
         }

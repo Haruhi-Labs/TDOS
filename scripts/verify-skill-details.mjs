@@ -7,6 +7,7 @@ import { CHARACTER_ORDER, MatchSimulation, skillMetaForCharacter } from "../shar
 import { setLocale, skillText } from "../src/i18n.js";
 import { CHARACTER_TEXT } from "../src/i18n/catalog.js";
 import { BUNNY_VIEW_PARAMS } from "../shared/game/characters/bunny-haruhi/view-params.js";
+import { WIZARD_YUKI_VIEW_PARAMS } from "../shared/game/characters/wizard-yuki/view-params.js";
 import { skillDetailRows, skillOverview } from "../src/character-select/skill-presentation.js";
 const onlyCharacter = process.argv.find((arg) => arg.startsWith("--character="))?.slice("--character=".length);
 if (onlyCharacter) assert.ok(CHARACTER_ORDER.includes(onlyCharacter), "未知的定向视觉角色");
@@ -17,11 +18,12 @@ for (const locale of ["zh", "en", "ja"]) {
   for (const character of CHARACTER_ORDER) for (const mode of ["flagship", "sub"]) {
     assert.ok(skillOverview(character, mode), `${locale} ${character} ${mode} 缺少简介`);
     const text = CHARACTER_TEXT[locale][character][mode === "sub" ? "subSkill" : "flagshipSkill"];
-    const expected = character === "bunny_haruhi" ? text.overview.replace(/\{(\w+)\}/g, (_, key) => BUNNY_VIEW_PARAMS[key]) : text.overview;
+    const viewParams = character === "bunny_haruhi" ? BUNNY_VIEW_PARAMS : character === "wizard_yuki" ? WIZARD_YUKI_VIEW_PARAMS : null;
+    const expected = viewParams ? text.overview.replace(/\{(\w+)\}/g, (_, key) => viewParams[key]) : text.overview;
     assert.equal(skillOverview(character, mode), expected, "选角说明应完整使用指定技能文案");
-    if (locale === "zh" && character !== "bunny_haruhi") assert.equal(text.overview, text.description, "既有中文选角与技能提示应使用同一份原文");
+    if (locale === "zh" && !viewParams) assert.equal(text.overview, text.description, "既有中文选角与技能提示应使用同一份原文");
     const rows = skillDetailRows(character, mode);
-    if (character === "bunny_haruhi") {
+    if (viewParams) {
       assert.ok(rows.some((row) => row.value === skillText(character, mode, "description")), "新角色长规则必须完整保留在可滚动详情中，简介不代替规则");
       assert.ok(!rows.some((row) => /\{\w+\}|undefined/.test(row.value)), "新角色所有参数必须可解析");
     }

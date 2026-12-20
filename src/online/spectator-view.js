@@ -1,6 +1,14 @@
 import { clamp } from "../../shared/game/foundation/math.js";
 import { createBattleView, teamBySeatStrict } from "../battle/battle-view.js";
 import { battleSkillMeta as skillMetaForCharacter, bunnyBlockLabel, bunnyFormLabel, renderBunnyReadout } from "../battle/bunny-haruhi-view.js";
+import {
+  effectiveFlagshipSkillPresentation,
+  wizardFlagshipBlockReason,
+  wizardFlagshipStateLabel,
+  wizardInfernoBeatInfo,
+  wizardInfernoStateLabel,
+  wizardInfernoTitle,
+} from "../battle/wizard-yuki-view.js";
 import { characterName, sideLabel, skillText, slotLabel, splitLabel, t, translateServerText } from "../i18n.js";
 import { getPortraitAssetUrl } from "../character-select/portraits.js";
 import { renderStatusEffects } from "../battle/status-effects.js";
@@ -39,6 +47,9 @@ function shipState(ship, team, slot) {
   if (ship.stunRemaining > 0) return t("眩晕");
   if (ship.silenced) return t("沉默");
   if (ship.koizumiOrb?.active) return ship.koizumiOrb.phase === "returning" ? t("自动归航") : t("光球形态");
+  if (ship.characterId === "wizard_yuki" && ship.wizardYuki?.channeling?.phase) {
+    return t(ship.wizardYuki.channeling.phase === "charge" ? "蓄力中" : "照射中");
+  }
   if (slot === "main" && team.future1096Form) return t(`${team.future1096Form}形态`);
   const inFormation = ship.attached || (slot === "main" && SLOTS.some((key) => team.ships?.[key]?.alive && team.ships[key].attached));
   return inFormation ? t("编队") : t("独立编队");
@@ -46,11 +57,34 @@ function shipState(ship, team, slot) {
 
 // 冷却与可释放状态分开判断，避免把未分离、低能量或沉默中的技能显示为就绪。
 export function spectatorSkillState(team, ship, slot, characterId) {
-  const meta = characterId ? skillMetaForCharacter(characterId, slot === "main" ? "flagship" : "sub") : null;
+  const wizardFlagMeta = slot === "main" && characterId === "wizard_yuki"
+    ? effectiveFlagshipSkillPresentation(team)
+    : null;
+  const meta = wizardFlagMeta || (characterId ? skillMetaForCharacter(characterId, slot === "main" ? "flagship" : "sub") : null);
   const remaining = Math.max(0, Number(team?.cooldowns?.[slot === "main" ? "flagship" : slot]) || 0);
   const progress = !ship?.alive ? 0 : meta?.cooldown ? clamp(1 - remaining / meta.cooldown, 0, 1) : 1;
   let status = "—";
   let tone = "waiting";
+  if (wizardFlagMeta && ship) {
+    const reason = wizardFlagshipBlockReason(team, ship, wizardFlagMeta);
+    return {
+      status: wizardFlagshipStateLabel(team, ship, wizardFlagMeta, null),
+      tone: reason === "cooldown" ? "cooldown" : reason === null ? "ready" : "waiting",
+      remaining,
+      progress,
+    };
+  }
+  if (slot !== "main" && characterId === "wizard_yuki" && ship) {
+    const { channeling } = wizardInfernoBeatInfo(ship);
+    const statusText = wizardInfernoStateLabel(team, ship, meta, null);
+    const ready = !channeling && ship.alive && !team.skillsDisabled && !ship.silenced && !ship.stunRemaining && !ship.attached && ship.canControl && remaining <= 0 && (ship.fleetEnergy ?? ship.energy ?? 0) >= (meta?.cost || 0);
+    return {
+      status: statusText,
+      tone: channeling ? "waiting" : remaining > 0 ? "cooldown" : ready ? "ready" : "waiting",
+      remaining,
+      progress,
+    };
+  }
   if (ship?.bunnyHaruhi) return {
     status: !ship.alive ? t("已击沉") : team.skillsDisabled ? t("已封印") : slot === "main" ? t("舞台·被动") : bunnyBlockLabel(ship, team),
     tone: slot === "main" ? "passive" : ship.bunnyHaruhi.canTransform ? "ready" : "waiting", remaining, progress,
@@ -531,7 +565,14 @@ export function createSpectatorView(battleView, { onInspectSeat = null } = {}) {
       skill.dataset.tone = info.tone;
       const skillName = skill.querySelector(".spectator-skill-name");
       const mode = slot === "main" ? "flagship" : "sub";
-      const label = characterId ? skillText(characterId, mode) : "—";
+      const wizardFlagMeta = slot === "main" && characterId === "wizard_yuki"
+        ? effectiveFlagshipSkillPresentation(team)
+        : null;
+      const label = wizardFlagMeta
+        ? wizardFlagMeta.name
+        : (slot !== "main" && characterId === "wizard_yuki" && ship)
+          ? wizardInfernoTitle(ship)
+          : (characterId ? skillText(characterId, mode) : "—");
       const description = characterId ? skillText(characterId, mode, "description") : "";
       // 冷却每帧更新，静态说明不重写，避免悬浮阅读期间闪烁或重置。
       if (skillName.textContent !== label) skillName.textContent = label;

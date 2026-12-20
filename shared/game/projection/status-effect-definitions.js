@@ -47,4 +47,8 @@ export const STATUS_EFFECT_DEFS = Object.freeze({
   broadcast: negative("位置广播", "eye", "敌方持续获得全舰队的真实视野。"),
   form_a_vulnerable: negative("A形态·易伤", "broken_shield", "全队受到伤害翻倍。", "切换形态后结束"),
   form_b_slow: negative("B形态·迟缓", "slow", "全队航速与射速降低50%。", "切换形态后结束"),
+  guitar_encore: positive("激奏共鸣", "star", "航速、转向、伤害与射速提高{encoreBoost}%。", "持续{encoreDuration}秒或被涤除后结束"),
+  inferno_ready: positive("终焉激光就绪", "beam", "下一次 Starring Inferno 将原地引导超粗激光，造成多脉冲伤害并净空航空单位。", "施放或被封印后结束"),
+  inferno_channel: negative("激光引导中", "lock", "原地失速锁向，无法移动、常规开火或再次施放技能；友方净化不会打断，仅敌方硬控可打断。", "引导结束后结束"),
+  inferno_shock: negative("过载失速", "slow", "前{shockLock}秒禁控禁射，随后{shockRecovery}秒航速线性恢复。", "持续结束后或被驱散后结束"),
 });

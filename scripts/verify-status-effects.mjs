@@ -15,6 +15,7 @@ import { advanceStatusEffects, interpolateStatusEffects } from "../src/battle/st
 import { EN_MESSAGES } from "../src/i18n/messages-en.js";
 import { JA_MESSAGES } from "../src/i18n/messages-ja.js";
 import { createBunnyViewFixture } from "./fixtures/bunny-haruhi-view.mjs";
+import { createWizardYukiViewFixture } from "./fixtures/wizard-yuki-view.mjs";
 
 const examples = new Map();
 const collect = (ship) => { const effects = serializeShipStatusEffects(ship); for (const effect of effects) examples.set(effect.id, effect); return effects; };
@@ -71,6 +72,58 @@ for (const characterId of ["tsuruya", "asakura", "future1096", "koizumi", "kyon"
   if (orb) { activateKoizumiOrb(orb); collect(orb); beginKoizumiOrbReturn(orb); collect(orb); }
 }
 createBunnyViewFixture(collect);
+{
+  const wizardSim = new ScenarioSimulation({
+    mode: "pvp",
+    aiSeats: [],
+    teamLoadouts: {
+      A: { main: "wizard_yuki", sub1: "bunny_haruhi", sub2: "kyon" },
+      B: { main: "haruhi", sub1: "wizard_yuki", sub2: "yuki" },
+    },
+  });
+  wizardSim.setCombatEnabled("A", false);
+  wizardSim.setCombatEnabled("B", false);
+  wizardSim.teamA.energy = wizardSim.teamA.maxEnergy;
+  assert.equal(wizardSim.teamA.castFlagshipSkill(), true);
+  collect(wizardSim.teamA.ships.main);
+
+  const wizardFixture = createWizardYukiViewFixture();
+  for (const stateKey of ["afterBeat2", "laserCharge"]) {
+    const statusList = wizardFixture.states[stateKey].teams.B.ships.sub1.statusEffects || [];
+    for (const item of statusList) examples.set(item.id, item);
+  }
+  const shockSim = new ScenarioSimulation({
+    mode: "pvp",
+    aiSeats: [],
+    teamLoadouts: {
+      A: { main: "haruhi", sub1: "yuki", sub2: "kyon" },
+      B: { main: "kyon", sub1: "wizard_yuki", sub2: "tsuruya" },
+    },
+  });
+  shockSim.setCombatEnabled("A", false);
+  shockSim.setCombatEnabled("B", false);
+  shockSim.teamB.configureFormation(2);
+  const sub = shockSim.teamB.ships.sub1;
+  sub.displaceTo(720, 720);
+  sub.followTarget({ x: 720, y: 720 }, Math.PI);
+  shockSim.teamA.ships.main.displaceTo(640, 720);
+  shockSim.teamA.ships.main.followTarget({ x: 640, y: 720 }, 0);
+  shockSim.teamA.energy = shockSim.teamA.maxEnergy;
+  shockSim.teamA.startCooldown("scout", 0);
+  shockSim.teamA.launchScout(5, { sourceShipKey: "main" });
+  for (const scout of shockSim.teamA.scouts) scout.displaceTo(680, 720);
+  shockSim.teamB.energy = shockSim.teamB.maxEnergy;
+  shockSim.teamB.startCooldown("scout", 0);
+  shockSim.teamB.launchScout(5, { sourceShipKey: "main" });
+  shockSim.teamB.startCooldown("scout", 0);
+  shockSim.teamB.launchScout(5, { sourceShipKey: "main" });
+  for (const scout of shockSim.teamB.scouts) scout.displaceTo(690, 720);
+  shockSim.teamB.energy = shockSim.teamB.maxEnergy;
+  shockSim.teamB.startCooldown("sub1", 0);
+  assert.equal(shockSim.teamB.castSubSkill("sub1", { targetX: 640, targetY: 720 }), true);
+  shockSim.update(1 / 30);
+  collect(shockSim.teamA.ships.main);
+}
 assert.deepEqual([...examples.keys()].sort(), Object.keys(STATUS_EFFECT_DEFS).sort(), "所有状态定义必须有可序列化的来源与验收样例");
 for (const [id, definition] of Object.entries(STATUS_EFFECT_DEFS)) {
   for (const messages of [EN_MESSAGES, JA_MESSAGES]) for (const key of [definition.name, definition.description, definition.persistent]) assert.ok(messages[key], `${id} 的状态文字缺少翻译：${key}`);

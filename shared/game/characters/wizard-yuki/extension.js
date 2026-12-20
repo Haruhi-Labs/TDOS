@@ -21,7 +21,7 @@ import {
   isInfernoChanneling,
   maintainHijackedDrones,
 } from "./inferno-runtime.js";
-import { projectWizardYukiShip, projectWizardYukiTeam } from "./projection.js";
+import { projectWizardYukiShip, projectWizardYukiStatuses, projectWizardYukiTeam } from "./projection.js";
 import { visionWavesCoverEntity } from "../asakura/vision-wave.js";
 
 const GUITAR_ENCORE = WIZARD_YUKI_CONFIG.flagship.guitarEncore;
@@ -78,6 +78,7 @@ function serializeDivinationPassive(team) {
 
 export default {
   id: WIZARD_YUKI_CONFIG.characterId,
+  statusEffects: [[170, (ship, helpers) => projectWizardYukiStatuses(ship, helpers)]],
   positiveTimedEffects: ["guitarEncoreUntil"],
   timedAttributes: [
     [

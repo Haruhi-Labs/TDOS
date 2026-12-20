@@ -1,6 +1,7 @@
 import { gameStorageKey } from "./deployment.js";
 import { CHARACTER_TEXT, MESSAGES } from "./i18n/catalog.js";
 import { BUNNY_VIEW_PARAMS } from "../shared/game/characters/bunny-haruhi/view-params.js";
+import { WIZARD_YUKI_VIEW_PARAMS } from "../shared/game/characters/wizard-yuki/view-params.js";
 
 const STORAGE_KEY = gameStorageKey("haruhi-locale-v1");
 
@@ -101,7 +102,9 @@ export function skillText(characterId, mode = "flagship", field = "name") {
   const zh = CHARACTER_TEXT.zh[characterId];
   const key = mode === "sub" ? "subSkill" : "flagshipSkill";
   const text = localized?.[key]?.[field] || zh?.[key]?.[field] || "";
-  return characterId === "bunny_haruhi" ? interpolate(text, BUNNY_VIEW_PARAMS) : text;
+  if (characterId === "bunny_haruhi") return interpolate(text, BUNNY_VIEW_PARAMS);
+  if (characterId === "wizard_yuki") return interpolate(text, WIZARD_YUKI_VIEW_PARAMS);
+  return text;
 }
 
 export function slotLabel(slotKey, style = "long") {
