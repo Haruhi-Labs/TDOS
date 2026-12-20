@@ -6,7 +6,7 @@ import { rngFor } from "../foundation/rng.js";
 export function createWeaponPort(ship, match, enemyTeam) {
   return Object.freeze({
     alive: () => ship.alive,
-    available: () => ship.team.match.rules.weaponAvailable(ship),
+    available: () => ship.team.match.rules.weaponAvailable(ship) && ship.team.match.rules.weaponAllowed(ship),
     controlLocked: () => ship.isControlLocked(),
     target: () => {
       const target = ship.team.pickTargetFor(ship, enemyTeam);

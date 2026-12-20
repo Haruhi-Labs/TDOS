@@ -1,5 +1,6 @@
 // 策略只消费本席多舰队观测，连传统决斗也禁用特权数据。
-import { CHARACTER_ORDER, CHARACTER_DEFS } from "../../../characters/catalog.js";
+import { CHARACTER_DEFS } from "../../../characters/catalog.js";
+import { MODEL_CHARACTER_ORDER } from "./compatibility.js";
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const clamp = (x, lo, hi) => Math.max(lo, Math.min(x, hi));
@@ -91,7 +92,7 @@ export function encode(s) {
       (p.speed || 0)/50, p.maxHp ? p.hp/p.maxHp : p.hullRatio ?? -1, p.maxEnergy ? p.energy/p.maxEnergy : -1,
       (p.age || 0)/12, +(p.visible || false), (stats?.vision || 0)/200, (stats?.range || 0)/500,
       (stats?.damage || 0)/25, stats?.fireRate || 0, +(p.tactics?.koizumiBarrierActive || false),
-      (p.aliveShipCount || 0)/3, ...CHARACTER_ORDER.map(id => +(p.characterId === id)),
+      (p.aliveShipCount || 0)/3, ...MODEL_CHARACTER_ORDER.map(id => +(p.characterId === id)),
     ];
   };
   const entities = [...ships.map(p => token(p,0)), ...allies.map(p => token(p,1)), ...contacts.map(p => token(p,2))];

@@ -119,8 +119,9 @@ export function dispelKoizumiOrb(ship) {
   return true;
 }
 
-export function activateKoizumiOrb(ship, duration = 8) {
-  if (!ship?.alive || ship.characterId !== "koizumi" || states.get(ship)) {
+export function activateKoizumiOrb(ship, duration = 8, { allowReplicated = false } = {}) {
+  const replicatedAllowed = allowReplicated && ship?.team?.fleetMemberCountForShip?.(ship) === 1;
+  if (!ship?.alive || (ship.characterId !== "koizumi" && !replicatedAllowed) || states.get(ship)) {
     return false;
   }
   const now = ship.team.match.elapsed;

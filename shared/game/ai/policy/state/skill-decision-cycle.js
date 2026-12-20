@@ -25,11 +25,12 @@ export class SkillDecisionCycle {
     }
     this.#timers[key] = delay;
   }
-  tryFlagship({ T, now, characterId, estimate, context }, actions) {
+  tryFlagship({ T, subT = null, now, characterId, estimate, context, facts = null }, actions) {
     if (this.#timers.flagship > 0) {
       return;
     }
-    const followsCooldown = Boolean(characterProfile(characterId).flagship?.timerFollowsCooldown);
+    const flagshipProfile = characterProfile(characterId).flagship;
+    const followsCooldown = Boolean(flagshipProfile?.timerFollowsCooldown);
     if (!actions.shouldCast()) {
       this.#decisions.flagship = {
         action: "hold",
@@ -46,7 +47,8 @@ export class SkillDecisionCycle {
             : actions.randomRange(T.hold[0], T.hold[1]);
       return;
     }
-    const ok = actions.cast();
+    const target = flagshipProfile?.target?.(facts, Object.freeze({ T, subT, estimate }));
+    const ok = actions.cast(target);
     this.#decisions.flagship = {
       action: ok ? "cast" : "retry",
       cast: ok,
@@ -97,7 +99,7 @@ export class SkillDecisionCycle {
       return;
     }
     const subProfile = characterProfile(ship.characterId).sub;
-    const target = subProfile?.target?.(facts, Object.freeze({ T, estimate }));
+    const target = subProfile?.target?.(facts, Object.freeze({ T, estimate, ship }));
     const ok = actions.cast(target);
     this.#decisions[shipKey] = {
       action: ok ? "cast" : "retry",

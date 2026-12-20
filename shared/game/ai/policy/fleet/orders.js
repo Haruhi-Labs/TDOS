@@ -3,6 +3,7 @@ import { aiActions as action } from "../../actions.js";
 import { CHARACTER_DEFS } from "../../../characters/catalog.js";
 import { zoneForPoint } from "../algorithms/geometry.js";
 import { shouldTransformBunny } from "../tactics/bunny-stage.js";
+import { infernoLaserDodgeTarget } from "../tactics/character-counterplay.js";
 import { clamp, dist, live, predict } from "./sensing.js";
 
 function skill(ship, self, scene, mode) {
@@ -17,6 +18,46 @@ function skill(ship, self, scene, mode) {
   const hp = ship.hp / ship.maxHp;
   const attack = mode === 2 || mode === 1;
   if (flag) {
+    if (ship.characterId === "wizard_yuki") {
+      const state = ship.wizardYuki;
+      if (state?.channeling || (state?.requiresSoloMain && !state.soloReady)) return null;
+      if (ship.fleet.energy < (state?.replicatedCost ?? 0)) return null;
+      const sourceId = state?.replicatedSourceCharacterId || self.loadout.sub1;
+      switch (sourceId) {
+        case "bunny_haruhi":
+          return target && (hp <= 0.88 || ship.energy / Math.max(1, ship.maxEnergy) <= 0.75) && d <= 520
+            ? action.castFlagshipSkill()
+            : null;
+        case "haruhi":
+          return visible.some((p) => dist(ship, p) < 232) ? action.castFlagshipSkill() : null;
+        case "asakura":
+          return target && d < (attack ? 315 : 240) && target.age < 2 ? action.castFlagshipSkill() : null;
+        case "kyon":
+          return hp < 0.85 || (firing && hp < 0.96) ? action.castFlagshipSkill() : null;
+        case "shamisen":
+          return firing && target.visible ? action.castFlagshipSkill() : null;
+        case "yuki":
+          return target && d < 420 && !target.visible ? action.castFlagshipSkill() : null;
+        case "koizumi":
+          return target && d < 510 && target.age < 1 && (attack || hp < 0.5 || target.tactics?.koizumiBarrierActive)
+            ? action.castFlagshipSkill()
+            : null;
+        case "future1096": {
+          if (!firing || target.tactics?.koizumiBarrierActive) return null;
+          const p = predict(target, 1);
+          return action.castFlagshipSkill({ targetX: clamp(p.x, 0, scene.size), targetY: clamp(p.y, 0, scene.size) });
+        }
+        case "tsuruya": {
+          const aircraft = obs.visibleHostiles.filter((p) => p.kind !== "ship");
+          if (!aircraft.length) return null;
+          const zones = aircraft.map((p) => zoneForPoint(obs.world.zones, p.x, p.y).id);
+          const best = zones.sort((a, b) => zones.filter((x) => x === b).length - zones.filter((x) => x === a).length)[0];
+          return action.castFlagshipSkill({ zoneId: best });
+        }
+        default:
+          return null;
+      }
+    }
     const willing = {
       haruhi: mode !== 5 && (obs.time < 1 || firing || !scene.ffa),
       future1096: !self.future1096Form && firing && target.wound>0.6 && scene.ships.length===1,
@@ -49,6 +90,25 @@ function skill(ship, self, scene, mode) {
       const zones = aircraft.map(p => zoneForPoint(obs.world.zones,p.x,p.y).id);
       const best = zones.sort((a,b) => zones.filter(x=>x===b).length - zones.filter(x=>x===a).length)[0];
       return cast({zoneId:best});
+    }
+    case "wizard_yuki": {
+      if (!target || ship.wizardYuki?.channeling) return;
+      const nextMode = ship.wizardYuki?.nextMode || "lightning";
+      if (nextMode === "laser") {
+        const targetLocked = Boolean(
+          target.tactics?.controlLocked
+          || target.tactics?.infernoShockLocked
+          || target.tactics?.infernoChanneling,
+        );
+        if (d < 160 || d > 640 || (hp < 0.25 && d < 180)) return;
+        if (!targetLocked && target.tactics?.koizumiBarrierActive) return;
+        const p = predict(target, 1.09);
+        return cast({ targetX: clamp(p.x, 0, scene.size), targetY: clamp(p.y, 0, scene.size) });
+      }
+      const droneInPulse = obs.visibleHostiles.some((p) => p.kind !== "ship" && dist(ship, p) <= 260);
+      if ((d > 550 || target.tactics?.koizumiBarrierActive) && !droneInPulse) return;
+      const p = predict(target, 0.12);
+      return cast({ targetX: clamp(p.x, 0, scene.size), targetY: clamp(p.y, 0, scene.size) });
     }
   }
 }
@@ -121,6 +181,13 @@ function course(s, ship, mode, memory) {
     const broadside = Math.abs(Math.cos(ship.angle-angle))<0.42;
     if (d<370 && d>95 && broadside) throttle = energy>0.75 ? 0.7 : 0.4;
     else if (d<350 && energy<0.55) throttle=0.7;
+  }
+  if (!blade && !orb && !ship.wizardYuki?.channeling && obs.visibleHostiles.length) {
+    const laserDodge = infernoLaserDodgeTarget(ship, obs.visibleHostiles, size, 26);
+    if (laserDodge) {
+      point = { x: laserDodge.x, y: laserDodge.y };
+      throttle = 1.4;
+    }
   }
   const next = {x:clamp(point.x,26,size-26),y:clamp(point.y,26,size-26)};
   const last = memory[ship.key] ?? -10;
@@ -211,7 +278,8 @@ function scout(s, port, memory, mode) {
 export function execute(scene, mode, memory, port, release) {
   const { obs } = scene;
   // 仅旧模型与示范教练使用原有固定时机。
-  const splitAt = mode === 4 ? 2 : mode === 5 ? 5 : 0;
+  const needsWizardSolo = Boolean(obs.self.ships.main.wizardYuki?.requiresSoloMain && !obs.self.ships.main.wizardYuki.soloReady);
+  const splitAt = needsWizardSolo ? 0 : mode === 4 ? 2 : mode === 5 ? 5 : 0;
   const goal = release === undefined ? (obs.time >= splitAt ? 2 : 0) : obs.self.splitLevel+release;
   if (goal>obs.self.splitLevel) {
     for (let level=obs.self.splitLevel+1;level<=goal;level++) {

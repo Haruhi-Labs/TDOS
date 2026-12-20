@@ -56,6 +56,8 @@ export class Ship {
   #base;
   #status = new ShipStatus();
   get effects() { return this.#status.effects; }
+  #silenceDuration = 0;
+  get silenceDuration() { return this.#silenceDuration; }
   #weapon;
   get cooldown() { return this.#weapon.remaining; }
   #navigation;
@@ -140,7 +142,7 @@ export class Ship {
     if (this.isControlLocked()) {
       return false;
     }
-    if (!this.#team.match.rules.navigationAvailable(this)) {
+    if (!this.#team.match.rules.navigationAvailable(this) || !this.#team.match.rules.navigationAllowed(this)) {
       return false;
     }
     if (this.key === "main") {
@@ -208,7 +210,14 @@ export class Ship {
     this.#status.activate(key, this.#team.match.elapsed + duration, this.#team.match.tick);
   }
 
-  silenceUntil(until) { this.#status.extend("silencedUntil", until); }
+  silenceUntil(until, duration = null) {
+    const prev = Number(this.#status.effects.silencedUntil) || 0;
+    const next = Math.max(prev, until);
+    if (next > prev) {
+      this.#silenceDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    }
+    this.#status.extend("silencedUntil", until);
+  }
   stunUntil(until) {
     this.#status.extend("stunnedUntil", until);
     this.applyControlSpeedLimit();

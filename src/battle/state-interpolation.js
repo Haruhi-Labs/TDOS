@@ -84,6 +84,11 @@ function interpolateShip(previous, current, ratio) {
         angle: previous.bunnyHaruhi.esperOrb.angle + shortestAngleDelta(previous.bunnyHaruhi.esperOrb.angle, current.bunnyHaruhi.esperOrb.angle) * ratio,
       } : current.bunnyHaruhi.esperOrb,
     } } : {}),
+    ...(current.wizardYuki ? { wizardYuki: {
+      ...current.wizardYuki,
+      channeling: current.wizardYuki.channeling ? { ...current.wizardYuki.channeling } : null,
+    } } : {}),
+    ...(current.infernoShock ? { infernoShock: { ...current.infernoShock } } : {}),
     x: lerp(previous.x, current.x, ratio),
     y: lerp(previous.y, current.y, ratio),
     angle: previous.angle + shortestAngleDelta(previous.angle, current.angle) * ratio,
@@ -353,6 +358,9 @@ function interpolateTeam(previous, current, ratio, spanSeconds, elapsed) {
     beams: interpolateBeamList(previous.beams, current.beams, ratio, spanSeconds),
     visionWaves: retainExpiringWaves(previous.visionWaves, current.visionWaves, elapsed),
     koizumiImpactWaves: retainExpiringWaves(previous.koizumiImpactWaves, current.koizumiImpactWaves, elapsed),
+    ...(Array.isArray(current.nanoScoutIds) ? { nanoScoutIds: [...current.nanoScoutIds] } : {}),
+    ...(Array.isArray(current.hijackedDroneIds) ? { hijackedDroneIds: [...current.hijackedDroneIds] } : {}),
+    ...(Array.isArray(current.wizardInfernoEffects) ? { wizardInfernoEffects: current.wizardInfernoEffects.map((item) => ({ ...item })) } : {}),
   };
 }
 

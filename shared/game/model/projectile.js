@@ -73,6 +73,7 @@ export class Projectile {
     let nearest = Infinity;
     for (const entity of candidates) {
       if (!this.team.match.rules.canDamage(this.source, entity)) continue;
+      if (!this.team.match.rules.targetableByHostileFire(this.team, entity)) continue;
       if (!entity.alive || (typeof entity.isTargetableByFire === "function" && !entity.isTargetableByFire())) {
         continue;
       }

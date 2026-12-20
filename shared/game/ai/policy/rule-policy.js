@@ -392,13 +392,17 @@ export class RulePolicy {
 
   tryFlagshipSkill(context = this.#currentContext) {
     if (this.flagshipTimer > 0) return;
+    const main = this.obs.self.ships.main;
     const estimate = context?.focus || this.primaryEnemyEstimate();
     this.#skillCycle.tryFlagship(characterDecisionInput({
-      T: this.#params.skills.flagshipTimers, now: this.obs.time,
+      T: this.#params.skills.flagshipTimers,
+      subT: this.#params.skills.subTimers,
+      now: this.obs.time,
       characterId: this.obs.self.loadout.main, estimate, context,
+      facts: main ? this.characterSkillFacts(main) : null,
     }), {
       shouldCast: () => this.shouldCastFlagshipSkill(estimate, context),
-      cast: () => this.writeFlagshipSkill(),
+      cast: (target) => target ? this.writeFlagshipSkill(target) : this.writeFlagshipSkill(),
       cooldown: () => this.obs.self.cooldowns.flagship,
       randomRange: (min, max) => this.#rng.range(min, max),
       describeTarget: (target) => this.debugContact(target),

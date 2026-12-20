@@ -1,6 +1,7 @@
 import { zoneContains } from "../../foundation/math.js";
 import { convertBunnyCompanion } from "../bunny-haruhi/companion-runtime.js";
 import { refreshBunnyVisibility } from "../bunny-haruhi/form-port.js";
+import { releaseHijackedDroneBeforeConversion } from "../wizard-yuki/inferno-runtime.js";
 
 // 鹤屋效果的同步事务：先跨全部敌对舰队按稳定顺序收集并去重候选，再逐一调用原转移事务；舰队只维护成员归属。
 export function convertZoneSupport(ship, zoneId) {
@@ -36,9 +37,11 @@ export function convertZoneSupport(ship, zoneId) {
 
   let converted = 0;
   for (const scout of scouts) {
+    releaseHijackedDroneBeforeConversion(scout);
     if (scout.transferToTeam(team, zone)) converted += 1;
   }
   for (const wingman of wingmen) {
+    releaseHijackedDroneBeforeConversion(wingman);
     if (wingman.transferToTeam(team, zone)) converted += 1;
   }
   for (const companion of companions) {

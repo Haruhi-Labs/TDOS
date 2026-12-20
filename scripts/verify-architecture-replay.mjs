@@ -15,7 +15,7 @@ async function replay(corePath) {
   const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
   const current = resolve(corePath) === resolve(root, "shared/game-core.js");
   const results = [];
-  const roster = [...new Set([...CHARACTER_ORDER, "bunny_haruhi"])];
+  const roster = [...new Set([...CHARACTER_ORDER.filter((id) => id !== "wizard_yuki"), "bunny_haruhi"])];
   const originalRandom = Math.random;
   function loadout(index) {
     return Object.fromEntries(["main", "sub1", "sub2"].map((key, offset) => [

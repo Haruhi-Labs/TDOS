@@ -389,8 +389,8 @@ export class BattleRuntime {
     };
     for (const [leftTeam, rightTeam] of this.hostileUnorderedPairs()) {
       resolveMatchScoutClashes({
-        leftScouts: leftTeam.scouts,
-        rightScouts: rightTeam.scouts,
+        leftScouts: leftTeam.scouts.filter((scout) => this.rules.targetableByHostileFire(rightTeam, scout)),
+        rightScouts: rightTeam.scouts.filter((scout) => this.rules.targetableByHostileFire(leftTeam, scout)),
         collide,
       });
     }

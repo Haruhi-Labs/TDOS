@@ -14,6 +14,14 @@ import { syncThrottleGearControls, throttleLabelForValue } from "./throttle.js";
 import { isShipControlLocked, isShipSelectable } from "./ship-selection.js";
 import { renderStatusEffects } from "./status-effects.js";
 import { battleSkillMeta as skillMetaForCharacter, bunnyBlockLabel, bunnyFormLabel } from "./bunny-haruhi-view.js";
+import {
+  effectiveFlagshipSkillPresentation,
+  isFlagshipAim,
+  wizardFlagshipBlockReason,
+  wizardFlagshipSuffix,
+  wizardInfernoBeatInfo,
+  wizardInfernoTitle,
+} from "./wizard-yuki-view.js";
 
 const DESKTOP_COOLDOWN_BUTTON_KEYS = ["flagshipBtn", "subSkillBtn", "scoutBtn", "autoScoutBtn"];
 const throttleTitles = new WeakMap();
@@ -40,6 +48,8 @@ export function currentFlagshipMeta(own, fallbackLoadout) {
   if (!loadout) {
     return null;
   }
+  const wizardMeta = effectiveFlagshipSkillPresentation(own, fallbackLoadout);
+  if (wizardMeta) return wizardMeta;
   return skillMetaForCharacter(loadout.main, "flagship");
 }
 
@@ -78,7 +88,8 @@ function updateSkillAvailability(ui, own, opts = {}) {
   const scoutEnergy = selected && selected.alive ? (Number(selected.fleetEnergy) || 0) : mainEnergy;
 
   const scoutLocked = own.skillsDisabled;
-  ui.scoutBtn.disabled = scoutLocked || Boolean(selected?.bunnyHaruhi?.scoutsDisabled) || isShipControlLocked(selected || mainShip) || (cooldowns.scout || 0) > 0 || scoutEnergy < SCOUT_LAUNCH_COST;
+  const scoutChanneling = Boolean(selected?.wizardYuki?.channeling?.phase);
+  ui.scoutBtn.disabled = scoutLocked || scoutChanneling || Boolean(selected?.bunnyHaruhi?.scoutsDisabled) || isShipControlLocked(selected || mainShip) || (cooldowns.scout || 0) > 0 || scoutEnergy < SCOUT_LAUNCH_COST;
   for (const button of [...(ui.powerGearButtons || []), ...(ui.mobileThrottleButtons || [])]) {
     const lockedGear = selected?.bunnyHaruhi?.lockedGear;
     button.disabled = !selected?.canControl || (lockedGear != null && Number(button.dataset.gear) !== lockedGear);
@@ -133,18 +144,22 @@ function updateSkillAvailability(ui, own, opts = {}) {
   } else {
     const flagshipCooldown = cooldowns.flagship || 0;
     const flagshipSilenced = Boolean(mainShip?.silenced);
+    const isWizardFlagship = flagMeta.id === "mysterious_guitarist";
     const isFuture1096FormSkill = flagMeta.id === "past_future_me";
     const currentFuture1096Form = own.future1096Form ? t(`${own.future1096Form}形态`) : t("无形态");
     const nextFuture1096Form = t(own.future1096Form === "A" ? "B形态" : "A形态");
-    const disabled =
-      own.skillsDisabled ||
-      flagshipSilenced ||
-      isShipControlLocked(mainShip) ||
-      flagshipCooldown > 0 ||
-      mainEnergy < (flagMeta.cost || 0) ||
-      !(mainShip && mainShip.alive);
+    const disabled = isWizardFlagship
+      ? wizardFlagshipBlockReason(own, mainShip, flagMeta) !== null
+      : own.skillsDisabled ||
+        flagshipSilenced ||
+        isShipControlLocked(mainShip) ||
+        flagshipCooldown > 0 ||
+        mainEnergy < (flagMeta.cost || 0) ||
+        !(mainShip && mainShip.alive);
     ui.flagshipBtn.disabled = disabled;
-    const suffix = flagshipSilenced
+    const suffix = isWizardFlagship
+      ? wizardFlagshipSuffix(own, mainShip, flagMeta, pendingSubSkillAim)
+      : flagshipSilenced
       ? t("（沉默中）")
       : isFuture1096FormSkill
       ? flagshipCooldown > 0
@@ -179,7 +194,8 @@ function updateSkillAvailability(ui, own, opts = {}) {
     return;
   }
   const detached = !selected.attached && selected.canControl;
-  const disabled = own.skillsDisabled || selected.silenced || selected.koizumiOrb?.active || !detached || cooldown > 0 || skillEnergy < (subMeta.cost || 0);
+  const wizardChanneling = selected.characterId === "wizard_yuki" && Boolean(wizardInfernoBeatInfo(selected).channeling);
+  const disabled = own.skillsDisabled || selected.silenced || selected.koizumiOrb?.active || wizardChanneling || !detached || cooldown > 0 || skillEnergy < (subMeta.cost || 0);
 
   let suffix = "";
   if (own.skillsDisabled) {
@@ -188,15 +204,18 @@ function updateSkillAvailability(ui, own, opts = {}) {
     suffix = t("（沉默中）");
   } else if (selected.koizumiOrb?.active) {
     suffix = selected.koizumiOrb.phase === "returning" ? t("（自动归航）") : t("（光球形态）");
+  } else if (wizardChanneling) {
+    suffix = "";
   } else if (!detached) {
     suffix = t("（分离后可用）");
   } else if (cooldown > 0) {
     suffix = t("（冷却{seconds}秒）", { seconds: cooldown.toFixed(1) });
-  } else if (pendingSubSkillAim && pendingSubSkillAim.shipKey === selected.key) {
+  } else if (pendingSubSkillAim && !isFlagshipAim(pendingSubSkillAim) && pendingSubSkillAim.shipKey === selected.key) {
     suffix = subMeta.target === "optional_point" ? t("（地图点击闪现，再点按钮原地释放）") : t("（地图点击瞄准）");
   }
   ui.subSkillBtn.disabled = disabled;
-  setCooldownButtonLabel(ui.subSkillBtn, t("分舰技能：{name}{suffix}", { name: subMeta.name, suffix }));
+  const subLabelName = selected.characterId === "wizard_yuki" ? wizardInfernoTitle(selected) : subMeta.name;
+  setCooldownButtonLabel(ui.subSkillBtn, t("分舰技能：{name}{suffix}", { name: subLabelName, suffix }));
   setCooldownProgress(ui.subSkillBtn, cooldown, subMeta.cooldown, `${selected.key}:${subMeta.id}`);
 }
 
@@ -217,7 +236,9 @@ export function syncMobileHud(ui, own, opts = {}) {
   const energyPercent = energyPercentForShip(selected);
   ui.mobileBattleSummary.textContent = `${shipName} · ${t("区")}${selectedZoneId} · ${t("能量")}${energyPercent}% · ${throttleLabelForValue(selected?.throttle)}`;
   const hintText = selected?.bunnyHaruhi ? bunnyBlockLabel(selected, own) : pendingSubSkillAim
-    ? t("技能瞄准中：点战场确认，点右上小地图先挪镜头")
+    ? isFlagshipAim(pendingSubSkillAim)
+      ? t("旗舰技能瞄准中：点击战场确认目标，再次点击取消")
+      : t("技能瞄准中：点战场确认，点右上小地图先挪镜头")
     : t("点舰船切换 · 点战场下航线 · 拖侦察选择战区");
   if (ui.mobileBattleHint.textContent !== hintText) ui.mobileBattleHint.textContent = hintText;
 

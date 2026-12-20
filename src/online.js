@@ -1079,9 +1079,13 @@ function selectShip(shipKey, state = latestAuthorityState()) {
     return false;
   }
   app.selectedShipKey = shipKey;
+  if (app.pendingSubSkillAim) {
+    app.pendingSubSkillAim = null;
+  }
   sendSelectedShipUpdate();
   syncShipSelectOptions(own);
   syncPowerFromSelectedShip(own);
+  refreshSkillButtons(own);
   if (app.mobileMode || camera.zoom > CAMERA_ZOOM_MIN + 1e-3) {
     camera.centerCameraOn(ship.x, ship.y, false);
   }
@@ -1167,7 +1171,7 @@ function updateBattleStatus(state) {
     selectedZoneId: app.selectedZoneId,
     pendingSubSkillAim: app.pendingSubSkillAim,
   });
-  if (app.pendingSubSkillAim && ui.subSkillBtn.disabled) {
+  if (app.pendingSubSkillAim && (app.pendingSubSkillAim.slot === "flagship" ? ui.flagshipBtn.disabled : ui.subSkillBtn.disabled)) {
     app.pendingSubSkillAim = null;
   }
 }
@@ -1737,6 +1741,20 @@ function useFlagshipSkillOnline() {
   if (!meta || meta.type !== "active") {
     return;
   }
+  if (meta.target === "point") {
+    if (app.pendingSubSkillAim?.slot === "flagship") {
+      app.pendingSubSkillAim = null;
+      refreshSkillButtons(own);
+      return;
+    }
+    if (ui.flagshipBtn.disabled) {
+      return;
+    }
+    app.pendingSubSkillAim = { slot: "flagship", shipKey: "main" };
+    log(t("旗舰技能 {name} 瞄准模式：在地图上左键点击方向施放", { name: meta.name }));
+    refreshSkillButtons(own);
+    return;
+  }
   const seq = sendAction(matchActions.castFlagshipSkill(app.selectedZoneId));
   if (seq !== null) {
     log(t("旗舰技能 {name} 已发动", { name: meta.name }));
@@ -2171,6 +2189,21 @@ function bindUiEvents() {
       if (handleMinimapTap(screenPos, state, { allowZoneLog: false })) {
         return;
       }
+      if (app.pendingSubSkillAim.slot === "flagship") {
+        const own = teamBySeat(state, app.seat);
+        const meta = currentFlagshipMeta(own, app.playerLoadout);
+        const seq = sendAction(matchActions.castFlagshipSkill({
+          zoneId: app.selectedZoneId,
+          targetX: pos.x,
+          targetY: pos.y,
+        }));
+        app.pendingSubSkillAim = null;
+        if (seq !== null) {
+          log(t("旗舰技能 {name} 已发动", { name: meta ? meta.name : t("旗舰技能") }));
+        }
+        refreshSkillButtons(own);
+        return;
+      }
       const ship = getLatestOwnShip(app.pendingSubSkillAim.shipKey);
       const meta = currentSubMeta(ship);
       const seq = sendAction(matchActions.castSubSkill({
@@ -2207,6 +2240,21 @@ function bindUiEvents() {
     }
 
     if (app.pendingSubSkillAim && canControlBattle()) {
+      if (app.pendingSubSkillAim.slot === "flagship") {
+        const own = teamBySeat(state, app.seat);
+        const meta = currentFlagshipMeta(own, app.playerLoadout);
+        const seq = sendAction(matchActions.castFlagshipSkill({
+          zoneId: app.selectedZoneId,
+          targetX: pos.x,
+          targetY: pos.y,
+        }));
+        app.pendingSubSkillAim = null;
+        if (seq !== null) {
+          log(t("旗舰技能 {name} 已发动", { name: meta ? meta.name : t("旗舰技能") }));
+        }
+        refreshSkillButtons(own);
+        return;
+      }
       const ship = getLatestOwnShip(app.pendingSubSkillAim.shipKey);
       const meta = currentSubMeta(ship);
       const seq = sendAction(matchActions.castSubSkill({

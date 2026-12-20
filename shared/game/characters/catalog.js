@@ -1,4 +1,6 @@
 import { BUNNY_HARUHI_CONFIG as BUNNY } from "./bunny-haruhi/config.js";
+import { WIZARD_YUKI_CONFIG as WIZARD_YUKI } from "./wizard-yuki/config.js";
+import { resolveReplicatedFlagshipMeta } from "./wizard-yuki/rules.js";
 import { freezePlainData } from "../../data/plain-data.js";
 
 const SHIP_HULL_SIZE_SCALE = 1.28;
@@ -13,6 +15,7 @@ export const CHARACTER_ORDER = Object.freeze([
   "asakura",
   "shamisen",
   "bunny_haruhi",
+  "wizard_yuki",
 ]);
 
 export const CHARACTER_DEFS = freezePlainData({
@@ -27,6 +30,32 @@ export const CHARACTER_DEFS = freezePlainData({
       id: BUNNY.subSkillId, name: "God knows", type: "active",
       cost: BUNNY.form.energyCost, cooldown: BUNNY.form.cooldownSeconds, target: BUNNY.form.target,
       description: "按固定次序变身并解锁支援，激奏首次召唤阿虚。",
+    },
+  },
+  wizard_yuki: {
+    id: WIZARD_YUKI.characterId,
+    name: "外星魔法使·长门",
+    shortName: "魔法使长门",
+    title: "战术复刻与反机群控场法师舰",
+    flavor: "以旋律与魔力重编战局",
+    stats: WIZARD_YUKI.baseStats,
+    flagshipSkill: {
+      id: WIZARD_YUKI.flagshipSkillId,
+      name: "谜样的吉他手",
+      type: "active",
+      cooldown: 0,
+      cost: 0,
+      target: "none",
+      description: "永久复刻前置位分舰技能并享受冷却与能耗折算；侦察机转化为纳米僚机，并定期以占卜水晶球预测近距动向。",
+    },
+    subSkill: {
+      id: WIZARD_YUKI.subSkillId,
+      name: "Starring Inferno",
+      type: "active",
+      cooldown: WIZARD_YUKI.inferno.cooldownSeconds,
+      cost: WIZARD_YUKI.inferno.energyCost,
+      target: WIZARD_YUKI.inferno.target,
+      description: "前两拍释放精准闪电并劫持近距敌机触发木马共振；第三拍原地引导超粗激光进行多脉冲压制并净空航空单位。",
     },
   },
   haruhi: {
@@ -225,7 +254,7 @@ const AI_MAIN_EXCLUDE = new Set(["tsuruya"]);
 
 export function randomAiLoadout() {
   // 首版只开放显式阵容；主、副舰共用旧池，顺序及随机数消费与旧版一致。
-  const pool = CHARACTER_ORDER.filter((id) => id !== "bunny_haruhi");
+  const pool = CHARACTER_ORDER.filter((id) => id !== "bunny_haruhi" && id !== "wizard_yuki");
   const mainPool = pool.filter((id) => !AI_MAIN_EXCLUDE.has(id));
   const main = mainPool[Math.floor(Math.random() * mainPool.length)];
   const rest = pool.filter((id) => id !== main);
@@ -276,4 +305,21 @@ export function cloneLoadout(loadout = DEFAULT_TEAM_LOADOUT) {
 export function skillMetaForCharacter(characterId, mode = "flagship") {
   const character = characterDefinition(characterId);
   return mode === "sub" ? character.subSkill : character.flagshipSkill;
+}
+
+export function effectiveFlagshipSkillMeta(team) {
+  const mainId = team?.loadout?.main || DEFAULT_TEAM_LOADOUT.main;
+  const baseMeta = skillMetaForCharacter(mainId, "flagship");
+  if (mainId !== WIZARD_YUKI.characterId) {
+    return baseMeta;
+  }
+  const sub1Id = team?.loadout?.sub1;
+  if (!sub1Id || !CHARACTER_DEFS[sub1Id] || sub1Id === WIZARD_YUKI.characterId) {
+    return baseMeta;
+  }
+  const replicated = resolveReplicatedFlagshipMeta(sub1Id, CHARACTER_DEFS[sub1Id].subSkill);
+  return freezePlainData({
+    ...baseMeta,
+    ...replicated,
+  });
 }
