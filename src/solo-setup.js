@@ -8,7 +8,7 @@ const DIFFICULTIES = [
   { key: "easy", no: "I", label: "简单", sub: "敌方数值 ×0.8 · 反应迟钝" },
   { key: "normal", no: "II", label: "普通", sub: "敌方数值 ×1.0 · 标准反应" },
   { key: "hard", no: "III", label: "困难", sub: "敌方数值 ×1.2 · 反应敏捷" },
-  { key: "master", no: "IV", label: "极限", sub: "敌方数值 ×1.2 · 最快反应与智能集火" },
+  { key: "master", no: "IV", label: "极限", sub: "敌方数值 ×1.0 · 强化学习版AI" },
 ];
 
 function menuItem({ no, label, sub, action }) {

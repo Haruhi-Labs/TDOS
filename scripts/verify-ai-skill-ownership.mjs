@@ -36,7 +36,7 @@ const unavailable = cycle.trySub({ T: params.skills.subTimers, now: 9, shipKey: 
 assert.equal(unavailable, undefined);
 assert.equal(casts, 2, "不可用槽位不能触发施放");
 assert.equal(cycle.decisions.sub2.action, "unavailable");
-const bot = new MatchSimulation({ mode: "ai", seed: 891 }).botBySeat("B");
+const bot = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 891 }).botBySeat("B");
 assert.throws(() => { bot.flagshipTimer = 0; }, TypeError);
 assert.throws(() => { bot.subTimers.sub1 = 0; }, TypeError);
 bot.scheduleSkillDecision("sub1", 3);

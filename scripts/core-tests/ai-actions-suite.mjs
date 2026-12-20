@@ -12,7 +12,7 @@ const LOADOUTS = {
 };
 
 function createMatch(options = {}) {
-  return new MatchSimulation({ mode: "pvp", worldSize: 1440, teamLoadouts: LOADOUTS, ...options });
+  return new MatchSimulation({ aiPolicy: "rules", mode: "pvp", worldSize: 1440, teamLoadouts: LOADOUTS, ...options });
 }
 
 function vocabularyCheck() {

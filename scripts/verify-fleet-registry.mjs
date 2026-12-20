@@ -380,7 +380,7 @@ function teamStateSnapshot(team) {
   assert.equal(BATTLE_UPDATE_PHASES.length, 16);
 
   // 真实 MatchSimulation 的帧内阶段顺序比对
-  const realMatch = new MatchSimulation({ mode: "ai", aiSeats: ["A", "B"], seed: 501 });
+  const realMatch = new MatchSimulation({ aiPolicy: "rules", mode: "ai", aiSeats: ["A", "B"], seed: 501 });
   const realTrace = [];
   for (const seat of ["A", "B"]) {
     const origRunner = realMatch.aiRunners[seat];
@@ -498,7 +498,7 @@ function teamStateSnapshot(team) {
   );
 
   // 真实 MatchSimulation 验证时钟只推进一次且后席同帧遵从新值
-  const realMatch = new MatchSimulation({ mode: "ai", aiSeats: ["A", "B"], seed: 505 });
+  const realMatch = new MatchSimulation({ aiPolicy: "rules", mode: "ai", aiSeats: ["A", "B"], seed: 505 });
   const realCalls = [];
   realMatch.aiRunners = {
     A: { update() { realCalls.push("ai:A"); realMatch.setAiEnabled("B", false); } },
@@ -577,8 +577,8 @@ function teamStateSnapshot(team) {
   assert.deepEqual(legacyPvp.statisticsSummary(), explicitPvp.statisticsSummary());
 
   // 单人 AI 复现与兼容别名
-  const solo1 = new MatchSimulation({ mode: "ai", seed: 602 });
-  const solo2 = new MatchSimulation({ mode: "ai", seed: 602 });
+  const solo1 = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 602 });
+  const solo2 = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 602 });
   assert.equal(solo1.botA, null);
   assert.equal(solo1.bot, solo1.bots.B);
   assert.equal(solo1.botBySeat("B"), solo1.bot);
@@ -589,8 +589,8 @@ function teamStateSnapshot(team) {
   }
 
   // 教程模式显式 A/B 初始化与推进保持一致
-  const tutorial1 = new MatchSimulation({ mode: "ai", tutorialMode: true, seed: 603 });
-  const tutorial2 = new MatchSimulation({ mode: "ai", tutorialMode: true, seed: 603 });
+  const tutorial1 = new MatchSimulation({ aiPolicy: "rules", mode: "ai", tutorialMode: true, seed: 603 });
+  const tutorial2 = new MatchSimulation({ aiPolicy: "rules", mode: "ai", tutorialMode: true, seed: 603 });
   assert.deepEqual(tutorial1.combatEnabled, { A: false, B: false });
   assert.deepEqual(tutorial1.aiEnabled, { A: true, B: false });
   assert.equal(tutorial1.teamA.damageFloorRatio, 0.25);

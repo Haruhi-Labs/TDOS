@@ -24,7 +24,7 @@ match.update(1);
 assert.deepEqual(seen, [["A", 1, 0.05, 0.05], ["B", 1, 0.05, 0.05]], "先提交同一份时间样本，再依次推进双方");
 
 // 同一套战斗阶段在真实时钟与场景时间源下逐帧等价；此项不替代原始权威回放。
-const options = { seed: 801, mode: "ai", aiSeats: ["A", "B"] };
+const options = { seed: 801, mode: "ai", aiPolicy: "rules", aiSeats: ["A", "B"] };
 const authoritative = new MatchSimulation(options);
 const scenario = new ScenarioSimulation(options);
 for (let tick = 0; tick < 120; tick += 1) {

@@ -13,6 +13,7 @@ const script = fileURLToPath(import.meta.url);
 // 两个版本使用相同场景和随机序列，分别在独立进程中执行，避免全局状态相互影响。
 async function replay(corePath) {
   const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
+  const current = resolve(corePath) === resolve(root, "shared/game-core.js");
   const results = [];
   const roster = [...new Set([...CHARACTER_ORDER, "bunny_haruhi"])];
   const originalRandom = Math.random;
@@ -31,9 +32,14 @@ async function replay(corePath) {
       __resetEntityIds(1);
       const difficulty = ["easy", "normal", "hard", "master"][index % 4];
       const simulation = new MatchSimulation({
-        mode: "pvp", worldSize: 1440, aiSeats: ["A", "B"], aiDifficulty: difficulty,
+        mode: "pvp", worldSize: 1440, aiSeats: ["A", "B"], aiDifficulty: difficulty, aiPolicy: "rules",
         teamLoadouts: { A: loadout(index), B: loadout(index + 3) },
       });
+      // 仅还原当前实现与固定提交间有意改变的极限让分，原提交及所有摘要保持原样。
+      if (current && difficulty === "master") {
+        const { restoreHistoricalHandicap } = await import("./core-tests/rule-simulation.mjs");
+        restoreHistoricalHandicap(simulation);
+      }
       const segments = [];
       let digest = createHash("sha256");
       for (let tick = 1; tick <= 3600; tick += 1) {

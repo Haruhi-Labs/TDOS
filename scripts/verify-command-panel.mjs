@@ -19,6 +19,10 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${base}play`, { waitUntil: "networkidle" });
   await page.locator('.solo-flow-item[data-action="standard"]').click();
+  const master = page.locator('.solo-flow-item[data-action="difficulty:master"]');
+  await master.click({ trial: true });
+  assert.equal(await page.locator('.solo-flow-item[data-action^="difficulty:"]').count(), 4);
+  assert.match(await master.innerText(), /敌方数值 ×1.0 · 强化学习版AI/);
   await page.locator('.solo-flow-item[data-action="difficulty:normal"]').click();
   for (let slot = 0; slot < 3; slot++) {
     await page.locator('.cs-book > .cs-page-right .cs-enlist-cta[data-action="select"]').click();

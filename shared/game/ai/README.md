@@ -6,6 +6,7 @@ AI 读取观测和记忆，通过动作端口提交意图。角色规则实现�
 | --- | --- | --- |
 | [`bridge/`](bridge/) | 权威实体转观测、动作校验适配、每席启动 | 新增可观测事实或合法动作 |
 | [`params/`](params/) | 参数、难度、预设及覆盖校验 | 调整决策参数 |
+| [`policy/fleet/`](policy/fleet/) | 极限档的强化学习策略，见[训练说明](../../../training/fleet/README.md) | 核对自主分舰与宏动作 |
 | [`policy/rule-policy.js`](policy/rule-policy.js) | 固定决策顺序，提交模式和计划 | 调整阶段协调、动作后重读 |
 | [`policy/policy-program.js`](policy/policy-program.js)、[`policy/policy-inputs.js`](policy/policy-inputs.js) | 逐方法依赖与执行权限装配 | 为算法增加所需事实或命令 |
 | [`policy/fact-calculations.js`](policy/fact-calculations.js) | 按需采样事实，再调用独立计算 | 新算法的输入组装 |

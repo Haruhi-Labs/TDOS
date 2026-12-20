@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { MatchSimulation } from "../shared/game-core.js";
 
-const match = new MatchSimulation({ mode: "ai", seed: 714931, aiDifficulty: "master" });
+const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 714931, aiDifficulty: "master" });
 for (let tick = 0; tick < 120; tick += 1) match.update();
 const bot = match.botBySeat("B");
 for (const key of ["lastTacticalPlan", "lastScoutDecision", "lastSplitDecision", "currentContext", "mode", "modeTimer", "moveTimer", "stuckTimer"]) {

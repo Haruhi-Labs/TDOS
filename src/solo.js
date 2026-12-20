@@ -391,7 +391,7 @@ function simulationOptions() {
       A: app.playerLoadout,
       B: app.enemyLoadout,
     },
-    aiDifficulty: getDifficulty(), // 单人难度:敌方数值(血量+伤害)缩放 + AI反应快慢,极限额外开启智能集火残血
+    aiDifficulty: getDifficulty(),
     tutorialMode: app.campaign === "tutorial",
   };
 }
@@ -665,7 +665,7 @@ function updateUi() {
   }
 }
 
-// 单人难度 → 展示用 { 文案, 配色类 }(与选角页四档一致)
+// 单人难度的结算文案与配色。
 function difficultyMeta() {
   const map = {
     easy: { label: "简单", cls: "easy" },

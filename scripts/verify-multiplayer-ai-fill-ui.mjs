@@ -363,6 +363,7 @@ try {
     await ownerDiffDropdown.waitFor({ state: "visible" });
     const ownerDiffSelect = owner.page.locator('[data-room-action="set-bot-difficulty"]');
     assert.equal(await ownerDiffSelect.inputValue(), "master");
+    assert.equal(await ownerDiffSelect.locator("option").count(), 4);
     assert.match(await owner.page.locator(".staging-bot-meta").textContent(), /AI 难度：极限/);
     await ownerDiffDropdown.locator(".ui-select-trigger").click();
     await ownerDiffDropdown.locator(".ui-select-options").waitFor({ state: "visible" });
@@ -372,6 +373,13 @@ try {
       "成员等待室同步显示 AI 难度：简单",
     );
     assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "AI 舰队数值 ×0.8 · 反应迟钝");
+    await ownerDiffDropdown.locator(".ui-select-trigger").click();
+    await ownerDiffDropdown.locator(".ui-select-option", { hasText: "极限" }).click();
+    await until(
+      () => member.page.locator(".staging-bot-meta").textContent().then(text => text.includes("AI 难度：极限")),
+      "等待室同步强化学习难度",
+    );
+    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "AI 舰队数值 ×1.0 · 强化学习版AI");
 
     // 房主点击填满 AI（含重复点击幂等校验）
     const fillBtn = owner.page.locator('[data-room-action="fill-bots"]');

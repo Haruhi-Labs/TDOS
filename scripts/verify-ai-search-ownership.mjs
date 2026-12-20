@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { MatchSimulation } from "../shared/game-core.js";
 import { SearchNavigation } from "../shared/game/ai/policy/state/search-navigation.js";
 
-const match = new MatchSimulation({ mode: "ai", seed: 912 });
+const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 912 });
 const bot = match.bot;
 const before = bot.searchZoneId;
 const focus = { id: 123, key: "main", slotKey: "main", x: 400, y: 400, angle: 0, speed: 0, source: "visible", visible: true, age: 0, zoneId: 1 };

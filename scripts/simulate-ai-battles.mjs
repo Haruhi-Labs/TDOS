@@ -1,9 +1,9 @@
+import { HistoricalRuleSimulation } from "./core-tests/rule-simulation.mjs";
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
 import { observeEnemyEntity } from "../shared/game/ai/bridge/observation.js";
 import { unlockSupport } from "../shared/game/characters/haruhi/support.js";
 import {
   CHARACTER_ORDER,
-  MatchSimulation,
   TICK_DT,
   __resetEntityIds,
   distance,
@@ -91,7 +91,7 @@ function runBattle({ index, loadoutA, loadoutB }) {
     scoutZones: {},
     scoutRetasks: {},
   };
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["A", "B"],
@@ -201,7 +201,7 @@ function runBarrierBreachScenario(breakerKind, seed) {
   __resetEntityIds(1);
   const isHaruhi = breakerKind === "haruhi_otherworlder";
   const breakerCharacter = breakerKind === "blade_queen" ? "asakura" : "koizumi";
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
@@ -271,7 +271,7 @@ function runBarrierBreachScenario(breakerKind, seed) {
 
 function runBarrierInfiltrationScenario(seed) {
   __resetEntityIds(1);
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
