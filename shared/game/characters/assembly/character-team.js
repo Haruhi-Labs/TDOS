@@ -15,6 +15,7 @@ export function createTeamCharacters(team, facing, extensions = CHARACTER_EXTENS
     initializeMembers: () => hooks.all("initializeMembers"),
     clearPositive: (preserve) => hooks.all("clearPositive", preserve).some(Boolean),
     afterMovement: (dt) => hooks.all("afterMovement", dt),
+    serializeRadarPassive: () => hooks.first("serializeRadarPassive", null),
   };
   for (const key of Object.keys(capabilities)) if (Object.hasOwn(result, key)) throw new Error(`角色能力覆盖生命周期：${key}`);
   Object.defineProperties(result, Object.getOwnPropertyDescriptors(capabilities));
