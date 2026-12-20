@@ -110,13 +110,14 @@ export function serializeNanoScoutIds(team) {
     .map((scout) => scout.id);
 }
 
-export function advanceNanoWingmen(match) {
+export function advanceNanoWingmen(match, isExempt = null) {
   const now = match.elapsed;
   for (const team of match.allTeams()) {
     const enemyShips = match.hostileView(team.seat).getAllShips().filter((ship) => ship.alive);
     const sourceMain = team.ships.main?.alive ? team.ships.main : null;
     for (const scout of team.scouts) {
       if (!scout.alive || !nanoScouts.has(scout)) continue;
+      if (typeof isExempt === "function" && isExempt(scout)) continue;
 
       const hitCandidates = enemyShips.filter(
         (ship) => ship.alive && distance(scout.x, scout.y, ship.x, ship.y) <= scout.radius + ship.radius,
@@ -137,8 +138,8 @@ export function advanceNanoWingmen(match) {
 
       const pounceCandidates = enemyShips.filter((ship) => {
         if (!ship.alive) return false;
-        const d = distance(scout.x, scout.y, ship.x, ship.y);
-        return d <= NANO.pounceRange && (team.visibleEnemyIds.has(ship.id) || d <= NANO.pounceRange);
+        // 156 即纳米机自身视野与扑击半径，进入该范围即触发加速扑击。
+        return distance(scout.x, scout.y, ship.x, ship.y) <= NANO.pounceRange;
       });
       const pounce = pickNearest(scout, pounceCandidates);
       if (pounce) {

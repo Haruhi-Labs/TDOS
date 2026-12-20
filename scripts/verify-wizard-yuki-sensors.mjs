@@ -223,6 +223,21 @@ function createWizardMatch(seed = 301, sub1 = "yuki") {
   const fallbackScout = matchA.teamA.scouts.at(-1);
   assert.equal(isNanoScout(fallbackScout), false, "主舰阵亡后副舰新派侦察机应退回普通侦察机");
   assert.equal(fallbackScout.vision, 95);
+  // 雾中 <= 240 的不可见敌舰应生成 afterimage 回波并触发 nameRevealed。
+  const closeMatch = createWizardMatch(306, "haruhi");
+  const closeMain = closeMatch.teamA.ships.main;
+  const closeEnemy = closeMatch.teamB.ships.main;
+  closeMain.displaceTo(360, 360);
+  closeEnemy.displaceTo(360 + 200, 360);
+  sampleScenarioTime(closeMatch, { elapsed: 2.0, tick: 60 });
+  closeMatch.teamA.computeVisibility(closeMatch.teamB);
+  assert.equal(closeMatch.teamA.visibleEnemyIds.has(closeEnemy.id), false, "验证前提：敌舰应处于战争迷雾中");
+  updateDivinationPassive(closeMatch.teamA, closeMatch.teamB, 2.0);
+  const closePassive = closeMatch.teamA.serializeRadarPassive();
+  assert.equal(closePassive.contacts.length, 1);
+  assert.equal(closePassive.contacts[0].kind, "afterimage");
+  assert.equal(closePassive.contacts[0].characterId, closeEnemy.characterId);
+  assert.equal(closeEnemy.nameRevealed, true, "雾中 240 内被扫到的不可见敌舰应触发名称揭示");
 }
 
 // 6. DivinationRuntime 纯运行时只读性与边界。
@@ -239,7 +254,7 @@ function createWizardMatch(seed = 301, sub1 = "yuki") {
     tick: 60,
     worldSize: 1440,
   }, 2.0);
-  assert.deepEqual(revealed, [1], "240 内真实可见敌舰触发名称识别");
+  assert.deepEqual(revealed, [1, 2], "240 内真实可见敌舰与雾中 afterimage 敌舰均应触发名称识别");
   const snap = runtime.snapshot(10, 2.0);
   assert.deepEqual(snap.contacts.map((c) => c.targetId), [2], "超出 480 的敌舰不应进入占卜回波");
   assert.equal(snap.contacts[0].kind, "afterimage");

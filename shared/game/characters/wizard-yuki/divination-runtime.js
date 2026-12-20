@@ -66,6 +66,10 @@ export class DivinationRuntime {
       );
       if (contact) {
         this.#contacts.set(target.id, contact);
+        // 半战区内（afterimage）同样揭示名称。
+        if (contact.kind === "afterimage") {
+          revealedIds.push(target.id);
+        }
       }
     }
 

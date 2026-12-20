@@ -284,3 +284,5 @@ await import("./verify-multifleet-bunny.mjs");
 await import("./verify-multifleet-ai.mjs");
 
 await import("./verify-side-outcome.mjs");
+
+await import("./verify-multifleet-wizard-yuki.mjs");

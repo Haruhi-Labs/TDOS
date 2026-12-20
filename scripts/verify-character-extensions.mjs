@@ -30,9 +30,9 @@ const sim = new MatchSimulation({ seed: 89 });
 const actual = compileBattle(CHARACTER_EXTENSIONS.filter((x) => x.createBattle).map((x) => x.createBattle(sim))).schedule;
 assert.deepEqual(actual, {
   beforeAi: ["sustain", "companions", "hunts"],
-  afterTeams: ["heroPower", "barrierRam", "orbContacts", "impactWaves", "haruhiRam", "bunnyRam", "nanoWingmen"],
-  afterHull: ["bladeContacts"], beforeVisibility: ["stages", "purges", "sourceCleanup"],
-  beforeBeams: ["radar", "divination"], afterVisuals: ["companionCleanup", "sourceCleanup", "stageVisibility"],
+  afterTeams: ["heroPower", "barrierRam", "orbContacts", "impactWaves", "haruhiRam", "bunnyRam", "nanoWingmen", "hijackMaintenance"],
+  afterHull: ["bladeContacts"], beforeVisibility: ["stages", "purges", "hijackDispel", "sourceCleanup", "hijackMaintenance"],
+  beforeBeams: ["radar", "divination", "infernoChannels"], afterVisuals: ["companionCleanup", "sourceCleanup", "hijackMaintenance", "stageVisibility"],
 });
 console.log("角色扩展契约通过：独立接入、冲突拒绝、冻结声明与完整同帧顺序");
 

@@ -14,6 +14,11 @@ const queries = compileHooks(CHARACTER_EXTENSIONS.map((extension) => ({ hooks: e
   "scoutLaunchCount",
   "prepareScoutOptions",
   "onScoutCreated",
+  "navigationAllowed",
+  "weaponAllowed",
+  "scoutOrderAllowed",
+  "exclusiveMovement",
+  "hostileTargetable",
 ]);
 
 const sharedRules = Object.freeze({
@@ -31,6 +36,11 @@ const sharedRules = Object.freeze({
   scoutLaunchCount: (team, sourceKey) => queries.first("scoutLaunchCount", 1, team, sourceKey),
   prepareScoutOptions: (team, options) => queries.reduce("prepareScoutOptions", options, team),
   onScoutCreated: (team, scout, options) => { queries.all("onScoutCreated", team, scout, options); },
+  navigationAllowed: (ship) => queries.all("navigationAllowed", ship).every(Boolean),
+  weaponAllowed: (ship) => queries.all("weaponAllowed", ship).every(Boolean),
+  scoutOrderAllowed: (ship) => queries.all("scoutOrderAllowed", ship).every(Boolean),
+  isExclusiveMovement: (ship) => queries.some("exclusiveMovement", ship),
+  targetableByHostileFire: (attackerTeam, target) => queries.all("hostileTargetable", attackerTeam, target).every(Boolean),
   controlStopsFlight(ship) {
     return evaluateControl(sampleControlFacts(ship), ship.isControlImmune()).stopsFlight;
   },

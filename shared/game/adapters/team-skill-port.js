@@ -3,6 +3,7 @@ import { convertZoneSupport } from "../characters/interactions/support-conversio
 import { skillMetaForCharacter } from "../characters/catalog.js";
 import { activateKoizumiOrb } from "../characters/koizumi/orb.js";
 import { activateVisionWaveSkill } from "../characters/asakura/vision-wave.js";
+import { castStarringInferno } from "../characters/wizard-yuki/inferno-runtime.js";
 import { executeFlagshipEffect, executeSubEffect } from "../characters/assembly/active-skills.js";
 
 export function createTeamSkillPort(team, flagship) {
@@ -21,6 +22,12 @@ export function createTeamSkillPort(team, flagship) {
       restoreHullFraction: (fraction) => ship.restoreHull(ship.maxHp * fraction),
       bribeZone: () => convertZoneSupport(ship, Number(options.zoneId) || 5),
       ensureMinimumSpeed: () => ship.setFlightSpeed(Math.max(ship.speed, ship.minimumFlightSpeed())),
+      castInferno: (meta) => castStarringInferno(
+        ship,
+        options,
+        meta,
+        (amount) => (refundEnergy ? refundEnergy(amount) : ship.restoreEnergy(amount)),
+      ),
     };
   }
   return Object.freeze({
@@ -35,7 +42,7 @@ export function createTeamSkillPort(team, flagship) {
         get alive() { return ship.alive; },
         canControl: () => ship.canControl(), isSilenced: () => ship.isSilenced(),
         isAttached: () => ship.isAttached(),
-        exclusiveMovement: () => team.match.rules.orbActive(ship),
+        exclusiveMovement: () => team.match.rules.orbActive(ship) || team.match.rules.isExclusiveMovement(ship),
       });
     },
     disabled: () => team.areSkillsDisabled(),

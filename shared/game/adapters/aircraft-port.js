@@ -11,7 +11,10 @@ export function createAircraftPort(team) {
     sameMatch: (entity) => entity.team?.match === team.match,
     owns: (entity) => entity.team === team,
     source: (key) => source(team.ships[key]), sources: () => team.getAllShips().map(source),
-    orderAvailable: (key) => team.match.rules.scoutOrderAvailable(team.shipByKey(key)),
+    orderAvailable: (key) => {
+      const ship = team.shipByKey(key);
+      return team.match.rules.scoutOrderAvailable(ship) && team.match.rules.scoutOrderAllowed(ship);
+    },
     disabled: () => team.areScoutsDisabled(), launchCount: (sourceKey) => team.match.rules.scoutLaunchCount(team, sourceKey),
     get cooldowns() { return team.cooldowns; },
     startCooldown: (key, duration) => team.startCooldown(key, duration),

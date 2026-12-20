@@ -140,7 +140,7 @@ export class Ship {
     if (this.isControlLocked()) {
       return false;
     }
-    if (!this.#team.match.rules.navigationAvailable(this)) {
+    if (!this.#team.match.rules.navigationAvailable(this) || !this.#team.match.rules.navigationAllowed(this)) {
       return false;
     }
     if (this.key === "main") {
