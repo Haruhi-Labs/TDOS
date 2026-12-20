@@ -6,17 +6,17 @@ import { activateVisionWaveSkill } from "../characters/asakura/vision-wave.js";
 import { executeFlagshipEffect, executeSubEffect } from "../characters/assembly/active-skills.js";
 
 export function createTeamSkillPort(team, flagship) {
-  function subEffects(ship, options) {
+  function subEffects(ship, options = {}, { allowReplicated = false, refundEnergy = null } = {}) {
     return {
       emitHeroPower: (meta) => team.match.queueHeroPower(ship, meta),
       activateOrb: (duration) => {
-        const ok = activateKoizumiOrb(ship, duration);
+        const ok = activateKoizumiOrb(ship, duration, { allowReplicated });
         if (ok) ship.markActiveSkillEffectStarted("koizumiOrb");
         return ok;
       },
       launchBurstScouts: () => launchBurstScouts(team, ship),
       castBeam: () => team.castBeamFromShip(ship.key, options.targetX, options.targetY),
-      refundEnergy: (amount) => ship.restoreEnergy(amount),
+      refundEnergy: (amount) => (refundEnergy ? refundEnergy(amount) : ship.restoreEnergy(amount)),
       activateEffect: (key, duration) => ship.activateTimedEffect(key, duration),
       restoreHullFraction: (fraction) => ship.restoreHull(ship.maxHp * fraction),
       bribeZone: () => convertZoneSupport(ship, Number(options.zoneId) || 5),
@@ -25,7 +25,10 @@ export function createTeamSkillPort(team, flagship) {
   }
   return Object.freeze({
     flagshipAvailable: () => team.match.rules.flagshipSkillAvailable(team),
-    metadata: (key, mode) => skillMetaForCharacter(team.ships[key].characterId, mode),
+    metadata: (key, mode) => (mode === "flagship" && key === "main"
+      ? team.flagshipSkillMeta()
+      : skillMetaForCharacter(team.ships[key].characterId, mode)),
+    isSoloMain: () => team.fleetMemberCountForShip("main") === 1,
     caster: (key) => {
       const ship = team.ships[key];
       return ship && Object.freeze({
@@ -38,12 +41,45 @@ export function createTeamSkillPort(team, flagship) {
     disabled: () => team.areSkillsDisabled(),
     exclusive: (key) => team.match.shipEffects.castExclusiveSubSkill(team.ships[key]),
     spendEnergy: (key, cost) => team.spendEnergyForShip(team.ships[key], cost),
-    executeFlagship: (meta) => executeFlagshipEffect(team.loadout.main, {
-      spendEnergy: (cost) => team.spendEnergyForShip("main", cost),
-      switchForm: () => team.switchFuture1096Form(),
-      activateVisionWave: (options) => activateVisionWaveSkill(team, options),
-      ...flagship,
-    }, meta),
+    executeFlagship: (meta, options = {}) => {
+      let spendSnapshot = null;
+      const refundReplicatedEnergy = (amount) => {
+        if (!spendSnapshot) {
+          team.ships.main.restoreEnergy(amount);
+          return;
+        }
+        for (const entry of spendSnapshot) {
+          if (entry.ship.alive && entry.ship.energy < entry.energy) {
+            entry.ship.restoreEnergy(entry.energy - entry.ship.energy);
+          }
+        }
+        spendSnapshot = null;
+      };
+      return executeFlagshipEffect(team.loadout.main, {
+        spendEnergy: (cost) => {
+          const snapshot = team.fleetMembersForShip("main")
+            .filter((member) => member.alive)
+            .map((member) => ({ ship: member, energy: member.energy }));
+          const ok = team.spendEnergyForShip("main", cost);
+          spendSnapshot = ok ? snapshot : null;
+          return ok;
+        },
+        switchForm: () => team.switchFuture1096Form(),
+        activateVisionWave: (waveOptions) => activateVisionWaveSkill(team, waveOptions),
+        executeReplicatedSub: (characterId, subMeta, replicatedOptions = options) =>
+          executeSubEffect(
+            characterId,
+            subEffects(team.ships.main, replicatedOptions, {
+              allowReplicated: true,
+              refundEnergy: refundReplicatedEnergy,
+            }),
+            subMeta,
+          ),
+        grantMainResources: (resources) => team.ships.main.grantResources(resources),
+        activateMainEffect: (key, duration) => team.ships.main.activateTimedEffect(key, duration),
+        ...flagship,
+      }, meta);
+    },
     executeSub: (key, options, meta) => executeSubEffect(team.ships[key].characterId, subEffects(team.ships[key], options), meta),
     refreshVisibility: () => {
       for (const item of team.match.allTeams()) {

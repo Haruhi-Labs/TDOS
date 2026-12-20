@@ -60,8 +60,9 @@ function testConfigImmutability() {
 }
 
 function testReplicatedFlagshipMeta() {
-  assert.equal(CHARACTER_ORDER.length, 9);
-  for (const characterId of CHARACTER_ORDER) {
+  const replicableIds = CHARACTER_ORDER.filter((id) => id !== C.characterId);
+  assert.equal(replicableIds.length, 9);
+  for (const characterId of replicableIds) {
     const subSkill = CHARACTER_DEFS[characterId].subSkill;
     const meta = resolveReplicatedFlagshipMeta(characterId, subSkill);
     assert.equal(Object.isFrozen(meta), true);

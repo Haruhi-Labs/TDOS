@@ -11,7 +11,7 @@ import { createFormationPort } from "../adapters/formation-port.js";
 import { BeamSystem } from "../systems/beam-system.js";
 import { createTeamBeamPort, beamCasterState } from "../adapters/beam-port.js";
 // 舰队状态所有者与领域操作。
-import { DEFAULT_TEAM_LOADOUT, normalizeLoadout } from "../characters/catalog.js";
+import { DEFAULT_TEAM_LOADOUT, effectiveFlagshipSkillMeta, normalizeLoadout } from "../characters/catalog.js";
 import { rotateOffset } from "../foundation/math.js";
 import { serializeShipStatusEffects, statusEffectNames } from "../projection/status-effects.js";
 import { visibilityInputs } from "../adapters/visibility-port.js";
@@ -173,6 +173,10 @@ export class Team {
 
   mainCharacterId() {
     return this.loadout.main;
+  }
+
+  flagshipSkillMeta() {
+    return effectiveFlagshipSkillMeta(this);
   }
 
   hasYukiFlagship() {
@@ -442,7 +446,10 @@ export class Team {
   assignScoutMission(scout, options = {}) { return this.#aircraft.assignScoutMission(scout, options); }
   launchScout(zoneId, options = {}) { return this.#aircraft.launchScout(zoneId, options); }
   launchWingman(zoneId) { return this.#aircraft.launchWingman(zoneId); }
-  castFlagshipSkill() { return this.#skills.castFlagship(); }
+  castFlagshipSkill(options = {}) {
+    const normalized = typeof options === "number" ? { zoneId: options } : (options || {});
+    return this.#skills.castFlagship(normalized);
+  }
   castSubSkill(key, options = {}) { return this.#skills.castSub(key, options); }
 
   castBeamFromShip(shipKey, directionX, directionY) {

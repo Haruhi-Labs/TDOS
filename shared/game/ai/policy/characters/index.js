@@ -20,10 +20,11 @@ import koizumi from "./koizumi.js";
 import kyon from "./kyon.js";
 import shamisen from "./shamisen.js";
 import tsuruya from "./tsuruya.js";
+import wizardYuki from "./wizard-yuki.js";
 import yuki from "./yuki.js";
 
 const PROFILES = new Map(
-  [asakura, bunnyHaruhi, future1096, haruhi, koizumi, kyon, shamisen, tsuruya, yuki].map((profile) => [profile.id, freezePlainData(profile)]),
+  [asakura, bunnyHaruhi, future1096, haruhi, koizumi, kyon, shamisen, tsuruya, wizardYuki, yuki].map((profile) => [profile.id, freezePlainData(profile)]),
 );
 const EMPTY_PROFILE = Object.freeze({ id: null });
 
