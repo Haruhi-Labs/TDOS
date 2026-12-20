@@ -95,6 +95,7 @@ const leafBoundaries = [
       "shared/game/rules/combat-rules.js",
       "shared/game/foundation/constants.js",
       "shared/game/characters/bunny-haruhi/config.js",
+      "shared/game/characters/wizard-yuki/config.js",
       "shared/protocol",
     ],
     reason: "AI 策略只消费观测数据，不得导入运行时规则模块、观测桥或战斗内核",

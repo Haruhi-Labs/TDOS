@@ -1,4 +1,6 @@
 import { isNonContactPrior } from "../algorithms/evaluation.js";
+import { readVisibleHostiles } from "../observation-view.js";
+import { visibleChannelingWizardYuki } from "../tactics/character-counterplay.js";
 
 export default {
   id: "koizumi",
@@ -6,6 +8,16 @@ export default {
   sub: {
     purgeableBuff: true,
     shouldCast(facts, { K, ship, estimate, context, dist, assignedToBreach, breachDistance }) {
+      if (!ship.koizumiOrbActive) {
+        const channeling = visibleChannelingWizardYuki(
+          ship,
+          readVisibleHostiles(facts.obs),
+          ship.stats.range * K.koizumiRange,
+        );
+        if (channeling) {
+          return true;
+        }
+      }
       if (assignedToBreach) {
         return Boolean(
           estimate

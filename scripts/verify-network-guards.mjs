@@ -232,6 +232,27 @@ async function bunnyRulesetRoomCheck() {
   await terminateClients();
 }
 
+async function wizardYukiRulesetRoomCheck() {
+  const host = await new GuardClient().open();
+  const legacy = await new GuardClient().open();
+  const observer = await new GuardClient().open();
+  host.send({ type: "protocol_hello", protocolVersion: 2, rulesetVersion: RULESET_VERSION });
+  host.send({ type: "set_loadout", loadout: { main: "wizard_yuki", sub1: "future1096", sub2: "kyon" } });
+  host.send({ type: "create_room", visibility: "public", mode: "pvp" });
+  const waiting = await host.waitFor((message) => message.type === "room_state" && message.room?.status === "waiting");
+  legacy.send({ type: "join_room", roomId: waiting.room.roomId });
+  await legacy.waitFor((message) => message.type === "error" && message.code === "wizard_yuki_ruleset_required");
+  legacy.send({ type: "protocol_hello", protocolVersion: 2, rulesetVersion: RULESET_VERSION });
+  legacy.send({ type: "join_room", roomId: waiting.room.roomId });
+  await legacy.waitFor((message) => message.type === "room_state" && message.room?.status === "running");
+  observer.send({ type: "spectate_room", roomId: waiting.room.roomId });
+  await observer.waitFor((message) => message.type === "error" && message.code === "wizard_yuki_ruleset_required");
+  observer.send({ type: "protocol_hello", protocolVersion: 2, rulesetVersion: RULESET_VERSION });
+  observer.send({ type: "spectate_room", roomId: waiting.room.roomId });
+  await observer.waitFor((message) => message.type === "room_state" && message.self?.spectating === true);
+  await terminateClients();
+}
+
 async function yukiRadarPrivacyCheck() {
   const host = await new GuardClient().open();
   const guest = await new GuardClient().open();
@@ -395,6 +416,7 @@ try {
   await connectionLimitCheck();
   await rulesetHandshakeCheck();
   await bunnyRulesetRoomCheck();
+  await wizardYukiRulesetRoomCheck();
   await yukiRadarPrivacyCheck();
   await spectatorLimitCheck();
   await activeRoomLimitCheck();

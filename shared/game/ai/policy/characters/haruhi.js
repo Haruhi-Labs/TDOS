@@ -1,6 +1,7 @@
 import { distance } from "../../../foundation/math.js";
 import { isNonContactPrior } from "../algorithms/evaluation.js";
 import { readVisibleHostiles } from "../observation-view.js";
+import { visibleChannelingWizardYuki } from "../tactics/character-counterplay.js";
 
 export default {
   id: "haruhi",
@@ -38,6 +39,10 @@ export default {
         && dist <= shockRadius * K.haruhiFocusRange,
       );
       const worthwhileAircraftPurge = visibleEnemyAircraft.length >= Math.max(2, ownAircraftAtRisk + 1);
+      const channelingTarget = visibleChannelingWizardYuki(ship, visibleHostiles, shockRadius);
+      if (channelingTarget) {
+        return true;
+      }
       return Boolean(
         (focusWillStayInRange || visibleEnemyShips.length >= 2 || worthwhileAircraftPurge)
         && (((context?.skillAggression) || 0) > K.haruhiAggression || facts.energyHigh),

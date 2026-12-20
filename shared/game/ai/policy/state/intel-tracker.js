@@ -191,7 +191,7 @@ export class IntelTracker {
         bladeQueenRemaining: 0, catPawRemaining: 0, koizumiOrbRemaining: 0,
         haruhiImpactReady: false, haruhiSupportCount: 0, haruhiBoostActive: false,
         future1096Form: null, koizumiBarrierActive: false, koizumiBarrierRadius: 0,
-        koizumiBarrierDisabledRemaining: 0,
+        koizumiBarrierDisabledRemaining: 0, controlLocked: false,
       }),
     }));
   }
@@ -265,6 +265,17 @@ export class IntelTracker {
         seenAt: detectedAt,
         zoneId: zone.id,
         source: "radar",
+        ...(radar?.mode === "divination" ? { radarMode: "divination" } : {}),
+        ...(radarContact.kind === "afterimage" || radarContact.kind === "prophecy"
+          ? { contactKind: radarContact.kind }
+          : {}),
+        ...(Number.isFinite(radarContact.predictedX) && Number.isFinite(radarContact.predictedY)
+          ? {
+              predictedX: radarContact.predictedX,
+              predictedY: radarContact.predictedY,
+              horizonSeconds: Number.isFinite(radarContact.horizonSeconds) ? radarContact.horizonSeconds : 2.5,
+            }
+          : {}),
         confidence: clamp(0.2 + clarity * 0.74, 0.24, 0.88),
         uncertainty: clamp(Number(radarContact.uncertainty) || 90, 8, 260),
         radarExpiresAt: Number.isFinite(expiresAt) ? expiresAt : detectedAt + 3,
@@ -317,6 +328,25 @@ export class IntelTracker {
         angle: 0,
         speed: 0,
       };
+    }
+    if (
+      contact.radarMode === "divination"
+      && Number.isFinite(contact.predictedX)
+      && Number.isFinite(contact.predictedY)
+      && Number.isFinite(contact.horizonSeconds)
+      && contact.horizonSeconds > 0
+    ) {
+      const dvx = (contact.predictedX - contact.x) / contact.horizonSeconds;
+      const dvy = (contact.predictedY - contact.y) / contact.horizonSeconds;
+      const dSpeed = Math.hypot(dvx, dvy);
+      if (dSpeed > 1e-3) {
+        return {
+          x: dvx,
+          y: dvy,
+          angle: Math.atan2(dvy, dvx),
+          speed: dSpeed,
+        };
+      }
     }
     const baseSpeed = Number.isFinite(contact.speed) && contact.speed > 0 ? contact.speed : contact.kind === "ship" ? 31 : 72;
     let vx = Math.cos(contact.angle || 0) * baseSpeed;

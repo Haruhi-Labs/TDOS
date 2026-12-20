@@ -36,6 +36,15 @@ export const splitMethods = {
       if (policyObs.self.splitLevel !== 0 || !ship.alive) {
         return false;
       }
+      const mainWizardSoloNeeded = Boolean(
+        policyObs.self.ships.main?.wizardYuki?.requiresSoloMain
+        && !policyObs.self.ships.main.wizardYuki.soloReady,
+      );
+      if (mainWizardSoloNeeded && context.fleetHull > SP.level1.weakFleetHull && context.energyRatio > SP.level1.weakEnergy) {
+        if (context.trackableIntel || context.intelSolid || context.dist < context.rangeRef * 1.35 || elapsed > 2.0) {
+          return true;
+        }
+      }
       if (
         context.barrierTactics?.enemy?.active
         && (
@@ -69,6 +78,15 @@ export const splitMethods = {
       const ship = policyObs.self.ships.sub2;
       if (policyObs.self.splitLevel !== 1 || !ship.alive) {
         return false;
+      }
+      const mainWizardSoloNeeded = Boolean(
+        policyObs.self.ships.main?.wizardYuki?.requiresSoloMain
+        && !policyObs.self.ships.main.wizardYuki.soloReady,
+      );
+      if (mainWizardSoloNeeded && context.fleetHull > SP.level2.weakFleetHull && context.energyRatio > SP.level2.weakEnergy) {
+        if (context.trackableIntel || context.intelSolid || context.dist < context.rangeRef * 1.4 || elapsed > 3.5) {
+          return true;
+        }
       }
       if (
         context.barrierTactics?.enemy?.active

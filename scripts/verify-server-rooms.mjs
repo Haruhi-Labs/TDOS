@@ -392,6 +392,48 @@ function bunnyRulesetCheck() {
   legacy.rulesetVersion = RULESET_VERSION;
   assert.equal(h.lifecycle.startTournament(observer).ok, true);
 }
+function wizardYukiRulesetCheck() {
+  const h = createHarness();
+  const current = createPlayer("current");
+  current.rulesetVersion = RULESET_VERSION;
+  const legacy = createPlayer("legacy");
+  h.players.set(current.id, current);
+  h.players.set(legacy.id, legacy);
+  const wizardLoadout = { main: "wizard_yuki", sub1: "future1096", sub2: "kyon" };
+  const rejectedLoadout = h.lifecycle.updateLoadout(legacy, wizardLoadout);
+  assert.equal(rejectedLoadout.ok, false);
+  assert.match(rejectedLoadout.message, /规则版本/);
+  assert.equal(h.lifecycle.updateLoadout(current, wizardLoadout).ok, true);
+  const { room } = h.lifecycle.createRoom(current, "public", "pvp");
+  assert.equal(h.lifecycle.joinRoom(legacy, room).ok, false);
+  legacy.rulesetVersion = RULESET_VERSION;
+  assert.equal(h.lifecycle.joinRoom(legacy, room).ok, true);
+  const observer = createPlayer("observer");
+  h.players.set(observer.id, observer);
+  assert.equal(h.lifecycle.spectateRoom(observer, room).ok, false);
+  observer.rulesetVersion = RULESET_VERSION;
+  assert.equal(h.lifecycle.spectateRoom(observer, room).ok, true);
+  h.lifecycle.closeRoom(room.id);
+
+  // 比赛房全流程门禁：旧端观众拒带入、原子拒换阵容、就绪后规则失效拦截与恢复开赛。
+  current.supportsTournamentRooms = observer.supportsTournamentRooms = legacy.supportsTournamentRooms = true;
+  observer.rulesetVersion = "";
+  const tournament = h.lifecycle.createRoom(observer, "public", "pvp", "tournament").room;
+  assert.equal(h.lifecycle.joinRoom(current, tournament).ok, false, "不能把外星长门阵容带进仍有旧端观众的准备房");
+  current.loadout = cloneLoadout(DEFAULT_TEAM_LOADOUT);
+  assert.equal(h.lifecycle.joinRoom(current, tournament).ok, true);
+  assert.equal(h.lifecycle.updateLoadout(current, wizardLoadout).ok, false);
+  assert.deepEqual(current.loadout, DEFAULT_TEAM_LOADOUT, "失败更换外星长门阵容必须原子拒绝");
+  observer.rulesetVersion = RULESET_VERSION;
+  assert.equal(h.lifecycle.updateLoadout(current, wizardLoadout).ok, true);
+  assert.equal(h.lifecycle.joinRoom(legacy, tournament).ok, true);
+  h.lifecycle.setPlayerReady(current, true);
+  h.lifecycle.setPlayerReady(legacy, true);
+  legacy.rulesetVersion = "";
+  assert.equal(h.lifecycle.startTournament(observer).ok, false, "就绪后规则声明失效也不能开赛");
+  legacy.rulesetVersion = RULESET_VERSION;
+  assert.equal(h.lifecycle.startTournament(observer).ok, true);
+}
 function multiFleetFormatCatalogCheck() {
   assert.deepEqual(ROOM_FORMAT_IDS, ["duel", "2v2", "3v3", "ffa"], "受支持房间格式列表应固定");
   assert.equal(ROOM_FORMATS["2v2"].capacity, 4);
@@ -664,6 +706,7 @@ function multiFleetCapacityAndCapabilityGuardCheck() {
 }
 
 bunnyRulesetCheck();
+wizardYukiRulesetCheck();
 tournamentLifecycleCheck();
 tournamentWaitingAndCapacityCheck();
 roomRegistryCheck();

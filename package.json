@@ -24,6 +24,7 @@
     "test:core:ai-params": "node scripts/verify-core.mjs ai-params",
     "test:core:ai-policy": "node scripts/verify-core.mjs ai-policy",
     "test:core:wizard-yuki": "node scripts/verify-core.mjs wizard-yuki-rules",
+    "test:core:wizard-yuki-ai": "node scripts/verify-core.mjs wizard-yuki-ai",
     "test:ai:bunny-haruhi": "node scripts/measure-bunny-haruhi.mjs --balance",
     "test:perf:bunny-haruhi": "node scripts/measure-bunny-haruhi.mjs --performance",
     "test:changelog": "node scripts/verify-changelog.mjs",

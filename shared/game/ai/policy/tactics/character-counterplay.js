@@ -52,6 +52,8 @@ export function characterTargetPriorityBonus(contact, now) {
   const tactics = contactCharacterTactics(contact, now);
   let value = tactics.breakerKind ? 1.25 : 0;
   if (tactics.catPawActive) value += 0.28;
+  if (contact.infernoChanneling) value += 0.65;
+  if (contact.infernoShockLocked) value += 0.42;
   if (contact.slotKey === "main") {
     if (contact.characterId === "yuki") value += 0.32;
     if (contact.characterId === "haruhi") {
@@ -519,4 +521,74 @@ export function keepDirectiveInsideKoizumiBarrier(directive, ship, mainTarget, t
     ...directive,
     target: clampPointToAnchorRadius(directive.target, mainTarget, interiorRadius),
   };
+}
+
+// 识别视野内正在引导超粗激光的外星魔法使·长门，供近距硬控打断判断。
+export function visibleChannelingWizardYuki(ship, visibleHostiles, maxDistance = 240) {
+  if (!ship || !Array.isArray(visibleHostiles)) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const enemy of visibleHostiles) {
+    if (!enemy || enemy.kind !== "ship" || !enemy.tactics?.infernoChanneling) continue;
+    const d = distance(ship.x, ship.y, enemy.x, enemy.y);
+    if (d <= maxDistance + (Number(enemy.radius) || 0) && d < bestDist) {
+      best = enemy;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+// 计算脱离可见敌方超粗激光蓄力/照射带的横向法线目标点。
+export function infernoLaserDodgeTarget(ship, visibleHostiles, worldSize, padding = 32) {
+  if (!ship?.alive || !Array.isArray(visibleHostiles) || !Number.isFinite(worldSize)) {
+    return null;
+  }
+  const shipRadius = Math.max(0, Number(ship.radius) || 0);
+  let danger = null;
+  let bestClearance = Infinity;
+
+  for (const enemy of visibleHostiles) {
+    if (!enemy || enemy.kind !== "ship") continue;
+    const tactics = enemy.tactics;
+    if (!tactics?.infernoChanneling || !Number.isFinite(tactics.infernoChannelAngle)) continue;
+    const angle = tactics.infernoChannelAngle;
+    const range = Math.max(120, Number(tactics.infernoChannelRange) || 680);
+    const hitRadius = Math.max(12, Number(tactics.infernoChannelHitRadius) || 28);
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
+    const relX = ship.x - enemy.x;
+    const relY = ship.y - enemy.y;
+    const along = relX * dirX + relY * dirY;
+    if (along < -shipRadius - 12 || along > range + shipRadius + 24) continue;
+    const normalX = -dirY;
+    const normalY = dirX;
+    const signedDist = relX * normalX + relY * normalY;
+    const absDist = Math.abs(signedDist);
+    const safeRadius = hitRadius + shipRadius + 56;
+    if (absDist > safeRadius) continue;
+    if (absDist < bestClearance) {
+      bestClearance = absDist;
+      const sideSign = Math.abs(signedDist) > 1e-3 ? Math.sign(signedDist) : 1;
+      const dodgeDist = safeRadius - absDist + 76;
+      const candA = {
+        x: clamp(ship.x + normalX * sideSign * dodgeDist, padding, worldSize - padding),
+        y: clamp(ship.y + normalY * sideSign * dodgeDist, padding, worldSize - padding),
+      };
+      const candB = {
+        x: clamp(ship.x - normalX * sideSign * dodgeDist, padding, worldSize - padding),
+        y: clamp(ship.y - normalY * sideSign * dodgeDist, padding, worldSize - padding),
+      };
+      const distA = Math.abs((candA.x - enemy.x) * normalX + (candA.y - enemy.y) * normalY);
+      const distB = Math.abs((candB.x - enemy.x) * normalX + (candB.y - enemy.y) * normalY);
+      const chosen = distA >= distB ? candA : candB;
+      danger = {
+        x: chosen.x,
+        y: chosen.y,
+        enemyId: enemy.id,
+        clearance: absDist,
+      };
+    }
+  }
+  return danger;
 }

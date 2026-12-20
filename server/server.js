@@ -499,12 +499,14 @@ function sendSnapshot(room) {
   }
 }
 
-function roomHasBunnyHaruhi(room) {
+const RULESET_GATED_CHARACTERS = new Set(["bunny_haruhi", "wizard_yuki"]);
+
+function roomHasCurrentRulesetCharacter(room) {
   if (!room?.match) return false;
   if (typeof room.match.allTeams === "function") {
-    return room.match.allTeams().some((team) => Object.values(team.loadout || {}).includes("bunny_haruhi"));
+    return room.match.allTeams().some((team) => Object.values(team.loadout || {}).some((id) => RULESET_GATED_CHARACTERS.has(id)));
   }
-  return Boolean(room.match.bunnyHaruhiActive);
+  return Boolean(room.match.bunnyHaruhiActive || room.match.wizardYukiActive);
 }
 
 const {
@@ -850,7 +852,7 @@ wss.on("connection", (ws) => {
       const rulesetCompatibility = evaluateRulesetCompatibility(player.rulesetVersion);
       player.rulesetCompatible = rulesetCompatibility.compatible;
       const currentRoom = rooms.get(player.roomId);
-      if (!player.rulesetVersion && (roomHasBunnyHaruhi(currentRoom) || (currentRoom && currentRoom.formatId !== "duel"))) {
+      if (!player.rulesetVersion && (roomHasCurrentRulesetCharacter(currentRoom) || (currentRoom && currentRoom.formatId !== "duel"))) {
         player.rulesetCompatible = false;
       }
       if (!player.rulesetCompatible) {
