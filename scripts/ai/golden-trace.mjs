@@ -1,3 +1,4 @@
+import { HistoricalRuleSimulation } from "../core-tests/rule-simulation.mjs";
 import { setScenarioField } from '../core-tests/ship-fixture.mjs';
 import { observeEnemyEntity } from "../../shared/game/ai/bridge/observation.js";
 import { unlockSupport } from "../../shared/game/characters/haruhi/support.js";
@@ -19,7 +20,6 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import {
   CHARACTER_ORDER,
-  MatchSimulation,
   TICK_DT,
   __resetEntityIds,
 } from "../../shared/game-core.js";
@@ -87,7 +87,7 @@ function holdShip(ship, x, y, angle = null) {
 function buildBarrierBreach(breakerKind) {
   const isHaruhi = breakerKind === "haruhi_otherworlder";
   const breakerCharacter = breakerKind === "blade_queen" ? "asakura" : "koizumi";
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: WORLD_SIZE,
     aiSeats: ["B"],
@@ -123,7 +123,7 @@ function buildBarrierBreach(breakerKind) {
 }
 
 function buildBarrierInfiltration() {
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: WORLD_SIZE,
     aiSeats: ["B"],
@@ -145,7 +145,7 @@ function buildBarrierInfiltration() {
 
 function buildScenarios() {
   const scenarios = [];
-  const aiDuel = (options) => new MatchSimulation({
+  const aiDuel = (options) => new HistoricalRuleSimulation({
     mode: "pvp",
     worldSize: WORLD_SIZE,
     aiSeats: ["A", "B"],
@@ -181,7 +181,7 @@ function buildScenarios() {
         name: `g2-solo-${aiDifficulty}-${loadoutIndex + 1}`,
         seed: 0x2d1f + difficultyIndex * 131 + loadoutIndex * 17,
         maxTicks: seconds(90),
-        build: () => new MatchSimulation({ mode: "ai", worldSize: WORLD_SIZE, aiDifficulty, teamLoadouts }),
+        build: () => new HistoricalRuleSimulation({ mode: "ai", worldSize: WORLD_SIZE, aiDifficulty, teamLoadouts }),
       });
     }
   }
@@ -207,7 +207,7 @@ function buildScenarios() {
       name: `g4-bunny-${slot}`,
       seed: 410 + (slot === "main" ? 0 : 1),
       maxTicks: 3600,
-      build: () => new MatchSimulation({ mode: "pvp", aiSeats: ["A", "B"], teamLoadouts: { A: loadout } }),
+      build: () => new HistoricalRuleSimulation({ mode: "pvp", aiSeats: ["A", "B"], teamLoadouts: { A: loadout } }),
     });
   }
 

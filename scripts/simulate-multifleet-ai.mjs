@@ -1,8 +1,8 @@
+import { HistoricalRuleSimulation } from "./core-tests/rule-simulation.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   DEFAULT_WORLD_SIZE,
-  MatchSimulation,
   TICK_DT,
   __resetEntityIds,
   throttleForGear,
@@ -188,7 +188,7 @@ function runScenario(scenario, { collectTickDigests = false } = {}) {
     spawn: { ...fleet.spawn },
   }));
 
-  const simulation = new MatchSimulation({
+  const simulation = new HistoricalRuleSimulation({
     mode: "pvp",
     battleMode: scenario.battleMode,
     formatId: scenario.formatId,

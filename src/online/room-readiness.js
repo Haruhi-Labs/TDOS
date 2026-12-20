@@ -19,7 +19,7 @@ export const AI_DIFFICULTY_OPTIONS = Object.freeze([
   Object.freeze({ key: "easy", label: "简单", sub: "AI 舰队数值 ×0.8 · 反应迟钝" }),
   Object.freeze({ key: "normal", label: "普通", sub: "AI 舰队数值 ×1.0 · 标准反应" }),
   Object.freeze({ key: "hard", label: "困难", sub: "AI 舰队数值 ×1.2 · 反应敏捷" }),
-  Object.freeze({ key: "master", label: "极限", sub: "AI 舰队数值 ×1.2 · 最快反应与智能集火" }),
+  Object.freeze({ key: "master", label: "极限", sub: "AI 舰队数值 ×1.0 · 强化学习版AI" }),
 ]);
 
 export function resolveAiDifficultyKey(level) {
@@ -28,7 +28,8 @@ export function resolveAiDifficultyKey(level) {
 
 export function aiDifficultyMeta(level) {
   const key = resolveAiDifficultyKey(level);
-  const option = AI_DIFFICULTY_OPTIONS.find((item) => item.key === key) || AI_DIFFICULTY_OPTIONS[AI_DIFFICULTY_OPTIONS.length - 1];
+  const option = AI_DIFFICULTY_OPTIONS.find((item) => item.key === key)
+    || AI_DIFFICULTY_OPTIONS.find((item) => item.key === DEFAULT_AI_DIFFICULTY);
   return Object.freeze({
     key: option.key,
     label: t(option.label),

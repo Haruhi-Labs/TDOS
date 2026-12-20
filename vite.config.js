@@ -36,6 +36,14 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     target: "es2020",
+    // 参数不随普通战斗代码更新，单独按内容散列以复用浏览器缓存。
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: "fleet-weights", test: /\/ai\/policy\/fleet\/selected\.json$/ }],
+        },
+      },
+    },
     outDir: "dist",
     emptyOutDir: true,
   },

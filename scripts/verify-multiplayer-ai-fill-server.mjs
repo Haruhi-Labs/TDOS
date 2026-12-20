@@ -655,6 +655,9 @@ async function websocketIntegrationChecks() {
     );
     assert.equal(easyState.room.players.filter((p) => p.playerId).every((p) => p.ready === false), true, "切换难度应重置真人就绪");
     assert.deepEqual(easyState.room.players.filter((p) => p.isBot).map((r) => r.loadout), loadoutsBeforeDiff, "切换难度不得重抽 Bot 阵容");
+    owner.send({ type: "set_bot_difficulty", difficulty: "master" });
+    const fleetState = await owner.waitFor(m => m.type === "room_state" && m.room?.aiDifficulty === "master", "启用强化学习舰队");
+    assert.deepEqual(fleetState.room.players.filter(p => p.isBot).map(p => p.loadout), loadoutsBeforeDiff);
 
     // 重新就绪并开局
     owner.send({ type: "set_ready", ready: true });
@@ -673,7 +676,8 @@ async function websocketIntegrationChecks() {
     owner.send({ type: "set_bot_difficulty", difficulty: "hard" });
     assert.equal((await owner.waitFor((m) => m.type === "error", "倒计时锁定修改难度")).code, "bot_manage_locked");
 
-    await owner.waitFor((m) => m.type === "room_state" && m.room?.status === "running", "进入 running");
+    const running = await owner.waitFor((m) => m.type === "room_state" && m.room?.status === "running", "进入 running");
+    assert.equal(running.room.aiDifficulty, "master");
 
     // 5. 配额验证：当前 2v2 已占 2 AI 席；再开 1 局旧 duel AI 训练房（+1 = 3 席）
     const { client: soloAi } = await connectClient("旧AI房玩家");

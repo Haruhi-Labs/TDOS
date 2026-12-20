@@ -509,6 +509,7 @@ function createSimulation() {
   return new MatchSimulation({
     mode: "pvp",
     aiSeats: ["A", "B"],
+    aiPolicy: "rules", // 调试台读取规则策略内部决策，保留新旧规则对照。
     legacyAiSeats: legacyB ? ["B"] : [], // B 队用旧版AI做对照
     worldSize: LOGICAL,
     teamNames: {

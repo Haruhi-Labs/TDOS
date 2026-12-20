@@ -19,7 +19,7 @@ function resolutionCheck() {
     easy: { reactionMult: 9, replanMult: 2.4, advancedCounterplay: false, statMult: 0.8, focusLowHp: false },
     normal: { reactionMult: 4.5, replanMult: 1.7, advancedCounterplay: false, statMult: 1, focusLowHp: false },
     hard: { reactionMult: 2.2, replanMult: 1.25, advancedCounterplay: true, statMult: 1.2, focusLowHp: false },
-    master: { reactionMult: 1, replanMult: 1, advancedCounterplay: true, statMult: 1.2, focusLowHp: true },
+    master: { reactionMult: 1, replanMult: 1, advancedCounterplay: true, statMult: 1, focusLowHp: false },
   };
   for (const [difficulty, values] of Object.entries(expected)) {
     const params = resolveAiParams({ difficulty });
@@ -64,7 +64,7 @@ const LOADOUTS = {
 };
 
 function createMatch(options = {}) {
-  return new MatchSimulation({ mode: "pvp", worldSize: 1440, aiSeats: ["A", "B"], teamLoadouts: LOADOUTS, ...options });
+  return new MatchSimulation({ mode: "pvp", worldSize: 1440, aiSeats: ["A", "B"], aiPolicy: "rules", teamLoadouts: LOADOUTS, ...options });
 }
 
 function wiringCheck() {
@@ -75,7 +75,7 @@ function wiringCheck() {
   assert.equal(solo.teamB.statMult, 0.8);
   assert.equal(solo.teamB.aiFocusLowHp, false);
   assert.equal(solo.teamA.statMult || 1, 1);
-  assert.equal(new MatchSimulation({ mode: "ai", worldSize: 1440 }).teamB.aiFocusLowHp, true);
+  assert.equal(new MatchSimulation({ mode: "ai", worldSize: 1440 }).teamB.aiFocusLowHp, false);
 
   const sim = createMatch({
     legacyAiSeats: ["B"],
@@ -97,7 +97,7 @@ function wiringCheck() {
   bot.setDifficulty("normal");
   assert.equal(bot.params.difficulty.replanMult, 1.7);
   assert.equal(bot.legacy, true);
-  assert.equal(sim.teamA.statMult, 1.2, "切换决策难度不得改动对局让分");
+  assert.equal(sim.teamA.statMult, 1, "切换决策难度不得改动对局让分");
 }
 
 function digest(simulation) {

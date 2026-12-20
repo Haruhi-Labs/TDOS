@@ -5,7 +5,7 @@ import { buildObservation, observeEnemySpawn } from "../../shared/game/ai/bridge
 import { runSteps, withSeededRandom } from "./helpers.mjs";
 
 function createMatch(teamLoadouts, options = {}) {
-  return new MatchSimulation({ mode: "pvp", worldSize: 1440, aiSeats: ["B"], teamLoadouts, ...options });
+  return new MatchSimulation({ aiPolicy: "rules", mode: "pvp", worldSize: 1440, aiSeats: ["B"], teamLoadouts, ...options });
 }
 
 function hold(ship, x, y) {

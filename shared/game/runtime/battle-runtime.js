@@ -14,6 +14,7 @@ import { DEFAULT_MAP_PADDING, DEFAULT_WORLD_SIZE, TICK_DT } from "../foundation/
 import { buildZones, clamp } from "../foundation/math.js";
 import { createAmbientRng, createSeededRng } from "../foundation/rng.js";
 import { createAiRunner } from "../ai/bridge/runner.js";
+import { createFleetRunner } from "../ai/bridge/fleet-runner.js";
 import { aiHandicapFor, validateAiParamsForSeats } from "../ai/params/index.js";
 import { applyMatchAction } from "./action-dispatcher.js";
 import { resolveScoutClashes as resolveMatchScoutClashes, HullCollisionSystem } from "../systems/collision-system.js";
@@ -69,7 +70,7 @@ export class BattleRuntime {
   get teamB() { return this.#registry.teamBySeat("B"); }
   get seatOrder() { return this.#registry.seatOrder; }
   get relations() { return this.#registry.relations; }
-  constructor(options, readTime) {
+  constructor(options, readTime, requestFleet = false) {
     this.#readTime = readTime;
     const {
       mode,
@@ -83,6 +84,7 @@ export class BattleRuntime {
       isFleetAlive,
       topology,
     } = resolveBattleMode(options);
+    const fleet = requestFleet && !tutorialMode;
     this.#modeRules = rules;
     this.#battleMode = battleMode;
     this.#formatId = formatId;
@@ -171,7 +173,7 @@ export class BattleRuntime {
       beforeAi: (dt) => this.#characters.advance("beforeAi", dt),
       isAiEnabled: (seat) => this.#aiSwitches.isEnabled(seat),
       runAi: (seat, dt) => {
-        if (Object.hasOwn(this.aiRunners, seat) && this.aiRunners[seat]) {
+        if (Object.hasOwn(this.aiRunners, seat) && this.aiRunners[seat]?.update) {
           this.aiRunners[seat].update(dt, this.elapsed);
         }
       },
@@ -204,9 +206,17 @@ export class BattleRuntime {
     const legacyAiSeats = normalizeAiSeats("pvp", options.legacyAiSeats, topology.seatOrder, {
       legacyNormalize: !hasExplicitFleets,
     });
-    const aiDifficulty = options.aiDifficulty || "master"; // 单人难度(默认满状态)
+    const aiDifficulty = tutorialMode && requestFleet ? "normal" : options.aiDifficulty || "master";
     validateAiParamsForSeats(options.aiParams, topology.seatOrder);
     for (const seat of this.aiSeats) {
+      // 强化学习与训练时一样在时间推进前操作，本帧不再运行规则策略。
+      if (fleet) {
+        this.teamBySeat(seat).configureAiHandicap(aiHandicapFor(aiDifficulty));
+        const runner = createFleetRunner(this, seat);
+        this.aiRunners[seat] = runner;
+        this.bots[seat] = runner.policy;
+        continue;
+      }
       // aiParams 可按席位指定预设与参数覆盖：{ A: { preset, overrides } }。
       const seatParams = options.aiParams && Object.hasOwn(options.aiParams, seat) && options.aiParams[seat]
         ? options.aiParams[seat]

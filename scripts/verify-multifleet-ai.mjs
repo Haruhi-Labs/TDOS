@@ -1,7 +1,7 @@
+import { RuleSimulation } from "./core-tests/rule-simulation.mjs";
 import assert from "node:assert/strict";
 import {
   DEFAULT_WORLD_SIZE,
-  MatchSimulation,
   TICK_DT,
   throttleForGear,
   __resetEntityIds,
@@ -551,7 +551,7 @@ function testObservationViewAndLegacyReplayParity() {
   // 旧 A/B 同种子重放与兼容投影逐字节一致。
   const runLegacyTrace = () => {
     __resetEntityIds(1);
-    const sim = new MatchSimulation({
+    const sim = new RuleSimulation({
       mode: "pvp",
       seed: 20261127,
       aiSeats: ["A", "B"],
@@ -683,7 +683,7 @@ function testSupportedAndInvalidAiConfigurations() {
   assert.throws(() => buildMultiFleetObservation(multiHost, "constructor"), /未知席位/);
 
   // 缺失独立随机流时拒绝启动 runner。
-  const legacySim = new MatchSimulation({ mode: "pvp", seed: 662, aiSeats: [] });
+  const legacySim = new RuleSimulation({ mode: "pvp", seed: 662, aiSeats: [] });
   const brokenMatch = {
     allTeams: () => legacySim.allTeams(),
     teamBySeat: (seat) => legacySim.teamBySeat(seat),
@@ -724,7 +724,7 @@ function testSupportedAndInvalidAiConfigurations() {
 
   // MatchSimulation 构造时若 aiParams 包含未注册席位也应明确拒绝。
   assert.throws(
-    () => new MatchSimulation({ mode: "ai", seed: 663, aiParams: { P9: {} } }),
+    () => new RuleSimulation({ mode: "ai", seed: 663, aiParams: { P9: {} } }),
     /未注册|非法/,
   );
   assert.throws(
@@ -737,10 +737,10 @@ function testSupportedAndInvalidAiConfigurations() {
     const resolvedMode = resolveBattleMode({ mode: "pvp", aiSeats: legacyValidAiSeats });
     assert.deepEqual(resolvedMode.aiSeats, ["B"], `默认拓扑应兼容旧写法并归一化为 ["B"]：${JSON.stringify(legacyValidAiSeats)}`);
     assert.equal(resolvedMode.teamNames.B, "统合思念体AI舰队");
-    const legacySimFromValid = new MatchSimulation({ mode: "pvp", seed: 667, aiSeats: legacyValidAiSeats });
+    const legacySimFromValid = new RuleSimulation({ mode: "pvp", seed: 667, aiSeats: legacyValidAiSeats });
     assert.deepEqual(legacySimFromValid.aiSeats, ["B"]);
   }
-  const legacySeatSim = new MatchSimulation({ mode: "pvp", seed: 668, aiSeats: " b ", legacyAiSeats: ["b"] });
+  const legacySeatSim = new RuleSimulation({ mode: "pvp", seed: 668, aiSeats: " b ", legacyAiSeats: ["b"] });
   assert.deepEqual(legacySeatSim.aiSeats, ["B"]);
   assert.equal(legacySeatSim.botBySeat("B").legacy, true);
 
@@ -751,13 +751,13 @@ function testSupportedAndInvalidAiConfigurations() {
       `resolveBattleMode 必须拒绝默认拓扑下的无效 aiSeats：${JSON.stringify(invalidAiSeats)}`,
     );
     assert.throws(
-      () => new MatchSimulation({ mode: "pvp", seed: 665, aiSeats: invalidAiSeats }),
+      () => new RuleSimulation({ mode: "pvp", seed: 665, aiSeats: invalidAiSeats }),
       /非法 AI 席位/,
       `MatchSimulation 必须拒绝默认拓扑下的无效 aiSeats：${JSON.stringify(invalidAiSeats)}`,
     );
   }
   assert.throws(
-    () => new MatchSimulation({ mode: "ai", seed: 666, legacyAiSeats: ["P9"] }),
+    () => new RuleSimulation({ mode: "ai", seed: 666, legacyAiSeats: ["P9"] }),
     /非法 AI 席位/,
     "MatchSimulation 必须拒绝默认拓扑下的无效 legacyAiSeats",
   );
@@ -785,7 +785,7 @@ function testSupportedAndInvalidAiConfigurations() {
     aiSeats: ["P1", "P3", "P4"],
   });
   assert.deepEqual(resolved2v2Ai.aiSeats, ["P1", "P3", "P4"]);
-  const sim2v2 = new MatchSimulation({
+  const sim2v2 = new RuleSimulation({
     battleMode: "team_elimination",
     seed: 669,
     aiDifficulty: "master",
@@ -799,7 +799,7 @@ function testSupportedAndInvalidAiConfigurations() {
   assert.deepEqual(normalizeAiSeats("ai"), ["B"], "旧无注册集合调用仍保持默认 B");
 
   // 旧单人 AI 必须保持可玩。
-  const solo = new MatchSimulation({ mode: "ai", seed: 664 });
+  const solo = new RuleSimulation({ mode: "ai", seed: 664 });
   assert.deepEqual(solo.aiSeats, ["B"]);
   for (let tick = 0; tick < 60; tick += 1) solo.update(TICK_DT);
   assert.ok(solo.botBySeat("B").serializeDebugState().seat === "B");
@@ -1219,7 +1219,7 @@ function testSurvivingSubShipsContinueAfterFlagshipLoss() {
     makeFleetConfig("P2", "side2", { main: "haruhi", sub1: "asakura", sub2: "tsuruya" }, spawns[1]),
     makeFleetConfig("P3", "side3", { main: "koizumi", sub1: "shamisen", sub2: "haruhi" }, spawns[2]),
   ];
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     battleMode: "ffa_elimination",
     formatId: "ffa",

@@ -121,7 +121,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - 多人模式 AI 填充遵循以下契约：
   - **信息权限**：多舰队 AI 消费 `multi-fleet-ai-v1` 非特权观测（`privileged: null`、`visibleHostiles`、按来源区分的 `hostileEffects` 与有限队友摘要），不读取隐藏敌舰、敌方出生点或全场血量/存活人数，动作经 `createActionPort` 与 `applyMatchAction` 限制在本席。
   - **席位生命周期**：`Room` 私有持有 Bot 席位配置；Bot 不占真人连接、观众席或快照流容量单位，统一按占席语义参与人数、阵营平衡、自动就绪校验与大厅人数投影；开局与运行配额由 `MAX_ACTIVE_AI_SEATS`（默认 `12` 席，含旧 `duel` AI 训练房）统一核算；真人阵亡后只要仍有存活 AI 主副舰，不触发 60 秒无人可控残局关闭；普通房最后一名真人离开或比赛房主持离开仍关闭房间。
-  - **统一难度与阵容**：多人填充 AI 支持在等待阶段由房主/主持人统一选择房间难度（默认 `master` 极限，覆盖与单人模式一致的 `easy` 简单 / `normal` 普通 / `hard` 困难 / `master` 极限四档决策与规则让分；切换难度重置真人就绪并保留既有 Bot 随机阵容），阵容在添加席位时随机生成（排除 `bunny_haruhi`），不支持逐席独立难度或自定义阵容。
+  - **统一难度与阵容**：多人填充 AI 支持在等待阶段由房主/主持人统一选择房间难度（默认 `master` 极限，覆盖与单人模式一致的 `easy` 简单 / `normal` 普通 / `hard` 困难 / `master` 极限四档难度；切换难度重置真人就绪并保留既有 Bot 随机阵容），阵容在添加席位时随机生成（排除 `bunny_haruhi`），不支持逐席独立难度或自定义阵容。
 - 多舰队终局结算由 `src/online/result-view.js` 消费快照或 `room_state.room.outcome` 中的结构化 `outcome`（`win` / `draw` 与 `winnerSideId` / `winnerSeats`），按 `sideId` 分组展示全部参与者（含已淘汰队友随阵营获胜、重复终局去重与关闭倒计时）；多舰队终局若缺失或携带非法 `outcome`，进入明确的协议错误态，绝不当作平局。传统 1v1 保持原席位结算兼容。
 - 多人对局的服务器每次推进后都确认是否仍有已连接且主副舰尚存的玩家。无人可继续操作时，残存舰机仍可自动交战。连续 60 秒仍无自然终局则关闭房间，不生成胜负或统计。同一帧自然终局优先，且所有参战玩家离房仍会立即关闭。
 
@@ -180,8 +180,9 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `shared/game/ai/bridge/observation.js`：规则层到 AI 的唯一读取出口。`buildObservation(match, seat)` 把实时对局翻译成该席位有权知道的纯数据（己方完整状态、视野内敌方实体及其公开技能状态、长门雷达接触、猫爪标记、可感知弹体与公开波纹）；传统双席保留 `privileged` 四项读取，多舰队（`multi-fleet-ai-v1`）按来源归属 `visibleHostiles` 与 `hostileEffects`、仅公开有限队友摘要并将 `privileged` 置为 `null`。时间字段保留绝对时间戳，观测可 JSON 往返。
 - `shared/game/ai/actions.js`：AI 的动作词表。标准动作复用 `shared/protocol/match-actions.js`；带寻的点的侦察机发射与侦察机重编组是 AI 扩展动作，不进入对局动作协议，网络输入校验会拒绝它们。
 - `shared/game/ai/bridge/action-port.js`：AI 与对局之间的端口，实时舰队只保留在桥接闭包内。`observe()` 返回观测，`submit(action)` 立即执行并返回是否被接受，提交后观测失效重建。标准动作始终经 `applyMatchAction` 执行，AI 与玩家受同样的操作权限约束；旧 `direct` 执行路径及模式切换已经删除。
+- `shared/game/ai/policy/fleet/` 实现「极限」档的强化学习战术和自主快速分舰。单人由浏览器权威执行，联机仅由服务端执行。沿用训练时的帧序，从第 0 帧开始每 10 帧在推进时钟前按登记席序执行一次。每席通过 `bridge/fleet-port.js` 读取非特权观测并提交动作，战术记忆、分舰采样和开关独立。该档的血量与伤害倍率均为 1，关闭残血优先，不叠加规则策略。教程不使用模型。权重生成和复验见[舰队训练](../training/fleet/README.md)。
 - `shared/game/ai/bridge/runner.js`：校验已注册席位、合法对局拓扑（A/B 双席、2v2/3v3 对称组队及 3～6 席混战）与独立随机流，为每个 AI 席位创建端口与策略并在每个逻辑帧驱动一次。
-- `shared/game/ai/params/`：AI 参数层。`default.js` 是默认参数（等于极限难度的行为），按决策阶段分节；`difficulty.js` 把单人难度拆成决策参数的覆盖层和规则层的让分表（数值缩放、集火残血），让分由 `MatchSimulation` 写入 AI 所控舰队；`presets.js` 提供 `legacy` 旧版对照预设；`index.js` 的 `resolveAiParams({ difficulty, preset, overrides })` 按「默认、难度、预设、覆盖」的顺序合并并深冻结，未知键或类型不符直接报错。`MatchSimulation` 的 `aiParams` 选项可按席位指定预设与覆盖。走位候选点几何与三个策略模块里的数值尚未外提，用 `node scripts/ai/list-literals.mjs` 查看剩余的内联数值。
+- `shared/game/ai/params/`：AI 参数层。`default.js` 是规则策略对照的默认参数，按决策阶段分节；`difficulty.js` 把单人难度拆成决策参数的覆盖层和规则层的让分表（数值缩放、集火残血），让分由 `MatchSimulation` 写入 AI 所控舰队；`presets.js` 提供 `legacy` 旧版对照预设；`index.js` 的 `resolveAiParams({ difficulty, preset, overrides })` 按「默认、难度、预设、覆盖」的顺序合并并深冻结，未知键或类型不符直接报错。`MatchSimulation` 的 `aiParams` 选项可按席位指定预设与覆盖。走位候选点几何与三个策略模块里的数值尚未外提，用 `node scripts/ai/list-literals.mjs` 查看剩余的内联数值。
 - `shared/game/ai/policy/`：`rule-policy.js` 编排决策并提交计划，`policy-program.js` 按 `policy-inputs.js` 为每个算法装配独立权限。`algorithms/` 放显式事实计算，`state/` 放记忆与时钟所有者，`heuristics/` 放移动、目标、技能、侦察等启发式。不存在向 RulePolicy 原型混入算法的路径。输入采样、命令与调试投影保留在策略目录根部，入口与定位见 [AI 导航](../shared/game/ai/README.md)。
 - `shared/game/ai/policy/characters/`：每个角色一个 AI 档案，声明分离与前探偏置、默认分离角色、技能增益是否怕净化，以及技能的施放条件与瞄准。新增角色的 AI 在这里加档案并在 `index.js` 注册。
 - `shared/game/ai/policy/tactics/`：跨多个决策阶段的战术。`character-counterplay.js` 负责威胁优先级、古泉能量圈攻防、现有阵容破盾手选择、无破盾阵容的多路突入与定向技能预判，不得读取未进入 AI 情报记忆的隐藏角色状态，也不得为对局补配克制角色；`shamisen-hunt.js` 负责“猫爪印记”的攻守编队，猎杀标记不会在此被提升为真实视野；`yuki-scout.js` 是纯计算的侦察条令；`bunny-stage.js` 负责兔女郎春日的变身时机与舞台走位。
@@ -191,7 +192,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `shared/game/characters/asakura/vision-wave.js`：朝仓主舰视野波的发射节拍、共用扩散波环带覆盖判定、失效清理与公共状态序列化。
 - `shared/game/characters/koizumi/orb.js`：古泉分舰光球运动、撞击击退与沉默、撞击能量波传播及1秒眩晕。
 - `shared/game/characters/koizumi/barrier.js`：古泉主舰能量圈的弹体/射线截断、三类冲撞破盾、5 秒失效与公共状态序列化。
-- `shared/game/systems/targeting-system.js`：开火候选、最近目标和极限难度集火分配。
+- `shared/game/systems/targeting-system.js`：开火候选、最近目标和历史规则对照的集火分配。
 - `shared/game/runtime/action-dispatcher.js`：将客户端或 AI 的标准动作映射到舰队领域方法；AI 经动作端口进入同一条执行链。
 - `shared/game/systems/collision-system.js`：通用舰体碰撞与侦察机相撞；通过能力契约决定参与资格，通过实体方法提交位移与减速。
 - `shared/game/characters/interactions/character-contacts.js`：春日支援、兔女郎支援、刀锋女王的专属接触结算。

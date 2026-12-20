@@ -53,7 +53,7 @@ assert.equal(JSON.stringify(match.serializeState()), before, "能力查询不得
 console.log("领域边界校验通过：通用系统消费能力契约，查询不写入权威状态。");
 
 // 输出给 UI 或工具的快照不得把航线、地图或 AI 记忆的引用带出权威层。
-const isolated = new MatchSimulation({ mode: "ai", seed: 93 });
+const isolated = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 93 });
 isolated.teamA.ships.main.setBezierRoute(undefined, undefined, 500, 500, 1, false);
 for (let tick = 0; tick < 20; tick += 1) isolated.update();
 const detached = isolated.serializeState();

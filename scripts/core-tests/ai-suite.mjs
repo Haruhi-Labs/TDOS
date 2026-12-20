@@ -1,3 +1,4 @@
+import { RuleSimulation } from "./rule-simulation.mjs";
 import { ScenarioSimulation, sampleScenarioTime } from "./scenario-simulation.mjs";
 import { setScenarioField } from './ship-fixture.mjs';
 import { sampleVisibility } from "./visibility-fixture.mjs";
@@ -9,7 +10,6 @@ import { aiFixture } from "./ai-fixture.mjs";
 import { unlockSupport } from "../../shared/game/characters/haruhi/support.js";
 import {
   CHARACTER_DEFS,
-  MatchSimulation,
   SCOUT_LAUNCH_COST,
   TICK_DT,
   energyRateForThrottle,
@@ -19,9 +19,9 @@ import {
 import { assert, runSteps, withSeededRandom } from "./helpers.mjs";
 
 function aiEngageCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   assert(!sim.bot.legacy, "单人 AI 在未显式指定时错误启用了旧版对照策略");
-  const legacySim = new MatchSimulation({
+  const legacySim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     legacyAiSeats: ["B"],
@@ -35,7 +35,7 @@ function aiEngageCheck() {
 }
 
 function aiFogOfWarCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;
@@ -57,7 +57,7 @@ function aiFogOfWarCheck() {
 }
 
 function aiReactionDelayCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;
@@ -87,7 +87,7 @@ function aiReactionDelayCheck() {
 }
 
 function aiSearchSweepCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const enemyMain = sim.teamA.ships.main;
@@ -116,13 +116,13 @@ function aiSearchSweepCheck() {
 }
 
 function aiScoutAggressionCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   runSteps(sim, 4.6);
   assert(sim.teamB.scouts.length >= 1, "AI在缺乏情报的开局阶段放侦察机过慢");
 }
 
 function aiRetreatJudgementCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;
@@ -152,7 +152,7 @@ function aiRetreatJudgementCheck() {
 }
 
 function aiFocusSelectionCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;
@@ -190,7 +190,7 @@ function aiSplitDisciplineCheck() {
 }
 
 function aiFireArcAwarenessCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -246,7 +246,7 @@ function aiFireArcAwarenessCheck() {
 }
 
 function aiProbePressureCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;
@@ -271,7 +271,7 @@ function aiProbePressureCheck() {
 }
 
 function aiSplitInitiativeCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -305,7 +305,7 @@ function aiSplitInitiativeCheck() {
 }
 
 function aiYukiVisionLeadCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -506,7 +506,7 @@ function aiYukiScoutDoctrineCheck() {
 }
 
 function aiYukiScoutCadenceCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
@@ -528,7 +528,7 @@ function aiYukiScoutCadenceCheck() {
 }
 
 function aiCombatScoutThreatCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["A"],
@@ -556,7 +556,7 @@ function aiCombatScoutThreatCheck() {
 }
 
 function aiAsakuraVisionWaveDecisionCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
@@ -601,7 +601,7 @@ function aiAsakuraVisionWaveDecisionCheck() {
 
 function aiVisionWaveBuffCounterplayCheck() {
   const createScenario = (difficulty) => {
-    const sim = new MatchSimulation({
+    const sim = new RuleSimulation({
       mode: "pvp",
       worldSize: 1440,
       aiSeats: ["B"],
@@ -677,7 +677,7 @@ function aiVisionWaveBuffCounterplayCheck() {
 }
 
 function aiWoundedDetachedRetreatCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const aiMain = aiTeam.ships.main;
@@ -783,7 +783,7 @@ function aiSectorEncirclementCheck() {
 }
 
 function aiBacklineFlankCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -849,7 +849,7 @@ function aiBacklineFlankCheck() {
 }
 
 function aiOverwhelmedEscapeCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const aiMain = aiTeam.ships.main;
@@ -920,7 +920,7 @@ function aiOverwhelmedEscapeCheck() {
 }
 
 function aiEnergyRecoveryModeCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const aiMain = aiTeam.ships.main;
@@ -964,7 +964,7 @@ function aiEnergyRecoveryModeCheck() {
 }
 
 function aiEnergyThrottleHysteresisCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const aiMain = aiTeam.ships.main;
@@ -1001,7 +1001,7 @@ function aiEnergyThrottleHysteresisCheck() {
 }
 
 function aiScoutEnergyReserveCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiTeam = sim.teamB;
   const enemyMain = sim.teamA.ships.main;
@@ -1034,7 +1034,7 @@ function aiScoutEnergyReserveCheck() {
 }
 
 function aiHighEnergySkillAggressionCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1091,7 +1091,7 @@ function aiHighEnergySkillAggressionCheck() {
 }
 
 function aiHaruhiFlagshipAggressionCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1132,7 +1132,7 @@ function aiHaruhiFlagshipAggressionCheck() {
 }
 
 function aiKoizumiOrbSteeringCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1181,7 +1181,7 @@ function aiKoizumiOrbSteeringCheck() {
 }
 
 function aiKoizumiBarrierDefenseCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1239,7 +1239,7 @@ function aiKoizumiBarrierDefenseCheck() {
 }
 
 function aiKoizumiBarrierThreatEvasionCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1278,7 +1278,7 @@ function aiKoizumiBarrierThreatEvasionCheck() {
 }
 
 function aiKoizumiBarrierBreachCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1341,7 +1341,7 @@ function aiKoizumiBarrierBreachCheck() {
 }
 
 function aiKoizumiBarrierNoBreakerInfiltrationCheck({ holdFireForInfiltration = false } = {}) {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
@@ -1437,7 +1437,7 @@ function aiKoizumiBarrierNoBreakerInfiltrationCheck({ holdFireForInfiltration = 
     assert(sawHitExhaustion, "无破盾阵容的持续火力没有耗尽次数盾");
   }
 
-  const normalSim = new MatchSimulation({
+  const normalSim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["B"],
@@ -1473,7 +1473,7 @@ function aiKoizumiBarrierNoBreakerInfiltrationCheck({ holdFireForInfiltration = 
 }
 
 function aiKoizumiBarrierRangedCounterplayCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1532,7 +1532,7 @@ function aiKoizumiBarrierRangedCounterplayCheck() {
 }
 
 function aiHaruhiOtherworlderBarrierBreachCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1561,7 +1561,7 @@ function aiHaruhiOtherworlderBarrierBreachCheck() {
 }
 
 function aiFuture1096FormDecisionCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1599,7 +1599,7 @@ function aiFuture1096FormDecisionCheck() {
 }
 
 function aiEmergencyEnergyReserveCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "ai",
     worldSize: 1440,
     teamLoadouts: {
@@ -1651,7 +1651,7 @@ function aiEmergencyEnergyReserveCheck() {
 }
 
 function aiPressureCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const startDist = Math.hypot(
     sim.teamB.ships.main.x - sim.teamA.ships.main.x,
     sim.teamB.ships.main.y - sim.teamA.ships.main.y,
@@ -1667,7 +1667,7 @@ function aiPressureCheck() {
 }
 
 function dualAiSeatCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["A", "B"],
@@ -1687,7 +1687,7 @@ function dualAiSeatCheck() {
 }
 
 function aiDebugSnapshotCheck() {
-  const sim = new MatchSimulation({
+  const sim = new RuleSimulation({
     mode: "pvp",
     worldSize: 1440,
     aiSeats: ["A", "B"],
@@ -1717,7 +1717,7 @@ function aiShamisenHuntIntelCheck() {
 
   try {
     Math.random = () => 0.37;
-    const sim = new MatchSimulation({
+    const sim = new RuleSimulation({
       mode: "pvp",
       worldSize: 1440,
       aiSeats: ["A"],
@@ -1860,7 +1860,7 @@ function aiShamisenHuntDefenseFormationCheck() {
 }
 
 function aiEdgeRecoveryCheck() {
-  const sim = new MatchSimulation({ mode: "ai", worldSize: 1440 });
+  const sim = new RuleSimulation({ mode: "ai", worldSize: 1440 });
   const bot = aiFixture(sim);
   const aiMain = sim.teamB.ships.main;
   const enemyMain = sim.teamA.ships.main;

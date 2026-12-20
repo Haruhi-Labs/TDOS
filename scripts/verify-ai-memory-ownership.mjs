@@ -4,7 +4,7 @@ import { IntelTracker } from "../shared/game/ai/policy/state/intel-tracker.js";
 import { resolveAiParams } from "../shared/game/ai/params/index.js";
 import { SearchBelief } from "../shared/game/ai/policy/state/belief.js";
 
-const match = new MatchSimulation({ mode: "ai", seed: 9142 });
+const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 9142 });
 const bot = match.botBySeat("B");
 assert.equal(bot.enemyIntel, undefined, "策略不得公开可变情报仓库");
 assert.equal(bot.pendingSightings, undefined, "待确认队列必须归情报组件所有");

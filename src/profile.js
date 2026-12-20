@@ -1,4 +1,5 @@
 import { gameStorageKey, IS_TEST_BUILD } from "./deployment.js";
+import { AI_DIFFICULTY_IDS } from "../shared/game/ai/params/difficulty.js";
 // ═══════════════════════════════════════════════════════════════
 // 统一玩家档案（Player Profile）
 // 单一事实来源：昵称 + 出战编队 + 阵营，全部模式共享。
@@ -198,12 +199,14 @@ export function setFaction(faction) {
 
 // ── 单人 AI 难度(独立存储,默认普通)──
 const DIFFICULTY_KEY = gameStorageKey("haruhi-ai-difficulty-v1");
-export const AI_DIFFICULTIES = ["easy", "normal", "hard", "master"];
+export const AI_DIFFICULTIES = AI_DIFFICULTY_IDS;
 const DEFAULT_DIFFICULTY = "normal";
 
 export function getDifficulty() {
   if (!hasStorage()) return DEFAULT_DIFFICULTY;
   const v = window.localStorage.getItem(DIFFICULTY_KEY);
+  // 上一版单独的强化学习档合并到极限，下一次主动选择时保存正式标识。
+  if (v === "fleet") return "master";
   return AI_DIFFICULTIES.includes(v) ? v : DEFAULT_DIFFICULTY;
 }
 
