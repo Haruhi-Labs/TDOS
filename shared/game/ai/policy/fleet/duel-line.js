@@ -72,13 +72,13 @@ function power(ships) {
   return ships.reduce((sum, p) => sum + (0.35 + 0.65 * p.hp / p.maxHp), 0);
 }
 
-export function createDuelLine() {
+export function createDuelLine(pace) {
   let plan, desired, aim, confirmed = 0;
   return (s, base) => {
     const { obs, lead, center, sign } = s;
     if (s.visible.length) confirmed = obs.time;
-    // 战略每 12 秒更新，舰体和能量只使用当前有权观察到的信息。
-    if (obs.tick % 360 === 0 || plan === undefined) {
+    // 极限的战略每 12 秒更新，舰体和能量只使用当前有权观察到的信息。
+    if (obs.tick % (pace?.plan ?? 360) === 0 || plan === undefined) {
       plan = choosePlan(s, plan, confirmed);
       const deficit = s.visible.length ? power(s.visible) - power(s.ships) : 0;
       desired = line.range + line.risk * deficit +
@@ -92,7 +92,7 @@ export function createDuelLine() {
     if (!p?.visible || p.distance > line.reach || obs.time > line.until) return original;
 
     // 首次横切或战术周期到达时更新共同航点。失去真实视野即停止执行横切。
-    if (!aim || obs.tick % 60 === 0) {
+    if (!aim || obs.tick % (pace?.tactic ?? 60) === 0) {
       const radius = clamp(desired - line.finish * p.wound, 60, 390);
       const a = predict(p, line.lag);
       const theta = Math.atan2(a.y - lead.y, a.x - lead.x);

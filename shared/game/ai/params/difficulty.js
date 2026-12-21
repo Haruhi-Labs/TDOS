@@ -1,13 +1,4 @@
-// 单人难度由两部分组成：
-//  1. AI 决策参数的覆盖层——只影响 AI 怎么想：
-//     reactionMult 放大感知延迟，AI 看到并响应玩家动作更慢；
-//     replanMult   放大改航间隔，AI 调整走位更不勤；
-//     advancedCounterplay 困难以上才启用针对技能的高级反制（破盾编组、躲避视野波净化等）。
-//  2. 对局级让分——属于规则层，由 MatchSimulation 写入 AI 所控舰队，与决策无关：
-//     statMult    舰队数值缩放（血量与伤害）；
-//     focusLowHp  仅历史规则回放使用的集火开关。可选难度均与玩家同样取最近目标。
-// 极限由强化学习控制，master 的规则参数只供调试对照和离线训练使用。
-
+// 以下决策覆盖仅用于教程和显式规则策略对照。游戏四档使用舰队模型，节奏见 policy/fleet/pace.js。
 // 反应约 0.37 秒，改航约 2.3 到 3.7 秒。
 const normalOverlay = Object.freeze({
   difficulty: Object.freeze({ reactionMult: 4.5, replanMult: 1.7 }),
@@ -33,12 +24,9 @@ export const AI_DIFFICULTY_OVERLAYS = Object.freeze({
   }),
 });
 
-export const AI_HANDICAPS = Object.freeze({
-  easy: Object.freeze({ statMult: 0.8, focusLowHp: false }), // 数值×0.8：脆
-  normal: Object.freeze({ statMult: 1.0, focusLowHp: false }),
-  hard: Object.freeze({ statMult: 1.2, focusLowHp: false }), // 数值×1.2：更肉更痛
-  master: Object.freeze({ statMult: 1.0, focusLowHp: false }),
-});
+// 所有可玩档位与玩家同血量、同伤害、同自动火控。
+const fair = Object.freeze({ statMult: 1, focusLowHp: false });
+export const AI_HANDICAPS = Object.freeze({ easy: fair, normal: fair, hard: fair, master: fair });
 
 export const DEFAULT_AI_DIFFICULTY = "master";
 

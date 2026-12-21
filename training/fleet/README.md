@@ -1,6 +1,6 @@
 # 通用舰队强化学习
 
-游戏的「极限」档采用[通用战术](actor.json)与[自主快速分离](formation-neutral.json)。单人标准对战可直接选择，联机等待室由房主或比赛主持选择，实际操作由服务端执行。每席独立决策，所有阵容共用参数。难度仍为简单、普通、困难和极限。原独立强化学习选项的本地记录按极限读取。
+游戏的四档难度共用[通用战术](actor.json)与[自主快速分离](formation-neutral.json)。单人标准对战可直接选择，联机等待室由房主或比赛主持选择，实际操作由服务端执行。每席独立决策，所有阵容共用参数。四档数值均为 ×1.0，见[难度校准与复验](LADDER.md)。原独立强化学习选项的本地记录按极限读取。
 
 胜率、超时和分离时机见[分舰实验](FORMATION.md)。其中「等概率起步」为采用版，「主模型」为延迟分离对照。第一版固定分离的历史数据见[训练报告](RESULTS.md)。
 
@@ -17,7 +17,7 @@ node training/fleet/preview.mjs training/fleet/actor.json
 node training/fleet/preview.mjs training/fleet/actor.json training/fleet/formation.json
 ```
 
-打开终端打印的回环地址，选「标准对战」→「极限」。不传参数时使用游戏内置模型，双方数值倍率均为 1。预览使用独立 Vite 配置，只监听本机，不代理身份、联机或统计服务，单人成绩上报已关闭。按 Ctrl+C 退出。
+打开终端打印的回环地址，选「标准对战」。不传参数时四档均使用游戏内置模型，双方数值倍率均为 1。指定外部模型时选「极限」进入对照实验。预览使用独立 Vite 配置，只监听本机，不代理身份、联机或统计服务，单人成绩上报已关闭。按 Ctrl+C 退出。
 
 使用 `node training/fleet/export-selected.mjs` 可从两份原始权重无损生成内置的单精度快照。运行 `npm run test:ai:fleet` 验证权重和七种赛制的决策帧，运行 `node training/fleet/verify-browser.mjs` 验证默认试玩入口。训练目录中的原始权重与历史报告保留原规则版本。接入版本 `ruleset-20261220-02` 显式兼容此次训练的观测与动作，后续规则变更需要重新校验模型。
 

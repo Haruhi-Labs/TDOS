@@ -35,10 +35,10 @@ async function replay(corePath) {
         mode: "pvp", worldSize: 1440, aiSeats: ["A", "B"], aiDifficulty: difficulty, aiPolicy: "rules",
         teamLoadouts: { A: loadout(index), B: loadout(index + 3) },
       });
-      // 仅还原当前实现与固定提交间有意改变的极限让分，原提交及所有摘要保持原样。
-      if (current && difficulty === "master") {
+      // 仅还原当前实现与固定提交间有意改变的旧难度让分，原提交及所有摘要保持原样。
+      if (current && difficulty !== "normal") {
         const { restoreHistoricalHandicap } = await import("./core-tests/rule-simulation.mjs");
-        restoreHistoricalHandicap(simulation);
+        restoreHistoricalHandicap(simulation, difficulty);
       }
       const segments = [];
       let digest = createHash("sha256");

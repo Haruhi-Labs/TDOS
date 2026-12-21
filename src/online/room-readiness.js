@@ -16,9 +16,9 @@ export const BOT_FILL_FEATURE = "bot_fill_v1";
 export const BOT_DIFFICULTY_FEATURE = "bot_difficulty_v1";
 
 export const AI_DIFFICULTY_OPTIONS = Object.freeze([
-  Object.freeze({ key: "easy", label: "简单", sub: "AI 舰队数值 ×0.8 · 反应迟钝" }),
+  Object.freeze({ key: "easy", label: "简单", sub: "AI 舰队数值 ×1.0 · 反应迟钝" }),
   Object.freeze({ key: "normal", label: "普通", sub: "AI 舰队数值 ×1.0 · 标准反应" }),
-  Object.freeze({ key: "hard", label: "困难", sub: "AI 舰队数值 ×1.2 · 反应敏捷" }),
+  Object.freeze({ key: "hard", label: "困难", sub: "AI 舰队数值 ×1.0 · 反应敏捷" }),
   Object.freeze({ key: "master", label: "极限", sub: "AI 舰队数值 ×1.0 · 强化学习版AI" }),
 ]);
 

@@ -50,7 +50,7 @@ export function battle(job, models={}) {
   const roles = seats.map((seat,i) => trained.includes(seat) ? (job.baseline ? "normal" : "actor") :
     i>=start && i<start+size ? "normal" : opponent);
   const aiSeats = seats.filter((_,i) => ["normal","master"].includes(roles[i]));
-  const game = new MatchSimulation({...options,mode:"pvp",seed,aiDifficulty:"normal",aiSeats,
+  const game = new MatchSimulation({...options,mode:"pvp",seed,aiDifficulty:"normal",aiPolicy:"rules",aiSeats,
     aiParams:Object.fromEntries(aiSeats.map(seat=>[seat,{difficulty:roles[seats.indexOf(seat)]}]))});
   const side = game.teamBySeat(seats[start]).sideId;
   const counts = {}, rejects = {}, trajectories = [];

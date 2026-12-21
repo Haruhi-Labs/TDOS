@@ -372,7 +372,7 @@ try {
       () => member.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI 难度：简单")),
       "成员等待室同步显示 AI 难度：简单",
     );
-    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "AI 舰队数值 ×0.8 · 反应迟钝");
+    assert.equal(await member.page.locator(".staging-bot-desc").textContent(), "AI 舰队数值 ×1.0 · 反应迟钝");
     await ownerDiffDropdown.locator(".ui-select-trigger").click();
     await ownerDiffDropdown.locator(".ui-select-option", { hasText: "极限" }).click();
     await until(
@@ -527,7 +527,7 @@ try {
       () => ffaHostJa.page.locator(".staging-bot-meta").textContent().then((text) => text.includes("AI難易度：難しい")),
       "日文 FFA 等待室同步显示 AI難易度：難しい",
     );
-    assert.equal(await ffaHostJa.page.locator(".staging-bot-desc").textContent(), "AI艦隊能力 ×1.2 ・ 俊敏な反応");
+    assert.equal(await ffaHostJa.page.locator(".staging-bot-desc").textContent(), "AI艦隊能力 ×1.0 ・ 俊敏な反応");
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P2"]').click();
     await ffaHostJa.page.locator('[data-room-action="add-bot"][data-seat="P3"]').click();
     await ffaHostJa.page.locator('.staging-seat-row[data-seat="P3"][data-bot="true"]').waitFor({ state: "visible" });
