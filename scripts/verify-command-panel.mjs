@@ -10,7 +10,46 @@ await vite.listen();
 const base = vite.resolvedUrls.local[0];
 const browser = await chromium.launch({ headless: true });
 const screenshotDir = process.env.COMMAND_SCREENSHOT_DIR;
+const viewports = [[1440, 900], [1280, 720], [390, 844], [390, 540], [844, 390]];
 const errors = [];
+
+async function checkCooldown(fixture, key, remaining, name, progress, offset) {
+  const [desktop, mobile] = await fixture.evaluate(({ key, remaining }) => {
+    const { team, ui, refresh } = window.commandFixture;
+    Object.assign(team.ships[key], { attached: false, canControl: true, fleetEnergy: 100 });
+    team.cooldowns[key] = remaining;
+    refresh(key);
+    return [ui.subSkillBtn, ui.mobileSubSkillBtn].map(button => ({
+      label: button.querySelector(".cooldown-button-label").textContent,
+      state: button.querySelector(".command-action-state").textContent,
+      disabled: button.disabled,
+      active: button.classList.contains("has-cooldown-progress"),
+      progress: button.style.getPropertyValue("--cooldown-progress"),
+      offset: button.style.getPropertyValue("--cooldown-offset"),
+    }));
+  }, { key, remaining });
+  const seconds = remaining.toFixed(1);
+  assert.deepEqual(desktop, {
+    label: `分舰技能：${name}${remaining ? `（冷却${seconds}秒）` : ""}`,
+    state: remaining ? `${seconds}s` : "就绪",
+    disabled: remaining > 0,
+    active: remaining > 0,
+    progress,
+    offset,
+  });
+  assert.deepEqual(mobile, desktop, "移动端应同步技能标签、禁用态和冷却遮罩");
+  if (!screenshotDir) return;
+  for (const [width, height] of viewports) {
+    await fixture.setViewportSize({ width, height });
+    const button = fixture.locator(width > 980 ? "#subSkillBtn" : "#mobileSubSkillBtn");
+    await button.screenshot({
+      path: join(screenshotDir, `cooldown-${key}-${seconds}-${width}x${height}.png`),
+      animations: "disabled",
+    });
+  }
+  await fixture.setViewportSize({ width: 1440, height: 900 });
+}
+
 try {
   if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
@@ -66,6 +105,7 @@ try {
 
   // 构造权威快照的边界状态，验证信息呈现，不向真实模拟写回数据。
   const fixture = await context.newPage();
+  fixture.on("pageerror", (error) => errors.push(error.message));
   await fixture.goto(base, { waitUntil: "networkidle" });
   await fixture.evaluate(async () => {
     const { battleViewTemplate } = await import("/src/battle/template.js");
@@ -76,7 +116,7 @@ try {
     const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
     ui.mobileShipButtons = [...document.querySelectorAll(".mobile-ship-btn")];
     ui.fleetRows = [...document.querySelectorAll(".fleet-row")].map((row) => ({ row, key: row.dataset.ship, name: row.querySelector(".fleet-name"), state: row.querySelector(".fleet-state"), hullFill: row.querySelector(".fleet-fill-hull"), enFill: row.querySelector(".fleet-fill-energy"), hullPct: row.querySelector(".fleet-pct-hull"), enPct: row.querySelector(".fleet-pct-energy") }));
-    const team = new MatchSimulation({ teamLoadouts: { A: { main: "koizumi", sub1: "asakura", sub2: "future1096" } } }).serializeState().teams.A;
+    const team = new MatchSimulation({ seed: 741, teamLoadouts: { A: { main: "koizumi", sub1: "asakura", sub2: "future1096" } } }).serializeState().teams.A;
     window.commandFixture = { team, ui, hud, refresh(key = "sub1", pendingSubSkillAim = null) {
       const options = { selected: team.ships[key], selectedShipKey: key, selectedZoneId: 5, pendingSubSkillAim };
       hud.updateSkillButtons(ui, team, options);
@@ -90,9 +130,12 @@ try {
   await fixture.evaluate(() => { const f = window.commandFixture; Object.assign(f.team.ships.sub1, { attached: false, canControl: true, fleetEnergy: 0, energy: 100 }); f.refresh(); });
   assert.equal(await status.textContent(), "能量不足");
   assert.equal(await fixture.locator('.fleet-row[data-ship="sub1"] .fleet-pct-energy').textContent(), "0%", "编队能量为零时不可回退到舰船个人能量");
-  await fixture.evaluate(() => { const f = window.commandFixture; f.team.ships.sub1.fleetEnergy = 100; f.team.cooldowns.sub1 = 3.2; f.refresh(); });
+  await checkCooldown(fixture, "sub1", 0, "刀锋女王", "", "");
+  await checkCooldown(fixture, "sub1", 3.2, "刀锋女王", "0.1600", "-84.000%");
   assert.equal(await status.textContent(), "3.2s");
   assert.equal(await fixture.locator("#mobileSubSkillBtn .command-action-state").textContent(), "3.2s", "双端冷却读数应一致");
+  await checkCooldown(fixture, "sub2", 3, "1096光线", "0.2500", "-75.000%");
+  await checkCooldown(fixture, "sub2", 0, "1096光线", "", "");
   await fixture.evaluate(() => { const f = window.commandFixture; f.team.cooldowns.sub1 = 0; f.team.ships.sub1.silenced = true; f.refresh(); });
   assert.equal(await status.textContent(), "沉默中");
   await fixture.evaluate(() => { const f = window.commandFixture; f.team.ships.sub1.silenced = false; f.refresh("sub1", { shipKey: "sub1" }); });
@@ -101,7 +144,7 @@ try {
   await fixture.evaluate(() => { const f = window.commandFixture; f.team.ships.sub1.alive = false; f.refresh(); });
   assert.equal(await fixture.locator('.fleet-row[data-ship="sub1"] .fleet-pct-hull').textContent(), "0%");
 
-  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844], [390, 540], [844, 390]]) {
+  for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const boxes = await page.evaluate(() => {

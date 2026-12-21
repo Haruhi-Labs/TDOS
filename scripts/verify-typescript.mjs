@@ -20,14 +20,17 @@ function check(script, expectedError) {
 
 function checkTypeErrors() {
   write("negative.ts", `
-    import { cooldownProgressRatio } from "../src/battle/cooldown-progress.js";
+    import { cooldownProgressRatio, setCooldownProgress } from "../src/battle/cooldown-progress.js";
     const wrong: string = cooldownProgressRatio(1, 2);
+    const missingStyle = { classList: document.createElement("button").classList };
+    setCooldownProgress(missingStyle, 1, 2);
   `);
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));
   const compiler = join(root, "node_modules/typescript/bin/tsc");
   const result = spawnSync(process.execPath, [compiler, "--pretty", "false"], { cwd: fixture, encoding: "utf8" });
   assert.notEqual(result.status, 0, "不能把冷却比例当作字符串使用");
   assert.match(result.stdout, /negative\.ts.*TS2322/, "必须因类型不兼容而失败");
+  assert.match(result.stdout, /negative\.ts.*TS2345[\s\S]*'style'/, "缺少 style 的按钮必须被拒绝");
   assert.equal(existsSync(join(fixture, "negative.js")), false, "检查不能生成 JS");
 }
 

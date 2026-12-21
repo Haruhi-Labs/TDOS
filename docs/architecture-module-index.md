@@ -383,7 +383,7 @@
 | [camera.js](../src/battle/camera.js) | 252 | 4 | 2 |
 | [canvas-resolution.js](../src/battle/canvas-resolution.js) | 43 | 1 | 1 |
 | [command-panel.js](../src/battle/command-panel.js) | 109 | 5 | 1 |
-| [cooldown-progress.js](../src/battle/cooldown-progress.js) | 121 | 0 | 1 |
+| [cooldown-progress.ts](../src/battle/cooldown-progress.ts) | 163 | 0 | 1 |
 | [director-camera.js](../src/battle/director-camera.js) | 107 | 2 | 2 |
 | [hud.js](../src/battle/hud.js) | 313 | 8 | 2 |
 | [input.js](../src/battle/input.js) | 23 | 2 | 2 |

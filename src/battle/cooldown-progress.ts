@@ -1,12 +1,49 @@
-const COOLDOWN_RESTART_EPSILON = 0.12;
-const cooldownStateByButton = new WeakMap();
+interface CooldownTarget {
+  readonly classList: {
+    contains(name: string): boolean;
+    add(name: string): void;
+    remove(name: string): void;
+  };
+  readonly style: {
+    getPropertyValue(name: string): string;
+    setProperty(name: string, value: string): void;
+    removeProperty(name: string): void;
+  };
+}
 
-function finiteNonNegative(value) {
+interface CooldownLabelTarget {
+  textContent: string | null;
+  querySelector(selector: string): { textContent: string | null } | null;
+}
+
+interface CooldownState {
+  remaining: number;
+  visualRemaining: number;
+  duration: number;
+  cycleKey: string;
+  ratio: number;
+}
+
+type CooldownValue = number | string | null | undefined;
+type OptionalTarget = CooldownTarget | null | undefined;
+
+interface CooldownDurationOptions {
+  remaining?: CooldownValue;
+  suggestedDuration?: CooldownValue;
+  previousRemaining?: number;
+  previousDuration?: number;
+  active?: boolean;
+}
+
+const COOLDOWN_RESTART_EPSILON = 0.12;
+const cooldownStateByButton = new WeakMap<CooldownTarget, CooldownState>();
+
+function finiteNonNegative(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
-export function cooldownProgressRatio(remaining, duration) {
+export function cooldownProgressRatio(remaining: CooldownValue, duration: CooldownValue): number {
   const safeRemaining = finiteNonNegative(remaining);
   const safeDuration = finiteNonNegative(duration);
   if (safeRemaining <= 0 || safeDuration <= 0) {
@@ -22,7 +59,7 @@ export function resolveCooldownDuration({
   previousRemaining = 0,
   previousDuration = 0,
   active = false,
-} = {}) {
+}: CooldownDurationOptions = {}): number {
   const safeRemaining = finiteNonNegative(remaining);
   if (safeRemaining <= 0) {
     return 0;
@@ -37,7 +74,7 @@ export function resolveCooldownDuration({
   return Math.max(safeSuggested, safeRemaining);
 }
 
-export function setCooldownButtonLabel(button, text) {
+export function setCooldownButtonLabel(button: CooldownLabelTarget | null | undefined, text: string): void {
   if (!button) return;
   const label = button.querySelector(":scope > .cooldown-button-label");
   if (label) {
@@ -47,7 +84,7 @@ export function setCooldownButtonLabel(button, text) {
   }
 }
 
-export function clearCooldownProgress(button) {
+export function clearCooldownProgress(button: OptionalTarget): void {
   if (!button) return;
   button.classList.remove("has-cooldown-progress");
   button.style.removeProperty("--cooldown-progress");
@@ -55,7 +92,12 @@ export function clearCooldownProgress(button) {
   cooldownStateByButton.delete(button);
 }
 
-export function setCooldownProgress(button, remaining, suggestedDuration, cycleKey = "") {
+export function setCooldownProgress(
+  button: OptionalTarget,
+  remaining: CooldownValue,
+  suggestedDuration: CooldownValue,
+  cycleKey: string | number = "",
+): number {
   if (!button) return 0;
   const safeRemaining = finiteNonNegative(remaining);
   if (safeRemaining <= 0) {
@@ -99,7 +141,7 @@ export function setCooldownProgress(button, remaining, suggestedDuration, cycleK
   return ratio;
 }
 
-export function mirrorCooldownProgress(source, target) {
+export function mirrorCooldownProgress(source: OptionalTarget, target: OptionalTarget): void {
   if (!source || !target) return;
   if (!source.classList.contains("has-cooldown-progress")) {
     clearCooldownProgress(target);

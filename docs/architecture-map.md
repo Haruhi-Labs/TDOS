@@ -76,7 +76,7 @@ flowchart TB
   end
   subgraph presentation[共用显示消费，不能写回模拟]
     interpolation["battle/state-interpolation.js<br/>显示副本"]
-    hud["battle/hud.js / command-panel.js<br/>status-effects.js / cooldown-progress.js"]
+    hud["battle/hud.js / command-panel.js<br/>status-effects.js / cooldown-progress.ts"]
     render["battle/render.js + render/*<br/>角色图层、场景绘制"]
     gpu["native-webgl-renderer.js<br/>webgl/* / Canvas 回退"]
     camera["camera.js / director-camera.js<br/>canvas-resolution.js"]
