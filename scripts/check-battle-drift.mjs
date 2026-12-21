@@ -4,36 +4,45 @@
 //     例外见 ALLOW —— 仅限确无另一模式对应物的模式专属示意(如新手教程画板)。
 //  2. solo.js / online.js 不允许定义与 src/battle/ 模块同名的顶层函数(本地副本会遮蔽共享实现)。
 // 违规即退出码 1。用法: node scripts/check-battle-drift.mjs
-import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import ts from "typescript";
+import { parseSource, sourceFiles } from "./source-module.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const sources = sourceFiles(root);
 
 // 模式专属、且确认没有另一侧对应物的例外(新增前先想清楚它为何不该进共享层)
 const ALLOW = new Set(["drawTutorialIllustration"]);
 
 function topLevelFunctions(file) {
-  const source = readFileSync(path.join(root, file), "utf8");
+  const source = parseSource(file);
   const names = new Set();
-  for (const match of source.matchAll(/^(?:export )?(?:async )?function ([A-Za-z0-9_$]+)\s*\(/gm)) {
-    names.add(match[1]);
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) names.add(statement.name.text);
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (ts.isIdentifier(name) && initializer && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))) {
+        names.add(name.text);
+      }
+    }
   }
   return names;
 }
 
-const solo = topLevelFunctions("src/solo.js");
-const online = topLevelFunctions("src/online.js");
 const battleShared = new Set(
-  readdirSync(path.join(root, "src/battle"))
-    .filter((name) => name.endsWith(".js"))
-    .flatMap((name) => [...topLevelFunctions(`src/battle/${name}`)]),
+  [...sources.values()]
+    .filter(file => path.dirname(file) === path.join(root, "src/battle"))
+    .flatMap(file => [...topLevelFunctions(file)]),
 );
 
 const problems = [];
 
-for (const [label, names] of [["src/solo.js", solo], ["src/online.js", online]]) {
-  for (const name of names) {
+for (const entry of ["src/solo.js", "src/online.js"]) {
+  const file = sources.get(path.join(root, entry));
+  if (!file) throw new Error(`缺少战场入口：${entry}`);
+  const label = path.relative(root, file).split(path.sep).join("/");
+  for (const name of topLevelFunctions(file)) {
     if (ALLOW.has(name)) {
       continue;
     }

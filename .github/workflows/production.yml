@@ -52,6 +52,7 @@ jobs:
           SCOPE=$(node -p 'JSON.parse(require("node:fs").readFileSync("deploy/promotion.json")).scope')
           echo "scope=$SCOPE" >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
       - run: npm run test:all
       - run: node scripts/release/package.mjs production

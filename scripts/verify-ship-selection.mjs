@@ -93,7 +93,7 @@ try {
           if (status === "stun") ship.stunUntil(f.simulation.elapsed + 30);
           f.resetHaruhiHeroPowerShock(ship);
           if (status === "shock") f.applyHaruhiHeroPowerShock(ship, f.simulation.elapsed, { lockDuration: 30, recoveryDuration: 5 });
-          ship.alive = status !== "dead";
+          if (status === "dead") ship.retireWithoutLoss();
           f.refresh();
         }, { key, status });
       } else {
@@ -102,7 +102,7 @@ try {
         if (status === "stun") ship.stunUntil(30);
         resetHaruhiHeroPowerShock(ship);
         if (status === "shock") applyHaruhiHeroPowerShock(ship, 0, { lockDuration: 30, recoveryDuration: 5 });
-        ship.alive = status !== "dead";
+        if (status === "dead") ship.retireWithoutLoss();
         snapshotSeq++;
         socket.send(JSON.stringify({ type: "snapshot", roomId: "selection-room", snapshotSeq, tick: snapshotSeq, state: onlineSimulation.serializeState() }));
         await page.waitForFunction((seq) => window.selectionFixture.timeline.latestSnapshot?.snapshotSeq === seq, snapshotSeq);

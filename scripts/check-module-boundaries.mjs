@@ -1,40 +1,21 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceGraph } from "./source-module.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCE_ROOTS = ["shared", "src", "server"];
-const LOCAL_REFERENCE_FILES = new Set([
-  "shared/game-core.baseline.js",
-  "shared/game-core.fair0.js",
-]);
+const modules = sourceGraph(ROOT);
+const files = [...modules.keys()];
 
 function walk(relativeDir) {
-  const absoluteDir = resolve(ROOT, relativeDir);
-  return readdirSync(absoluteDir, { withFileTypes: true }).flatMap((entry) => {
-    const child = join(absoluteDir, entry.name);
-    if (entry.isDirectory()) {
-      return walk(relative(ROOT, child));
-    }
-    const relativeFile = relative(ROOT, child).split(sep).join("/");
-    return extname(entry.name) === ".js" && !LOCAL_REFERENCE_FILES.has(relativeFile) ? [child] : [];
-  });
+  const prefix = resolve(ROOT, relativeDir) + sep;
+  return files.filter(file => file.startsWith(prefix));
 }
 
-function importSpecifiers(file) {
-  const source = readFileSync(file, "utf8");
-  const patterns = [
-    /(?:from\s+|^\s*import\s*|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/gm,
-  ];
-  return patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
-}
-
-function resolveImport(file, specifier) {
-  const target = resolve(dirname(file), specifier);
-  if (existsSync(target)) return target;
-  if (existsSync(`${target}.js`)) return `${target}.js`;
-  if (existsSync(join(target, "index.js"))) return join(target, "index.js");
-  return target;
+function importsOf(file) {
+  const source = modules.get(file);
+  if (!source) throw new Error(`缺少受检查的模块：${display(file)}`);
+  return source.imports;
 }
 
 function display(file) {
@@ -42,7 +23,6 @@ function display(file) {
 }
 
 const failures = [];
-const files = SOURCE_ROOTS.flatMap(walk);
 const graph = new Map(files.map((file) => [file, []]));
 
 // 战斗根目录只提供导航；新增模块必须选择明确的职责目录。
@@ -54,13 +34,12 @@ for (const file of files) {
 
 
 for (const file of files) {
-  for (const specifier of importSpecifiers(file)) {
-    const target = resolveImport(file, specifier);
-    if (!existsSync(target)) {
+  for (const { specifier, target, typeOnly } of importsOf(file)) {
+    if (!modules.has(target) && !existsSync(target)) {
       failures.push(`${display(file)} 引用了不存在的模块 ${specifier}`);
       continue;
     }
-    if (graph.has(target)) {
+    if (!typeOnly && graph.has(target)) {
       graph.get(file).push(target);
     }
   }
@@ -152,8 +131,7 @@ for (const boundary of leafBoundaries) {
     .map((root) => resolve(ROOT, root));
   const forbiddenTarget = boundary.forbiddenTarget ? resolve(ROOT, boundary.forbiddenTarget) : null;
   for (const file of walk(boundary.dir)) {
-    for (const specifier of importSpecifiers(file)) {
-      const target = resolveImport(file, specifier);
+    for (const { target } of importsOf(file)) {
       const leavesAllowedRoots = allowedRoots.length > 0 && !allowedRoots.some(
         (allowedRoot) => target === allowedRoot || target.startsWith(`${allowedRoot}${sep}`),
       );
@@ -166,16 +144,16 @@ for (const boundary of leafBoundaries) {
 
 for (const fileName of ["server/config.js", "server/protocol.js", "server/snapshot-stream.js"]) {
   const file = resolve(ROOT, fileName);
-  for (const specifier of importSpecifiers(file)) {
-    if (resolveImport(file, specifier) === resolve(ROOT, "server/server.js")) {
+  for (const { target } of importsOf(file)) {
+    if (target === resolve(ROOT, "server/server.js")) {
       failures.push(`${fileName} 不得反向依赖 server/server.js`);
     }
   }
 }
 
 for (const file of walk("shared/game/model")) {
-  for (const specifier of importSpecifiers(file)) {
-    if (display(resolveImport(file, specifier)).startsWith("shared/game/runtime/")) {
+  for (const { target } of importsOf(file)) {
+    if (display(target).startsWith("shared/game/runtime/")) {
       failures.push(`${display(file)} 不得反向导入对局编排层`);
     }
   }
@@ -191,8 +169,8 @@ for (const fileName of ["shared/game/model/ship.js", "shared/game/model/projecti
     "shared/game/systems/ship-navigation.js", "shared/game/adapters/navigation-port.js",
     "shared/game/systems/ship-status.js", "shared/game/systems/weapon-cycle.js", "shared/game/systems/hull-damage.js", "shared/game/adapters/ship-combat-port.js",
   ]);
-  for (const specifier of importSpecifiers(resolve(ROOT, fileName))) {
-    const target = display(resolveImport(resolve(ROOT, fileName), specifier));
+  for (const dependency of importsOf(resolve(ROOT, fileName))) {
+    const target = display(dependency.target);
     if (!allowed.has(target)) failures.push(`${fileName} 不得直接解释角色组件或角色投影 ${target}`);
   }
 }
@@ -200,7 +178,7 @@ for (const fileName of ["shared/game/model/ship.js", "shared/game/model/projecti
 // 编队和胜负资格由能力层解释，舰队与猎杀不能自行绑定某个伴随角色。
 for (const fileName of ["shared/game/model/team.js", "shared/game/characters/shamisen/hunt.js"]) {
   const file = resolve(ROOT, fileName);
-  if (importSpecifiers(file).some((specifier) => display(resolveImport(file, specifier)) === "shared/game/characters/bunny-haruhi/companion-rules.js")) {
+  if (importsOf(file).some(({ target }) => display(target) === "shared/game/characters/bunny-haruhi/companion-rules.js")) {
     failures.push(`${fileName} 应通过能力契约读取参与资格，不得直接导入伴随角色规则`);
   }
 }
@@ -208,8 +186,8 @@ for (const fileName of ["shared/game/model/team.js", "shared/game/characters/sha
 // 通用算法只允许基础工具；角色能力由调用方注入。
 for (const fileName of walk("shared/game/systems").map(display)) {
   const file = resolve(ROOT, fileName);
-  for (const specifier of importSpecifiers(file)) {
-    const target = display(resolveImport(file, specifier));
+  for (const dependency of importsOf(file)) {
+    const target = display(dependency.target);
     if (!["shared/game/foundation/math.js", "shared/game/rules/damage.js", "shared/game/rules/throttle.js", "shared/data/plain-data.js"].includes(target)) {
       failures.push(`${fileName} 不得导入角色实现或状态所有者 ${target}`);
     }
@@ -217,16 +195,16 @@ for (const fileName of walk("shared/game/systems").map(display)) {
 }
 
 // 雷达状态机消费值样本；实体映射和识别提交只能留在角色端口。
-for (const specifier of importSpecifiers(resolve(ROOT, "shared/game/characters/yuki/radar-runtime.js"))) {
-  const target = display(resolveImport(resolve(ROOT, "shared/game/characters/yuki/radar-runtime.js"), specifier));
+for (const dependency of importsOf(resolve(ROOT, "shared/game/characters/yuki/radar-runtime.js"))) {
+  const target = display(dependency.target);
   if (!["shared/game/foundation/math.js", "shared/game/rules/combat-rules.js"].includes(target)) {
     failures.push(`长门雷达运行时不得导入实体、装配器或角色端口 ${target}`);
   }
 }
 
 // 页面装配可创建对局，表现与联机消费模块只使用静态定义、纯算法及读模型。
-for (const [file, targets] of graph) {
-  if (targets.some((target) => display(target) === "shared/game/runtime/battle-runtime.js")
+for (const file of files) {
+  if (importsOf(file).some(({ target }) => display(target) === "shared/game/runtime/battle-runtime.js")
     && display(file) !== "shared/game/runtime/match-simulation.js") {
     failures.push(`${display(file)} 不得绕过权威模拟直接装配带外部时间源的战斗世界`);
   }
@@ -234,8 +212,8 @@ for (const [file, targets] of graph) {
 
 const simulationEntrypoints = new Set(["src/solo/session.js", "src/debug.js", "src/battle/native-webgl-visual-fixture.js"]);
 for (const file of walk("src")) {
-  for (const specifier of importSpecifiers(file)) {
-    const target = display(resolveImport(file, specifier));
+  for (const dependency of importsOf(file)) {
+    const target = display(dependency.target);
     if ((target === "shared/game-core.js" || target.startsWith("shared/game/model/") || target.startsWith("shared/game/runtime/"))
       && !simulationEntrypoints.has(display(file))) {
       failures.push(`${display(file)} 不得依赖权威实体或模拟入口 ${target}`);
@@ -307,7 +285,7 @@ const requiredLinks = [
 
 for (const [fileName, specifier] of requiredLinks) {
   const file = resolve(ROOT, fileName);
-  if (!importSpecifiers(file).includes(specifier)) {
+  if (!importsOf(file).some(dependency => !dependency.typeOnly && dependency.specifier === specifier)) {
     failures.push(`${fileName} 必须通过 ${specifier} 维持既定模块边界`);
   }
 }

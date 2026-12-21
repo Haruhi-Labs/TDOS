@@ -31,6 +31,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: npm run check:commits -- --range HEAD^ HEAD
       - run: npm ci
+      - run: npm run typecheck
       - name: 安装完整回归所需浏览器
         if: github.event_name != 'pull_request' || github.base_ref != 'dev'
         run: npx playwright install --with-deps chromium

@@ -6,7 +6,10 @@
 
 | 命令 | 覆盖 | 不代表什么 |
 | --- | --- | --- |
-| `npm run check:static` | 相对导入、已声明的依赖边界、循环依赖、单人/联机绘制副本守卫 | 不证明运行时行为或完整架构正确 |
+| `npm run typecheck` | 浏览器与 Node 项目的严格 TS 检查，共享模块按两种环境检查，不生成 JS | 旧 JS 尚未全量检查，不代替外部输入校验 |
+| `npm run test:typescript` | 错误类型反例、混合依赖图、索引、循环、反向依赖和重复绘制的隔离夹具 | 不启动浏览器，不等于业务回归 |
+| `npm run test:typescript:runtime` | Node 子进程与回环 Vite 服务在 Chromium 中加载 JS/TS、动态导入、热更新及生产预览 | 不证明仅装生产依赖的服务端可运行 |
+| `npm run check:static` | JS/TS 相对导入、已声明的依赖边界、运行时循环依赖、单人/联机绘制副本守卫 | 不证明运行时行为或完整架构正确 |
 | `npm run test:logic` | 规则/AI/教程、协议、权威回放、插值、房间/运行时模块、统计存储、票据验签和表现辅助函数 | 不运行浏览器或真实远程服务 |
 | `npm run test:browser` | Chromium 中的更新日志、统计、身份、交互、观战、比赛房、结算、多舰队显示、多人建房流程、AI 填充控件、WebGL 和测试服隔离场景 | 不证明真实账号登录、物理移动设备或生产可用 |
 | `npm run test:integration` | 本地真实 WebSocket 服务的协议、容量门禁、AI 填充与配额隔离、版本和公开字段隔离 | 不证明生产容量或部署成功 |
@@ -48,6 +51,8 @@
 
 `test:all` 按静态、逻辑、AI 模拟、浏览器、网络集成顺序执行，首个失败即停止。后续未执行项目应明确标注；修复后先重跑失败及受影响检查，发布前补齐完整候选结果。
 
+**迁移分支**：`migration/typescript` 的 PR 与推送由独立的 [迁移校验](../.github/workflows/typescript-migration.yml) 处理，只做检查，不部署。Node 20.19.0 和 22 都运行类型与混编专项；Node 22 另跑 PR 定向回归或集成分支完整回归、选舰专项与双基路径构建。常规和正式发布工作流在安装依赖后也会做类型检查。`test:all` 不包含新增的类型和混编专项。
+
 ## 按改动选择
 
 下表是最低相关证据的选择入口，不要求每次把所有行执行一遍。跨边界改动取相关项并集；缺陷复现还应增加针对性断言。
@@ -57,6 +62,7 @@
 | 纯开发文档 | `git diff --check`，核对本地链接、路径、npm 命令 | 不要求游戏构建或浏览器；修改测试编排需展开核对成员并实际运行 |
 | 提交规范或 CI 门禁 | `test:commits`、`check:commits -- --range <基线> HEAD`；工作流改动检查 YAML/Actions 语法 | 验证拒绝不合规标题、中间提交及合并消息；格式校验不能证明工作项划分正确 |
 | 模块拆分、导入或稳定导出 | `check:static`、`test:api`、受影响模块测试、构建 | 跨页面生命周期改动检查挂载与卸载 |
+| TS 工具链或首个混编入口 | `typecheck`、`test:typescript`、`test:typescript:runtime`，再跑模块检查和对应业务回归 | 先安装 Playwright Chromium。临时夹具位于仓库根目录，结束后自动清理；不连接已有服务 |
 | 规则、角色数值、AI、教程 | 对应 `test:core:rules` / `test:core:ai` / `test:core:tutorial`；权威行为加 `test:authority`、`test:ruleset`，AI 加 `test:ai:simulation`；构建 | 规则语义变化更新版本；检查受影响技能和模式，模拟统计不替代平衡判断 |
 | 动作、固定时钟、服务端执行链 | `test:actions`、`test:authority`、`test:server:runtime`，协议变化加 `test:ruleset`、`test:network:guards`；构建 | 真实多客户端输入、倒计时、结算及退出 |
 | 快照、房间、网络协议 | `test:network`、`test:online:components`、`test:server:rooms`、`test:server:runtime`、`test:network:guards`；构建 | 断连、观战、乱序/恢复；容量参数变化另做隔离压测 |
