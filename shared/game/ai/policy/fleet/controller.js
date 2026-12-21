@@ -3,7 +3,7 @@ import { perceive, encode, teacher } from "./sensing.js";
 import { execute } from "./orders.js";
 import { infer } from "./network.js";
 
-export function controller({ format, weights, random, onDecision, formationRandom, onFormation, onFrame }) {
+export function controller({ format, weights, random, onDecision, formationRandom, onFormation, onFrame, maneuver }) {
   const memory = {};
   let hidden;
   let mode;
@@ -22,7 +22,8 @@ export function controller({ format, weights, random, onDecision, formationRando
     }
     const release = weights?.formation
       ? chooseFormation(scene,mode,memory,weights.formation,formationRandom,onFormation,port.releasable) : undefined;
-    execute(scene,mode,memory,port,release);
+    // 分舰仍按原网络判断。决斗机动只影响当前执行，不覆盖下次分舰的输入。
+    execute(scene,maneuver ? maneuver(scene,mode) : mode,memory,port,release);
     if (onFrame) onFrame(scene,obs.self.splitLevel===2 ? 2 : port.observe().self.splitLevel);
   };
 }
