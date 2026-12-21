@@ -1,4 +1,5 @@
 import { controller } from "../policy/fleet/controller.js";
+import { createDuelLine } from "../policy/fleet/duel-line.js";
 import { selectedModel } from "../policy/fleet/selected.js";
 import { createFleetPort } from "./fleet-port.js";
 
@@ -7,6 +8,7 @@ export function createFleetRunner(match, seat) {
   const port = createFleetPort(match, seat, {});
   const decide = controller({
     format, weights: selectedModel(),
+    maneuver: format === "duel" ? createDuelLine() : undefined,
     formationRandom: match.rng.fork("formation:" + seat).next,
   });
   let lastTick = null;
