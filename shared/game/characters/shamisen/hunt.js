@@ -1,8 +1,9 @@
+import { isAttackDamageKind } from "../../rules/damage.js";
+import { SHAMISEN_HUNT_DAMAGE_MULTIPLIER } from "./config.js";
+
 const states = new WeakMap();
 
-import { isAttackDamageKind } from "../../rules/damage.js";
-
-export const SHAMISEN_HUNT_DAMAGE_MULTIPLIER = 1.5;
+export { SHAMISEN_HUNT_DAMAGE_MULTIPLIER };
 export const SHAMISEN_HUNT_KILL_EFFECT_SECONDS = 1.65;
 
 export function createShamisenHuntState() {
