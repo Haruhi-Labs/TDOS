@@ -31,8 +31,14 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: npm run check:commits -- --range HEAD^ HEAD
       - run: npm ci
+      - name: 核对 dev 推送范围与测试服基线
+        id: regression
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: node scripts/dev-regression.mjs >> "$GITHUB_OUTPUT"
       - name: 安装完整回归所需浏览器
-        if: github.event_name != 'pull_request' || github.base_ref != 'dev'
+        if: (github.event_name != 'pull_request' || github.base_ref != 'dev') && steps.regression.outputs.scope != 'fleet'
         run: npx playwright install --with-deps chromium
       - name: 校验 main 晋级来源与类型
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -49,8 +55,22 @@ jobs:
           npm run check:static
           npm run test:logic
           npm run test:integration
+      - name: 舰队 AI 回归
+        if: steps.regression.outputs.scope == 'fleet'
+        run: |
+          npm run check:static
+          npm run test:ai:multifleet & multi=$!
+          npm run test:ai:simulation & duel=$!
+          node scripts/verify-core.mjs ai ai-observation ai-actions ai-params ai-policy
+          npm run test:ai:fleet
+          npm run test:ruleset
+          npm run test:authority
+          npm run test:solo:session
+          npm run test:server:ai-fill
+          wait "$duel"
+          wait "$multi"
       - name: 完整回归
-        if: github.event_name != 'pull_request' || github.base_ref != 'dev'
+        if: (github.event_name != 'pull_request' || github.base_ref != 'dev') && steps.regression.outputs.scope != 'fleet'
         run: npm run test:all
       - name: 验证正式基路径
         run: VITE_BASE=/ VITE_DEPLOY_CHANNEL=production npm run build
