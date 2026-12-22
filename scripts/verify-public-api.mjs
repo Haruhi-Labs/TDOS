@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import "tsx/esm";
 
 const contracts = new Map([
+  ["../shared/game-version.js", [
+    "GAME_VERSION", "GAME_VERSION_LABELS", "PUBLISHED_GAME_VERSIONS", "UNVERSIONED_GAME_VERSION", "normalizeGameVersion",
+  ]],
+  ["../shared/statistics-version.js", ["LEGACY_STATISTICS_VERSION", "isStatisticsVersion", "statisticsVersionGroup"]],
   ["../shared/protocol/ruleset-version.js", ["RULESET_VERSION", "evaluateRulesetCompatibility"]],
   ["../shared/protocol/room-formats.js", [
     "LEGACY_STATE_SCHEMA", "MULTI_FLEET_STATE_SCHEMA", "ROOM_FORMATS", "ROOM_FORMAT_IDS", "SUPPORTED_STATE_SCHEMAS",

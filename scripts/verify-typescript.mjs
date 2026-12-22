@@ -25,6 +25,8 @@ function checkTypeErrors() {
     import { createRemoteBattleActionTransport } from "../src/battle/action-transport.js";
     import { ROOM_FORMATS, type RoomFormatId, type RoomSeat } from "../shared/protocol/room-formats.js";
     import { evaluateRulesetCompatibility } from "../shared/protocol/ruleset-version.js";
+    import { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS, type GameVersion } from "../shared/game-version.js";
+    import { statisticsVersionGroup } from "../shared/statistics-version.js";
     declare const external: unknown;
     const missingStyle = { classList: document.createElement("button").classList };
   `.trim();
@@ -46,6 +48,10 @@ function checkTypeErrors() {
     ['const wrongReady: false = ROOM_FORMATS["2v2"].requiresReady;', 2322],
     ['ROOM_FORMATS.duel.seatSideMap.A = "side1";', 2540],
     ['const rules = evaluateRulesetCompatibility(external); if (rules.status === "mismatch") { const allowed: true = rules.compatible; }', 2322],
+    ['const invalidVersion: GameVersion = "unversioned";', 2322],
+    ['PUBLISHED_GAME_VERSIONS.push("v1.0");', 2339],
+    ['GAME_VERSION_LABELS.zh = "v1.0";', 2540],
+    ["const currentOnly: GameVersion = statisticsVersionGroup(external);", 2322],
   ];
   write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));

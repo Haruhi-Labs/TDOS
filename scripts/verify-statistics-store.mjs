@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "tsx/esm";
 
-const { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } = await import("../shared/statistics-version.js");
+const { LEGACY_STATISTICS_VERSION, isStatisticsVersion, statisticsVersionGroup } = await import("../shared/statistics-version.js");
 const { GAME_VERSION } = await import("../shared/game-version.js");
 const { buildServerMatchStatisticsRecord, buildSoloStatisticsRecord } = await import("../server/statistics-records.js");
 const { createStatisticsStore } = await import("../server/statistics-store.js");
@@ -149,6 +149,12 @@ try {
   await migrated.ready();
   assert.equal(migrated.publicLeaderboard(LEGACY_STATISTICS_VERSION).modes.multiplayer.matches, 5);
   assert.equal(migrated.diagnostics().totalRecords, 7, "旧记录应完整恢复，不因合并分组而丢失");
+  for (const invalid of [undefined, null, 1, "v0", "v0.3.1-dev", "v1.0 ", "v" + "1".repeat(38) + ".0"]) {
+    assert.equal(isStatisticsVersion(invalid), false);
+    assert.equal(statisticsVersionGroup(invalid), LEGACY_STATISTICS_VERSION);
+  }
+  assert.equal(isStatisticsVersion("unversioned"), true);
+  assert.equal(isStatisticsVersion(LEGACY_STATISTICS_VERSION), true);
   for (const oldVersion of [undefined, "unversioned", "v0.1", "v0.2", "v0.3", "v0.3.0"]) {
     assert.equal(statisticsVersionGroup(oldVersion), LEGACY_STATISTICS_VERSION);
   }

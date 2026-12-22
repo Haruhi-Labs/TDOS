@@ -3,9 +3,16 @@ import { validatePromotion } from "./release/promotion.mjs";
 import release from "../shared/release.json" with { type: "json" };
 import "tsx/esm";
 
-const { GAME_VERSION } = await import("../shared/game-version.js");
+const { GAME_VERSION, GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS, normalizeGameVersion } = await import("../shared/game-version.js");
 const plan = { kind: "hotfix", baseMain: "a".repeat(40), sourceDev: "b".repeat(40), commits: ["c".repeat(40)], scope: "full", evaluation: "隔离环境完成双端评估" };
 assert.equal(release.version, GAME_VERSION);
+assert.deepEqual(PUBLISHED_GAME_VERSIONS, [release.version, ...(release.previousVersions ?? [])]);
+assert.deepEqual(GAME_VERSION_LABELS, release.labels);
+assert.ok(Object.isFrozen(PUBLISHED_GAME_VERSIONS) && Object.isFrozen(GAME_VERSION_LABELS));
+for (const version of PUBLISHED_GAME_VERSIONS) {
+  assert.match(version, /^v\d+\.\d+(?:\.\d+)?$/);
+  assert.equal(normalizeGameVersion(version), version);
+}
 validatePromotion(plan, release, release);
 assert.throws(() => validatePromotion(plan, release, { version: "v99.0" }), /热更新/);
 assert.throws(() => validatePromotion({ ...plan, kind: "release" }, release, release), /递增/);

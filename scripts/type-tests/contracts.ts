@@ -3,6 +3,9 @@ import type { MatchAction, MatchActionType } from "../../shared/protocol/match-a
 import { evaluateRulesetCompatibility } from "../../shared/protocol/ruleset-version.js";
 import { getRoomFormat, isSupportedRoomFormat, ROOM_FORMATS } from "../../shared/protocol/room-formats.js";
 import type { RoomFormatId, RoomSeat, RoomSideId } from "../../shared/protocol/room-formats.js";
+import { GAME_VERSION, PUBLISHED_GAME_VERSIONS, normalizeGameVersion, UNVERSIONED_GAME_VERSION } from "../../shared/game-version.js";
+import type { GameVersion } from "../../shared/game-version.js";
+import { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } from "../../shared/statistics-version.js";
 
 const actions: MatchAction[] = [
   matchActions.setRoute({ endX: 10, endY: 20 }),
@@ -44,3 +47,7 @@ if (isSupportedRoomFormat(input)) {
 const firstSeat: RoomSeat<"duel"> = getRoomFormat().seats[0];
 const team: RoomSideId<"2v2"> = ROOM_FORMATS["2v2"].seatSideMap.P3;
 const explicit: true = getRoomFormat("ffa").requiresExplicitCapability;
+
+const published: readonly GameVersion[] = PUBLISHED_GAME_VERSIONS;
+const normalized: GameVersion | typeof UNVERSIONED_GAME_VERSION = normalizeGameVersion(input);
+const group: GameVersion | typeof LEGACY_STATISTICS_VERSION = statisticsVersionGroup(GAME_VERSION);
