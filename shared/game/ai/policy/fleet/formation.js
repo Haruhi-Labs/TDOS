@@ -38,12 +38,13 @@ export function formationInput(s, mode) {
   return x;
 }
 
-export function formationDecision(head, x, count, random) {
+export function formationDecision(head, x, count, random, temperature = 1) {
   const linear = (w,b,v)=>w.map((row,i)=>row.reduce((a,z,j)=>a+z*v[j],b[i]));
   const hidden = linear(head.w,head.b,x).map(Math.tanh);
   const logits = linear(head.out,head.bias,hidden).slice(0,count+1);
   const best = Math.max(...logits);
-  const p = logits.map(z=>Math.exp(z-best));
+  // 温度只改变合法分舰方案的概率，不规定何时分舰、释放几艘。
+  const p = logits.map(z=>Math.exp((z-best)/temperature));
   const sum = p.reduce((a,b)=>a+b);
   let action = logits.indexOf(best);
   if (random) {
@@ -54,7 +55,7 @@ export function formationDecision(head, x, count, random) {
 }
 
 // 固定周期外，首次看到敌舰时允许立即再决策。不能强制限时分离。
-export function chooseFormation(scene, mode, memory, head, random, report, releasable) {
+export function chooseFormation(scene, mode, memory, head, random, report, releasable, temperature) {
   const {obs,visible} = scene;
   const {splitLevel,ships} = obs.self;
   if (splitLevel===2 || !ships.main.alive) return 0;
@@ -69,7 +70,7 @@ export function chooseFormation(scene, mode, memory, head, random, report, relea
   }
   if (!count) return 0;
   const x = formationInput(scene,mode);
-  const choice = formationDecision(head,x,count,random);
+  const choice = formationDecision(head,x,count,random,temperature);
   memory.nextSplit = obs.tick+60;
   report?.({x,count,...choice,tick:obs.tick});
   return choice.action;

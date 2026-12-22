@@ -116,7 +116,7 @@ export class Team {
 
     this.#formation = new FleetFormation(createFormationPort(this), FLAGSHIP_TURN_PENALTIES);
     // 单人难度对本队的影响(仅当本队由AI控制时,由 MatchSimulation 按难度让分表写入):
-    //  statMult    敌方数值缩放(简单0.8/普通1.0/困难1.2/极限1.0),作用于本队舰船的血量与伤害;
+    //  statMult    敌方数值缩放(简单0.8，其他档位1.0),作用于本队舰船的血量与伤害;
     //  aiFocusLowHp 历史规则对照专用:开火时锁定射程内血量最低的敌人(其余难度仍与玩家同规则"取最近")。
     // 玩家队没有 BotController,二者保持默认(1 / false),行为与既有完全一致。
     this.#statMult = 1;

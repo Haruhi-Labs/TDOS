@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MatchSimulation } from "../shared/game/runtime/match-simulation.js";
 import { AI_DIFFICULTY_IDS, aiHandicapFor, isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
+import { delayedObservation, fleetPace } from "../shared/game/ai/policy/fleet/pace.js";
+import { formationDecision, formationWidth } from "../shared/game/ai/policy/fleet/formation.js";
+import { controller } from "../shared/game/ai/policy/fleet/controller.js";
+import { infer } from "../shared/game/ai/policy/fleet/network.js";
 import { createDuelLine } from "../shared/game/ai/policy/fleet/duel-line.js";
-import { perceive } from "../shared/game/ai/policy/fleet/sensing.js";
+import { encode, perceive } from "../shared/game/ai/policy/fleet/sensing.js";
 import { createFleetPort } from "../shared/game/ai/bridge/fleet-port.js";
 import { selectedModel } from "../shared/game/ai/policy/fleet/selected.js";
 import { formats, scenario } from "../training/fleet/arena.mjs";
@@ -23,6 +27,11 @@ for (const format of formats) {
   // 留一个真人席。倒序注册 AI，决策顺序仍应与训练时的拓扑顺序完全相同。
   const bots = seats.slice(1);
   const setup = { ...options, seed, mode: "pvp", ...(format === "duel" ? { teamNames: { A: "甲", B: "乙" } } : {}) };
+  const easy = new MatchSimulation({ ...setup, aiSeats: bots, aiDifficulty: "easy" });
+  for (const seat of seats) {
+    assert.equal(easy.teamBySeat(seat).statMult, bots.includes(seat) ? 0.8 : 1);
+    assert.equal(easy.teamBySeat(seat).aiFocusLowHp, false);
+  }
   const reference = createExperiment(setup, bots, actor, format === "duel" ? createDuelLine : undefined);
   const game = new MatchSimulation({ ...setup, aiSeats: [...bots].reverse(), aiDifficulty: "master" });
   assert.deepEqual(new Set(game.aiSeats), new Set(bots));
@@ -72,21 +81,98 @@ assert.equal(run(3800, [enemy]).mode, 4);
 assert.notEqual(run(3810, [enemy]).mode, 4, "战术窗口结束后应交回基础交战策略");
 
 const mirrored = { main: "kyon", sub1: "asakura", sub2: "yuki" };
-const solo = new MatchSimulation({ mode: "ai", aiDifficulty: "master", seed: 17,
-  teamLoadouts: { A: mirrored, B: mirrored } });
-assert.deepEqual(solo.aiSeats, ["B"]);
-assert.equal(solo.teamB.statMult, 1);
-assert.equal(solo.teamB.aiFocusLowHp, false);
-for (const key of ["main", "sub1", "sub2"]) {
-  const player = solo.teamA.ships[key], opponent = solo.teamB.ships[key];
-  assert.equal(opponent.maxHp, player.maxHp);
-  assert.equal(opponent.hp, player.hp);
-  assert.equal(opponent.effectiveDamage(), player.effectiveDamage());
+const outcomes = new Set();
+for (const difficulty of AI_DIFFICULTY_IDS) {
+  const options = { mode: "ai", aiDifficulty: difficulty, seed: 17, teamLoadouts: { A: mirrored, B: mirrored } };
+  const solo = new MatchSimulation(options);
+  const online = new MatchSimulation({ ...options, mode: "pvp", aiSeats: ["B"] });
+  assert.deepEqual(solo.aiSeats, ["B"]);
+  assert.equal(solo.bot.difficulty, difficulty);
+  const scale = difficulty === "easy" ? 0.8 : 1;
+  assert.equal(solo.teamA.statMult, 1);
+  assert.equal(solo.teamB.statMult, scale);
+  assert.equal(online.teamA.statMult, 1);
+  assert.equal(online.teamB.statMult, scale);
+  assert.equal(solo.teamB.aiFocusLowHp, false);
+  for (const key of ["main", "sub1", "sub2"]) {
+    const player = solo.teamA.ships[key], opponent = solo.teamB.ships[key];
+    assert.equal(opponent.maxHp, Math.round(player.maxHp * scale));
+    assert.equal(opponent.hp, Math.min(opponent.maxHp, player.hp * scale));
+    assert.equal(opponent.effectiveDamage(), player.effectiveDamage() * scale);
+    assert.equal(opponent.effectiveFireRate(), player.effectiveFireRate());
+    assert.equal(opponent.effectiveRange(), player.effectiveRange());
+  }
+  for (let tick = 0; tick < 480; tick++) {
+    solo.update();
+    online.update();
+    if (tick % 60 === 0) {
+      assert.deepEqual(solo.bot.serializeDebugState(), { seat: "B", policy: "fleet", lastTick: tick });
+      assert.deepEqual(solo.serializeState().teams, online.serializeState().teams);
+    }
+  }
+  outcomes.add(JSON.stringify(solo.teamB.ships.main.route));
+}
+assert.equal(outcomes.size, 4, "四档的实际航线应有区分");
+
+for (const format of formats) assert.equal(fleetPace(format, "master"), undefined);
+for (const pace of ["duel", "2v2", "ffa4"].flatMap(format =>
+  ["easy", "normal", "hard"].map(level => fleetPace(format, level)))) {
+  const delay = delayedObservation(pace);
+  const frame = (step, enemies) => delay({ ...obs, tick: step * 10, visibleHostiles: enemies });
+  for (let i = 0; i < pace.delay; i++) assert.deepEqual(frame(i, [enemy]).visibleHostiles, []);
+  const [known] = frame(pace.delay, [next]).visibleHostiles;
+  assert.equal(known.y, enemy.y);
+  assert.equal(known.speed, enemy.speed * pace.lead);
+  assert.deepEqual(frame(pace.delay + 1, []).visibleHostiles, [], "不可继续横切已离开视野的敌舰");
+  assert.deepEqual(frame(pace.delay + 4, [next]).visibleHostiles, [], "重新启用 AI 后不可沿用旧缓存");
+}
+// 调高温度后仍由同一网络选择。概率更分散，不改变首选或可释放上限。
+const formationInput = Array(formationWidth).fill(0);
+const head = selectedModel().formation;
+const natural = formationDecision(head, formationInput, 1);
+const softened = formationDecision(head, formationInput, 1, undefined, fleetPace("duel", "easy").formationTemperature);
+assert.equal(softened.action, natural.action);
+assert.equal(softened.probabilities.length, 2);
+assert.ok(Math.max(...softened.probabilities) < Math.max(...natural.probabilities));
+
+const input = encode(first.scene);
+// 各档采样共用训练网络的动作掩码，只有一个合法动作时也必须服从掩码。
+for (const probability of [0, 0.2, 0.55, 0.999]) {
+  const result = infer(selectedModel(), input, undefined, () => probability);
+  assert.ok(input.mask[result.action]);
+}
+const best = infer(selectedModel(), input).action;
+input.mask = input.mask.map((_, index) => +(index === best));
+assert.equal(infer(selectedModel(), input, undefined, () => 0.8).action, best);
+// 以同一种子独立重算网络输出，保证降档没有在战术选择后插入强制动作。
+for (const level of AI_DIFFICULTY_IDS) {
+  const game = new MatchSimulation({ mode: "pvp", aiSeats: [], seed: 117 });
+  const port = createFleetPort(game, "B", {});
+  const pace = fleetPace("duel", level);
+  const checkRandom = game.rng.fork("tactic:B").next;
+  let previous, count = 0;
+  const decide = controller({
+    format: "duel", weights: selectedModel(), pace,
+    tacticRandom: game.rng.fork("tactic:B").next,
+    formationRandom: game.rng.fork("formation:B").next,
+    maneuver: createDuelLine(pace),
+    onDecision(step) {
+      const sample = pace && checkRandom() < pace.sample ? checkRandom : undefined;
+      const expected = infer(selectedModel(), step, previous, sample);
+      assert.equal(step.action, expected.action);
+      previous = expected.hidden;
+      count++;
+    },
+  });
+  for (let tick = 0; tick < 480; tick++) {
+    if (tick % 10 === 0) decide(port);
+    game.update();
+  }
+  assert.equal(count, Math.ceil(480 / (pace?.tactic ?? 60)));
 }
 const defaultMatch = new MatchSimulation({ mode: "ai", seed: 17 });
 defaultMatch.update();
 assert.deepEqual(defaultMatch.bot.serializeDebugState(), { seat: "B", policy: "fleet", lastTick: 0 });
-assert.equal(new MatchSimulation({ mode: "ai", aiDifficulty: "hard" }).teamB.statMult, 1.2);
 const tutorial = new MatchSimulation({ mode: "ai", aiDifficulty: "master", tutorialMode: true });
 assert.ok(tutorial.botBySeat("B"), "教程仍使用规则策略");
 console.log("强化学习权重、倍率、开关、决斗横切、七种赛制决策帧、单人和教程隔离通过");
