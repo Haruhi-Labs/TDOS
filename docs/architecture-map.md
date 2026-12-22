@@ -57,8 +57,8 @@ flowchart TB
     local["battle/action-transport.js<br/>createLocalBattleActionTransport"]
     remote["battle/action-transport.js<br/>createRemoteBattleActionTransport"]
     session["solo/session.js<br/>私有模拟、时钟、前后权威帧"]
-    transport["online/snapshot-transport.js<br/>差量基线、收包历史、时钟偏移"]
-    sync["online/state-sync.js<br/>online/throttle-command-state.js"]
+    transport["online/snapshot-transport.ts<br/>差量基线、收包历史、时钟偏移"]
+    sync["online/state-sync.ts<br/>online/throttle-command-state.ts"]
   end
   subgraph authority[同一套权威规则，两个运行位置]
     localMatch["浏览器 MatchSimulation"]
@@ -68,11 +68,11 @@ flowchart TB
     dispatch["shared/game/runtime/action-dispatcher.js<br/>动作与领域资格校验"]
   end
   subgraph server[回环或远程服务]
-    ws["server/server.js / protocol.js<br/>连接、握手、消息分发"]
-    queue["server/input-queue.js<br/>每连接私有动作队列与确认序号"]
-    runtime["server/match-runtime.js<br/>房间固定步、结算编排"]
-    stream["server/snapshot-stream.js<br/>私有差量基线、拥塞、ACK"]
-    patch["shared/network-patch.js<br/>量化、差量、恢复"]
+    ws["server/server-main.ts / protocol.ts<br/>连接、握手、消息分发"]
+    queue["server/input-queue.ts<br/>每连接私有动作队列与确认序号"]
+    runtime["server/match-runtime.ts<br/>房间固定步、结算编排"]
+    stream["server/snapshot-stream.ts<br/>私有差量基线、拥塞、ACK"]
+    patch["shared/network-patch.ts<br/>量化、差量、恢复"]
   end
   subgraph presentation[共用显示消费，不能写回模拟]
     interpolation["battle/state-interpolation.ts<br/>显示副本"]
@@ -80,7 +80,7 @@ flowchart TB
     render["battle/render.ts + render/*<br/>角色图层、场景绘制"]
     gpu["native-webgl-renderer.ts<br/>webgl/* / Canvas 回退"]
     camera["camera.ts / director-camera.ts<br/>canvas-resolution.ts"]
-    views["online/lobby-view.js / spectator-view.js<br/>tournament-view.js / result-view.js"]
+    views["online/lobby-view.ts / spectator-view.ts<br/>tournament-view.ts / result-view.ts"]
   end
   menu --> select
   select --> solo & online
@@ -427,21 +427,21 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  SERVER["server/server.js<br/>组合根、协议路由、快照帧装配"]
+  SERVER["server/server-main.ts<br/>组合根、协议路由、快照帧装配"]
   PROTOCOL["protocol.js / config.js<br/>载荷校验、规则握手、限流配置"]
-  ID["game-identity.js<br/>身份验签，不持有签名私钥"]
-  REG["room-registry.js<br/>查找、成员/观战集合、对外视图"]
-  LIFE["room-lifecycle.js<br/>加入、离开、换阵容、就绪、主持行为"]
-  STATE["room-state.js<br/>开始、倒计时转运行、结束"]
-  RUNTIME["match-runtime.js<br/>固定步、发快照节拍、结束消费"]
-  ROOM["F6 · server/room.js / Room<br/>私有成员、就绪、阶段、比赛与结果"]
+  ID["game-identity.ts<br/>身份验签，不持有签名私钥"]
+  REG["room-registry.ts<br/>查找、成员/观战集合、对外视图"]
+  LIFE["room-lifecycle.ts<br/>加入、离开、换阵容、就绪、主持行为"]
+  STATE["room-state.ts<br/>开始、倒计时转运行、结束"]
+  RUNTIME["match-runtime.ts<br/>固定步、发快照节拍、结束消费"]
+  ROOM["F6 · server/room.ts / Room<br/>私有成员、就绪、阶段、比赛与结果"]
   SCHEDULE["SnapshotSchedule<br/>独占快照序号与累加器"]
-  INPUT["input-queue.js<br/>连接私有输入队列与确认"]
-  STREAM["snapshot-stream.js<br/>连接私有差量/拥塞/确认状态"]
+  INPUT["input-queue.ts<br/>连接私有输入队列与确认"]
+  STREAM["snapshot-stream.ts<br/>连接私有差量/拥塞/确认状态"]
   MATCH["MatchSimulation"]
   TELEMETRY["runtime/match-telemetry.js<br/>MatchTelemetry 私有计数<br/>动作、攻击、伤害、舰损事件"]
-  RECORD["statistics-records.js<br/>结果到统计记录"]
-  STORE["statistics-store.js<br/>持久化、聚合、公开榜单投影"]
+  RECORD["statistics-records.ts<br/>结果到统计记录"]
+  STORE["statistics-store.ts<br/>持久化、聚合、公开榜单投影"]
   SERVER --> PROTOCOL & ID & REG & LIFE & RUNTIME & INPUT & STREAM
   REG & LIFE & STATE & RUNTIME -->|领域命令或只读状态| ROOM
   SERVER -->|请求下一序号| ROOM
@@ -473,7 +473,7 @@ flowchart LR
 | F5 角色接入 | CHARACTER_EXTENSIONS 统一声明主动技能、规则、钩子、队级/对局工厂及投影；装配器校验 | 独立声明直接接入；未知阶段、重复顺序、能力/投影冲突与覆盖生命周期均拒绝 |
 | F6 房间多写 | Room 聚合；SnapshotSchedule | 重复席位、冒名就绪、外部赋值拒绝；倒计时/运行/完成及快照顺序保持 |
 
-对应源码分别见 [观测端口](../shared/game/ai/bridge/action-port.js)、[舰船](../shared/game/model/ship.js)、[搜索所有者](../shared/game/ai/policy/state/search-navigation.js)、[属性事实](../shared/game/characters/abilities/attribute-facts.js)、[角色装配](../shared/game/characters/assembly/character-assembly.js)、[房间聚合](../server/room.js)。测试入口为 `scripts/verify-domain-boundaries.mjs`，完整证据记录在重构记录中。
+对应源码分别见 [观测端口](../shared/game/ai/bridge/action-port.js)、[舰船](../shared/game/model/ship.js)、[搜索所有者](../shared/game/ai/policy/state/search-navigation.js)、[属性事实](../shared/game/characters/abilities/attribute-facts.js)、[角色装配](../shared/game/characters/assembly/character-assembly.js)、[房间聚合](../server/room.ts)。测试入口为 `scripts/verify-domain-boundaries.mjs`，完整证据记录在重构记录中。
 
 ## 保留的合理耦合与验收边界
 

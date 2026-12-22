@@ -42,6 +42,13 @@ function checkTypeErrors() {
     import { getChangelogEntries } from "../src/changelog/entries.js";
     import { getGameIdentity } from "../src/identity.js";
     import { requestWinrateStatistics, reportSoloMatchStatistics, type PublicLineup } from "../src/statistics-client.js";
+    import type { StatePatch } from "../shared/network-patch.js";
+    import type { Timeline, SnapshotMessage } from "../src/online/snapshot-transport.js";
+    import type { OnlineRoom, LobbyRoom } from "../src/online/room-readiness.js";
+    import { createThrottleCommandState } from "../src/online/throttle-command-state.js";
+    declare const timeline: Timeline;
+    declare const waiting: OnlineRoom;
+    declare const listing: LobbyRoom;
     declare const native: NativeBattleContext;
     declare const frame: BattleFrame;
     declare const row: PublicLineup;
@@ -99,9 +106,49 @@ function checkTypeErrors() {
     ['requestWinrateStatistics("latest");', 2345],
     ['reportSoloMatchStatistics({ eventId: "only" });', 2345],
     ['row.clientId;', 2339],
+    ['const badPatch: StatePatch = [5, {}];', 2322],
+    ['const badOrder: StatePatch = [4, [true], {}];', 2322],
+    ['const badFrame: SnapshotMessage = { type: "snapshot_delta", patch: null };', 2322],
+    ['timeline.pendingPings;', 2339],
+    ['timeline.decodedSnapshotState;', 2551],
+    ['timeline.snapshots.pop();', 2339],
+    ['timeline.snapshots[0].state.elapsed = 0;', 2540],
+    ['createThrottleCommandState().record("main", "2", 1);', 2345],
+    ['waiting.players[0].ready = true;', 2540],
+    ['listing.code;', 2339],
   ];
+  assertDiagnostics("web", header, cases);
+  assertDiagnostics("node", `
+    import type { Room } from "../server/room.js";
+    import type { PublicLeaderboard, StoredRecord } from "../server/statistics-store.js";
+    import { createInputQueue } from "../server/input-queue.js";
+    import { createGameIdentityVerifier } from "../server/game-identity.js";
+    import { createSnapshotStream } from "../server/snapshot-stream.js";
+    import { CONTROL_MESSAGE_TYPES } from "../server/protocol.js";
+    declare const room: Room;
+    declare const board: PublicLeaderboard;
+    declare const record: StoredRecord;
+    declare const stream: ReturnType<typeof createSnapshotStream>;
+    declare const frame: Parameters<typeof stream.sendSnapshotToPlayer>[1];
+    declare const player: Parameters<typeof stream.sendSnapshotToPlayer>[0];
+  `.trim(), [
+    ['room.status = "finished";', 2540],
+    ['room.seats.A = null;', 2542],
+    ['room.snapshotSeq = 0;', 2540],
+    ['room.begin({ createMatch: () => false });', 2322],
+    ['CONTROL_MESSAGE_TYPES.has("input");', 2345],
+    ['createInputQueue().inspect({}).pendingSequences.push(1);', 2339],
+    ['stream.sendSnapshotToPlayer(player, frame, { spectating: true, radar: {} });', 2322],
+    ['createGameIdentityVerifier().verifyAndConsume("test").identity;', 2339],
+    ['if (record.schemaVersion === 2) record.outcome;', 2339],
+    ['if (record.schemaVersion === 3) record.winnerSeat;', 2339],
+    ['board.modes.multiplayer.lineups[0].idHash;', 2339],
+  ]);
+}
+
+function assertDiagnostics(project, header, cases) {
   write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
-  write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));
+  write("tsconfig.json", JSON.stringify({ extends: `../tsconfig.${project}.json`, include: ["negative.ts"] }));
   const compiler = join(root, "node_modules/typescript/bin/tsc");
   const result = spawnSync(process.execPath, [compiler, "--pretty", "false"], { cwd: fixture, encoding: "utf8" });
   if (result.error) throw result.error;
@@ -111,7 +158,7 @@ function checkTypeErrors() {
   assert.equal(diagnostics.length, result.stdout.match(/error TS\d+:/g)?.length, `反例之外出现编译错误：\n${result.stdout}`);
   assert.deepEqual(diagnostics.map(([, line, code]) => [Number(line), Number(code)]),
     cases.map(([, code], index) => [firstLine + index, code]), `反例行号或诊断不符：\n${result.stdout}`);
-  assert.match(result.stdout, /negative\.ts.*TS2345[\s\S]*'style'/, "缺少 style 的按钮必须被拒绝");
+  if (project === "web") assert.match(result.stdout, /negative\.ts.*TS2345[\s\S]*'style'/, "缺少 style 的按钮必须被拒绝");
   assert.equal(existsSync(join(fixture, "negative.js")), false, "检查不能生成 JS");
 }
 
@@ -134,6 +181,19 @@ function checkGuards() {
     export const sample: number = value;
   `);
   check(boundaries);
+  for (const entry of ["server", "server-main"]) {
+    write("server/check-entry.ts", `import "./${entry}.js";`);
+    check(boundaries, /不得反向依赖 server\/server/);
+  }
+  rmSync(join(fixture, "server/check-entry.ts"));
+  const bootstrap = readFileSync(join(fixture, "server/server.js"), "utf8");
+  write("server/server.js", "export {};");
+  check(boundaries, /必须通过 \.\/server-main\.js/);
+  write("server/server.js", bootstrap);
+  const main = readFileSync(join(fixture, "server/server-main.ts"), "utf8");
+  write("server/server-main.ts", 'import type {} from "./config.js";');
+  check(boundaries, /server-main\.js 必须通过 \.\/config\.js/);
+  write("server/server-main.ts", main);
   mkdirSync(join(fixture, "docs"));
   check(index);
   const table = readFileSync(join(fixture, "docs/architecture-module-index.md"), "utf8");

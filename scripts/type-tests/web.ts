@@ -8,6 +8,10 @@ import {
 } from "../../src/battle/cooldown-progress.js";
 import { TICK_DT } from "../../shared/game/foundation/constants.js";
 import "./contracts.js";
+import type { StatePatch } from "../../shared/network-patch.js";
+import type { Timeline, SnapshotMessage } from "../../src/online/snapshot-transport.js";
+import { createThrottleCommandState } from "../../src/online/throttle-command-state.js";
+import { evaluateRoomStartState, type OnlineRoom } from "../../src/online/room-readiness.js";
 import { matchActions } from "../../shared/protocol/match-actions.js";
 import type { InputEnvelope } from "../../shared/protocol/match-actions.js";
 import { createLocalBattleActionTransport, createRemoteBattleActionTransport } from "../../src/battle/action-transport.js";
@@ -66,6 +70,14 @@ skillDetailRows(getProfile().loadout.main, "flagship");
 const confirmed: Promise<boolean> = showConfirm({ title: getChangelogEntries(getLocale())[0].title });
 const identity: Promise<IdentityState> = refreshGameIdentity();
 const board: Promise<WinrateStatistics> = requestWinrateStatistics("v0.3-and-earlier");
+
+const patch: StatePatch = [4, [1, "1"], { "n:1": [0, { removed: [3] }] }];
+const delta: SnapshotMessage = { type: "snapshot_delta", baseSnapshotSeq: 1, snapshotSeq: 2, patch };
+declare const timeline: Timeline;
+const current: BattleState | undefined = timeline.latestSnapshot?.state;
+const intent: boolean = createThrottleCommandState().record("main", 2, 1);
+declare const waiting: OnlineRoom;
+const ready: boolean = evaluateRoomStartState(waiting).canStart;
 
 const base: string = import.meta.env.BASE_URL;
 const progress: number = cooldownProgressRatio(TICK_DT, 1);

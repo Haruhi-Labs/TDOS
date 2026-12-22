@@ -1,6 +1,6 @@
 # 架构模块索引
 
-源码基线 `6fef5e8`（生成时工作树）。共 278 个 JS/TS 模块，范围为 `shared`、`server`、`src`。样式、素材、测试、发布脚本不在此索引中。
+源码基线 `818b1de`（生成时工作树）。共 279 个 JS/TS 模块，范围为 `shared`、`server`、`src`。样式、素材、测试、发布脚本不在此索引中。
 
 运行 `node scripts/generate-architecture-index.mjs` 更新。出入边只统计本表范围内不同模块间的静态运行时引用，不计纯类型和动态导入。行数与引用数量不衡量架构质量，状态持有和实际消费见 [架构地图](architecture-map.md)。
 
@@ -8,19 +8,20 @@
 
 | 模块 | 行数 | 静态出边 | 范围内入边 |
 | --- | ---: | ---: | ---: |
-| [config.js](../server/config.js) | 49 | 1 | 7 |
-| [game-identity.js](../server/game-identity.js) | 117 | 0 | 1 |
-| [input-queue.js](../server/input-queue.js) | 120 | 1 | 1 |
-| [match-runtime.js](../server/match-runtime.js) | 104 | 4 | 1 |
-| [protocol.js](../server/protocol.js) | 103 | 0 | 2 |
-| [room-lifecycle.js](../server/room-lifecycle.js) | 699 | 6 | 1 |
-| [room-registry.js](../server/room-registry.js) | 552 | 5 | 1 |
-| [room-state.js](../server/room-state.js) | 4 | 0 | 2 |
-| [room.js](../server/room.js) | 391 | 5 | 1 |
-| [server.js](../server/server.js) | 1053 | 19 | 0 |
-| [snapshot-stream.js](../server/snapshot-stream.js) | 266 | 4 | 1 |
-| [statistics-records.js](../server/statistics-records.js) | 234 | 5 | 1 |
-| [statistics-store.js](../server/statistics-store.js) | 637 | 5 | 2 |
+| [config.ts](../server/config.ts) | 49 | 1 | 7 |
+| [game-identity.ts](../server/game-identity.ts) | 123 | 0 | 1 |
+| [input-queue.ts](../server/input-queue.ts) | 130 | 1 | 1 |
+| [match-runtime.ts](../server/match-runtime.ts) | 126 | 4 | 1 |
+| [protocol.ts](../server/protocol.ts) | 103 | 0 | 2 |
+| [room-lifecycle.ts](../server/room-lifecycle.ts) | 718 | 6 | 1 |
+| [room-registry.ts](../server/room-registry.ts) | 587 | 5 | 1 |
+| [room-state.ts](../server/room-state.ts) | 6 | 0 | 2 |
+| [room.ts](../server/room.ts) | 430 | 5 | 1 |
+| [server-main.ts](../server/server-main.ts) | 1073 | 19 | 0 |
+| [server.js](../server/server.js) | 7 | 0 | 0 |
+| [snapshot-stream.ts](../server/snapshot-stream.ts) | 313 | 4 | 1 |
+| [statistics-records.ts](../server/statistics-records.ts) | 286 | 5 | 1 |
+| [statistics-store.ts](../server/statistics-store.ts) | 730 | 5 | 2 |
 
 ## `shared`
 
@@ -28,7 +29,7 @@
 | --- | ---: | ---: | ---: |
 | [game-core.js](../shared/game-core.js) | 46 | 8 | 3 |
 | [game-version.ts](../shared/game-version.ts) | 15 | 0 | 7 |
-| [network-patch.js](../shared/network-patch.js) | 254 | 0 | 3 |
+| [network-patch.ts](../shared/network-patch.ts) | 266 | 0 | 3 |
 | [statistics-version.ts](../shared/statistics-version.ts) | 19 | 1 | 2 |
 
 ## `shared/data`
@@ -480,16 +481,16 @@
 
 | 模块 | 行数 | 静态出边 | 范围内入边 |
 | --- | ---: | ---: | ---: |
-| [connection-target.js](../src/online/connection-target.js) | 59 | 0 | 2 |
-| [lobby-view.js](../src/online/lobby-view.js) | 592 | 3 | 1 |
-| [profile-controller.js](../src/online/profile-controller.js) | 148 | 5 | 1 |
-| [result-view.js](../src/online/result-view.js) | 369 | 4 | 1 |
-| [room-readiness.js](../src/online/room-readiness.js) | 342 | 3 | 4 |
-| [snapshot-transport.js](../src/online/snapshot-transport.js) | 454 | 8 | 1 |
-| [spectator-view.js](../src/online/spectator-view.js) | 633 | 6 | 1 |
-| [state-sync.js](../src/online/state-sync.js) | 355 | 4 | 1 |
-| [throttle-command-state.js](../src/online/throttle-command-state.js) | 79 | 1 | 1 |
-| [tournament-view.js](../src/online/tournament-view.js) | 299 | 3 | 1 |
+| [connection-target.ts](../src/online/connection-target.ts) | 65 | 0 | 2 |
+| [lobby-view.ts](../src/online/lobby-view.ts) | 625 | 3 | 1 |
+| [profile-controller.ts](../src/online/profile-controller.ts) | 160 | 5 | 1 |
+| [result-view.ts](../src/online/result-view.ts) | 391 | 4 | 1 |
+| [room-readiness.ts](../src/online/room-readiness.ts) | 398 | 3 | 4 |
+| [snapshot-transport.ts](../src/online/snapshot-transport.ts) | 554 | 8 | 1 |
+| [spectator-view.ts](../src/online/spectator-view.ts) | 660 | 6 | 1 |
+| [state-sync.ts](../src/online/state-sync.ts) | 371 | 4 | 1 |
+| [throttle-command-state.ts](../src/online/throttle-command-state.ts) | 86 | 1 | 1 |
+| [tournament-view.ts](../src/online/tournament-view.ts) | 315 | 3 | 1 |
 
 ## `src/solo`
 

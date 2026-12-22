@@ -85,7 +85,7 @@
 
 ## 测试环境与运行边界
 
-制品专项在干净检出依次执行 `node scripts/release/package.mjs production`、`npm run test:node:package -- production`，再将两条命令的通道换为 `staging`。打包会重建 `dist/` 和 `release.tgz`；测试在系统临时目录执行 `npm ci --omit=dev`（缓存缺失时需联网），清空加载器环境，以动态端口、回环监听和独立统计目录启动原始入口。`/test-game/` 校验按反代剥离前缀后的静态路径请求。只检查本地已知来源的制品。
+制品专项在干净检出依次执行 `node scripts/release/package.mjs production`、`npm run test:node:package -- production`，再将两条命令的通道换为 `staging`。打包会重建 `dist/` 和 `release.tgz`；测试在系统临时目录执行 `npm ci --omit=dev`（缓存缺失时需联网），清空加载器环境，以动态端口、回环监听和独立统计目录启动原始入口。`/test-game/` 校验按反代剥离前缀后的静态路径请求。同端口再启动一份隔离进程，确认绑定失败且没有就绪日志。只检查本地已知来源的制品。
 
 `test:ui:bunny-haruhi` 随浏览器层执行，验证权威摘要、差量与插值、三语单人/联机/观战HUD、桌面/窄屏锁档与舰况、附着、免伤到期、阿虚死亡、终局、原皮占位、迷雾、主图/小地图几何、WebGL2/WebGL1/Canvas2D及 `/game/` 素材缓存；验证404不逐帧重试及预热后提交/字形缓存稳定。自建回环Vite，API与WebSocket均由本地夹具接管，不访问现有游戏/身份/统计服务。设置 `BUNNY_VIEW_SCREENSHOT_DIR` 可保存截图和 `render-stats.json`。
 

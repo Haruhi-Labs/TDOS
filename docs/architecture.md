@@ -7,10 +7,10 @@
 ## 总体依赖方向
 
 ```text
-页面编排（solo.js / online.js / server.js）
+页面编排（solo.js / online.js / server-main.ts）
   ├─ 领域入口（game-core.js / i18n.ts / character-select.ts / battle/render.ts）
   │    └─ 单一职责模块（shared/game/*、src/i18n/*、src/character-select/*、src/battle/render/*、src/battle/webgl/*）
-  └─ 基础设施（shared/protocol/*、battle/action-transport.ts、online/*、network-patch.js、server/*）
+  └─ 基础设施（shared/protocol/*、battle/action-transport.ts、online/*、network-patch.ts、server/*）
 ```
 
 依赖只能从上向下。单一职责模块不得反向导入总入口或页面编排器；`npm run check:modules` 会检查相对导入断链、已拆边界的反向依赖和源码循环依赖。
@@ -100,7 +100,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 网络链路有两个不同层次的版本：
 
-- `NETWORK_PROTOCOL_VERSION` 位于 `server/config.js`，描述快照确认、差量等网络能力。
+- `NETWORK_PROTOCOL_VERSION` 位于 `server/config.ts`，描述快照确认、差量等网络能力。
 - `RULESET_VERSION` 位于 `shared/protocol/ruleset-version.ts`，描述会影响对局结果的规则语义。
 
 客户端收到 `connected` 后会回送 `protocol_hello`，除协议版本和规则版本外同时声明支持的房间类型（`roomKinds`）、状态协议（`stateSchemas`：`legacy-v1`、`multi-fleet-v1`）与玩法格式（`roomFormats`：`duel`、`2v2`、`3v3`、`ffa`）。双方显式声明的规则版本不一致时，服务端阻止开房、加入、观战和战斗输入，客户端同步禁用相关控件；多舰队房间操作另由服务端核对客户端声明的状态协议与玩法格式能力。当前仍允许未声明规则版本的旧端进入传统双席兼容模式，用于滚动迁移；兼容模式不是版本相同的证明。
@@ -116,20 +116,20 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 [战场公开投影](../shared/protocol/battle-state.types.ts)区分无显式协议的旧双席快照与多舰队快照。前者读取 `teams.A/B` 与 `winnerSeat`；后者按席位顺序读取阵营，终局 `outcome` 分胜利和平局。协议校验只证明拓扑和受检字段合法，不证明未知输入已经是完整的 `BattleState`。公开扫线不含回波，供受控席位使用的雷达另传给视图。
 
 - `src/battle/battle-view.ts` 提供单人、联机与观战共用的只读战场视图上下文 `BattleView`：统一解析 `seatOrder`、各席阵营归属（`sideId`）、友敌关系、受控席位与只读查看席位，并在显示边界完成多舰队色板映射，不回写权威快照或修改传统 A/B 双席顺序与配色。
-- `src/battle/state-interpolation.ts` 与 `src/online/state-sync.js` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
+- `src/battle/state-interpolation.ts` 与 `src/online/state-sync.ts` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
 - `src/battle/render.ts` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
 - 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.ts` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
-- 大厅、等待室与比赛准备台由 `src/online/room-readiness.js`、`src/online/lobby-view.js`、`src/online/tournament-view.js` 与 `src/online/spectator-view.js` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式禁用旧 `mode: "ai"` 快捷建房，改为在 `mode: "pvp"` 准备房中通过 `bot_fill_v1` / `bot_difficulty_v1` 填充 AI 与切换房间统一 AI 难度）；创建、加入、换阵营及 `set_seat_bot` / `fill_bots` / `set_bot_difficulty` 请求只提交意图，席位/阵营归属、AI 难度、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
+- 大厅、等待室与比赛准备台由 `src/online/room-readiness.ts`、`src/online/lobby-view.ts`、`src/online/tournament-view.ts` 与 `src/online/spectator-view.ts` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式禁用旧 `mode: "ai"` 快捷建房，改为在 `mode: "pvp"` 准备房中通过 `bot_fill_v1` / `bot_difficulty_v1` 填充 AI 与切换房间统一 AI 难度）；创建、加入、换阵营及 `set_seat_bot` / `fill_bots` / `set_bot_difficulty` 请求只提交意图，席位/阵营归属、AI 难度、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
 - 多人模式 AI 填充遵循以下契约：
   - **信息权限**：多舰队 AI 消费 `multi-fleet-ai-v1` 非特权观测（`privileged: null`、`visibleHostiles`、按来源区分的 `hostileEffects` 与有限队友摘要），不读取隐藏敌舰、敌方出生点或全场血量/存活人数，动作经 `createActionPort` 与 `applyMatchAction` 限制在本席。
   - **席位生命周期**：`Room` 私有持有 Bot 席位配置；Bot 不占真人连接、观众席或快照流容量单位，统一按占席语义参与人数、阵营平衡、自动就绪校验与大厅人数投影；开局与运行配额由 `MAX_ACTIVE_AI_SEATS`（默认 `12` 席，含旧 `duel` AI 训练房）统一核算；真人阵亡后只要仍有存活 AI 主副舰，不触发 60 秒无人可控残局关闭；普通房最后一名真人离开或比赛房主持离开仍关闭房间。
   - **统一难度与阵容**：多人填充 AI 支持在等待阶段由房主/主持人统一选择房间难度（默认 `master` 极限，覆盖与单人模式一致的 `easy` 简单 / `normal` 普通 / `hard` 困难 / `master` 极限四档难度；切换难度重置真人就绪并保留既有 Bot 随机阵容），阵容在添加席位时随机生成（排除 `bunny_haruhi`），不支持逐席独立难度或自定义阵容。
-- 多舰队终局结算由 `src/online/result-view.js` 消费快照或 `room_state.room.outcome` 中的结构化 `outcome`（`win` / `draw` 与 `winnerSideId` / `winnerSeats`），按 `sideId` 分组展示全部参与者（含已淘汰队友随阵营获胜、重复终局去重与关闭倒计时）；多舰队终局若缺失或携带非法 `outcome`，进入明确的协议错误态，绝不当作平局。传统 1v1 保持原席位结算兼容。
+- 多舰队终局结算由 `src/online/result-view.ts` 消费快照或 `room_state.room.outcome` 中的结构化 `outcome`（`win` / `draw` 与 `winnerSideId` / `winnerSeats`），按 `sideId` 分组展示全部参与者（含已淘汰队友随阵营获胜、重复终局去重与关闭倒计时）；多舰队终局若缺失或携带非法 `outcome`，进入明确的协议错误态，绝不当作平局。传统 1v1 保持原席位结算兼容。
 - 多人对局的服务器每次推进后都确认是否仍有已连接且主副舰尚存的玩家。无人可继续操作时，残存舰机仍可自动交战。连续 60 秒仍无自然终局则关闭房间，不生成胜负或统计。同一帧自然终局优先，且所有参战玩家离房仍会立即关闭。
 
 ### 观战界面
 
-- `src/online/spectator-view.js` 与 `spectator.css` 提供独立的观战展板：传统 1v1 保持桌面左右双席夹中央战场、竖屏地图下方双栏舰队；多舰队状态（2v2、3v3、FFA 等）在左右阵营分栏内渲染动态席位页签切换全部参战席位，并保留额外舰船读数与全席零裁剪/零滚动的一屏布局。
+- `src/online/spectator-view.ts` 与 `spectator.css` 提供独立的观战展板：传统 1v1 保持桌面左右双席夹中央战场、竖屏地图下方双栏舰队；多舰队状态（2v2、3v3、FFA 等）在左右阵营分栏内渲染动态席位页签切换全部参战席位，并保留额外舰船读数与全席零裁剪/零滚动的一屏布局。
 - 桌面观战以动态视口高度和地图容器尺寸分配一屏空间，矮屏并排显示舰体与能量，收紧卡片间距并保留固定 buff 栏；完整六舰及多舰队页签面板均不依赖展板滚动或裁剪。
 - 移动观战以动态视口高度分配一屏空间：紧凑六舰行保留角色名、舰位、舰体/能量、技能状态与冷却，形态及异常状态与技能读数合并展示，buff 不显示；双方展板不依赖内部滚动或裁剪。地图以所在网格的容器尺寸取最大正方形，技能详情仍通过顶层点按浮层阅读，粗指针平板也使用紧凑布局。
 - 进入房间即从 `room.players` 展示参战席位昵称与完整阵容；舰体、共享编队能量、角色冷却及异常状态只读取服务端快照。冷却结束不等于可释放，仍需区分未分离、能量不足、封印和沉默；被动技能单独标示。
@@ -144,7 +144,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 比赛房使用 `mode: "pvp"` 和 `kind: "tournament"`，普通房使用 `kind: "standard"`。创建者是独立主持席，登记在观战集合，不占 A/B 选手席位；房间的 `ownerId` 只在服务端用于权限校验，客户端接收公开 `hostName` 和自身 `self.isHost`。`connected` / `protocol_hello` 通过可选 `roomKinds` 协商能力，未声明比赛能力的旧客户端仍可使用普通房，但不能创建、加入或观战比赛房，避免旧界面缺失就绪和开赛操作。
 
-- 比赛 `waiting` 阶段不建立战斗模拟、不发送快照；选手、主持与观众在游戏页共用双侧阵容展板，中央准备台由 `src/online/tournament-view.js` 和 `tournament.css` 提供。公开比赛从空房开始即可观战，倒计时也允许观众加入。
+- 比赛 `waiting` 阶段不建立战斗模拟、不发送快照；选手、主持与观众在游戏页共用双侧阵容展板，中央准备台由 `src/online/tournament-view.ts` 和 `tournament.css` 提供。公开比赛从空房开始即可观战，倒计时也允许观众加入。
 - 两名选手都加入后仍停留在准备阶段。`set_ready` 只允许本人设置布尔就绪状态，`set_loadout` 的实际阵容变化取消本人就绪；撤回就绪同样阻止开赛。双方状态通过 `room.players[].ready` 广播，客户端不能自行决定开赛。
 - 只有 `ownerId` 对应的主持可以 `start_match`，服务端再次检查双方在席且就绪，以及活跃房间和流容量。开赛容量包含两名选手、主持与所有观众；赛前观众不占实时快照流容量。通过后复用现有 3 秒静止倒计时和权威对战入口，倒计时及交战期间锁定选手阵容。
 - 比赛准备阶段收到服务端拒绝时，当前准备台显示原因。房间状态刷新不清除错误，再次操作或离开准备阶段时清除。
@@ -224,26 +224,29 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 ### 联机链路
 
-- `src/online/state-sync.js`：通过只读时间轴采样、有限外推、本地航线查询和显示稳定；平滑缓存与显示时间由自身持有，通过 `reset()` 清理。历史裁剪交给传输端口，具体插值复用战斗界面的纯模块，不读 DOM，也不管理 WebSocket。
-- `src/online/snapshot-transport.js`：独立持有延迟、时钟、差量基线、确认、排序和历史队列。页面只读 `state`；收包、规则冲突和重置通过明确方法提交，解码后的快照深冻结，插值不能修改差量基线。
-- `src/online/connection-target.js`：同源代理、直连和本地备用 WebSocket 地址策略。
-- `src/online/lobby-view.js`、`room-readiness.js`、`profile-controller.js`、`result-view.js`、`tournament-view.js`：大厅格式协商、动态阵营等待室、玩家三舰档案、多阵营分组结算与比赛准备台职责。
+- `src/online/state-sync.ts`：通过只读时间轴采样、有限外推、本地航线查询和显示稳定；平滑缓存与显示时间由自身持有，通过 `reset()` 清理。历史裁剪交给传输端口，具体插值复用战斗界面的纯模块，不读 DOM，也不管理 WebSocket。
+- `src/online/snapshot-transport.ts`：独立持有延迟、时钟、差量基线、确认、排序和历史队列。页面只读 `state`；收包、规则冲突和重置通过明确方法提交，解码后的快照深冻结，插值不能修改差量基线。
+- `src/online/connection-target.ts`：同源代理、直连和本地备用 WebSocket 地址策略。
+- `src/online/lobby-view.ts`、`room-readiness.ts`、`profile-controller.ts`、`result-view.ts`、`tournament-view.ts`：大厅格式协商、动态阵营等待室、玩家三舰档案、多阵营分组结算与比赛准备台职责。
 - `shared/protocol/room-formats.ts`：房间玩法格式（`duel`、`2v2`、`3v3`、`ffa`）容量、阵营映射、能力校验与公开元数据。
-- `shared/network-patch.js`：服务端与客户端共用的快照差量格式。
+- `shared/network-patch.ts`：服务端与客户端共用的快照差量格式。
 - `shared/protocol/match-actions.ts`：单人和多人共用的战斗动作名称、构造器与静态载荷校验。
 - `shared/protocol/ruleset-version.ts`：客户端与服务端共享的规则版本、握手兼容判定与对局门禁依据。
 - `src/battle/action-transport.ts`：同一动作协议的本地权威与远程权威传输适配器。
-- `server/config.js`：环境变量、容量和拥塞阈值。
-- `server/protocol.js`：控制消息类型与错误码归类。
-- `server/snapshot-stream.js`：快照发送、关键帧/差量选择、缓冲保护和单连接流控。
-- `server/room-registry.js`：玩家与房间注册表、A/B 席位、观战集合和大厅/房间状态序列化。查询只过滤失效连接，不修改集合；生命周期显式整理。阵容及结算输出与内部记录断开可写引用。
-- `server/room-lifecycle.js`：创建、加入、离开、关闭房间及比赛就绪/主持开赛的生命周期与容量门禁。
-- `server/input-queue.js`：客户端输入顺序、连续操作合并、队列上限和逐帧消费。
-- `server/room-state.js`：统一提交开局、倒计时结束与结算转换，保证结果构建时房间已进入完成状态。
-- `server/match-runtime.js`：驱动房间阶段操作、权威逻辑帧、快照节拍、结算通知、结算后 10 秒强制回收房间和追帧保护。
-- `server/server.js`：WebSocket 连接、消息路由和权威模拟进程编排。
-- `server/statistics-records.js`：把服务端权威对局或客户端单人结算归一为同一份对局档案，负责匿名玩家字段与终局摘要组装。
-- `server/statistics-store.js`：按月追加 JSONL、对局 ID 去重、私有玩家聚合和按公开版本划分的阵容榜缓存。磁盘写入只在结算发生，服务端比赛循环不等待写盘。
+- `server/config.ts`：环境变量、容量和拥塞阈值。
+- `server/protocol.ts`：控制消息类型与错误码归类。
+- `server/snapshot-stream.ts`：快照发送、关键帧/差量选择、缓冲保护和单连接流控。
+- `server/room.ts`：持有只读房间视图、成员、席位、阶段转换和快照调度。
+- `server/room-registry.ts`：玩家与房间注册表、A/B 席位、观战集合和大厅/房间状态序列化。查询只过滤失效连接，不修改集合；生命周期显式整理。阵容及结算输出与内部记录断开可写引用。
+- `server/room-lifecycle.ts`：创建、加入、离开、关闭房间及比赛就绪/主持开赛的生命周期与容量门禁。
+- `server/input-queue.ts`：客户端输入顺序、连续操作合并、队列上限和逐帧消费。
+- `server/room-state.ts`：统一提交开局、倒计时结束与结算转换，保证结果构建时房间已进入完成状态。
+- `server/match-runtime.ts`：驱动房间阶段操作、权威逻辑帧、快照节拍、结算通知、结算后 10 秒强制回收房间和追帧保护。
+- `server/server.js`：开发与制品共用的进程引导，仅源码运行时注册混编加载器。
+- `server/server-main.ts`：WebSocket 连接、消息路由和权威模拟进程编排。
+- `server/game-identity.ts`：仅以验签公钥校验和消费身份票据，失败不影响游客游玩。
+- `server/statistics-records.ts`：把服务端权威对局或客户端单人结算归一为同一份对局档案，负责匿名玩家字段与终局摘要组装。
+- `server/statistics-store.ts`：按月追加 JSONL、对局 ID 去重、私有玩家聚合和按公开版本划分的阵容榜缓存。磁盘写入只在结算发生，服务端比赛循环不等待写盘。
 - `src/statistics-client.ts`：单人结算的一次性上报与榜单页按所选版本查询；独立短连接不会加入房间或订阅快照。
 - `src/statistics.ts`：仅展示单人/多人阵容的出场场次与胜率，客户端排序不重复请求服务端，切换版本按需读取并缓存。
 
@@ -292,16 +295,16 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | 长门雷达视觉 | `src/battle/render/radar.ts` | 雷达状态生成逻辑 |
 | 朝仓视野波视觉 | `src/battle/render/vision-wave.ts` | 视野波规则与单人/联机/观战回归 |
 | 古泉能量圈视觉 | `src/battle/render/koizumi-barrier.ts` | 弹体、射线、冲撞事件与单人/联机/观战回归 |
-| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.ts` | `src/solo.js`、`src/online/state-sync.js`、`scripts/verify-online-state-sync.mjs` |
-| 联机快照时间轴、外推和预测 | `src/online/state-sync.js` | `src/online/snapshot-transport.js`、`scripts/verify-online-state-sync.mjs` |
+| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.ts` | `src/solo.js`、`src/online/state-sync.ts`、`scripts/verify-online-state-sync.mjs` |
+| 联机快照时间轴、外推和预测 | `src/online/state-sync.ts` | `src/online/snapshot-transport.ts`、`scripts/verify-online-state-sync.mjs` |
 | 新增或修改战斗动作 | `shared/protocol/match-actions.ts` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
-| 规则版本与兼容门禁 | `shared/protocol/ruleset-version.ts` | `src/online/snapshot-transport.js`、`server/server.js` |
-| 房间模型与席位 | `server/room-registry.js` | `scripts/verify-server-rooms.mjs` |
-| 入房、退房和容量门禁 | `server/room-lifecycle.js` | 协议与网络保护测试 |
-| 输入积压、合并与确认 | `server/input-queue.js` | `scripts/verify-server-runtime.mjs` |
-| 服务端逻辑帧与快照节拍 | `server/match-runtime.js` | 运行时与网络保护测试 |
-| 快照带宽和拥塞保护 | `server/snapshot-stream.js`、`server/config.js` | `shared/network-patch.js` |
-| 对局统计字段与公开榜单 | `server/statistics-store.js`、`statistics-records.js` | `shared/game/runtime/match-telemetry.js`、`src/statistics*.ts`、统计测试 |
+| 规则版本与兼容门禁 | `shared/protocol/ruleset-version.ts` | `src/online/snapshot-transport.ts`、`server/server-main.ts` |
+| 房间模型与席位 | `server/room-registry.ts` | `scripts/verify-server-rooms.mjs` |
+| 入房、退房和容量门禁 | `server/room-lifecycle.ts` | 协议与网络保护测试 |
+| 输入积压、合并与确认 | `server/input-queue.ts` | `scripts/verify-server-runtime.mjs` |
+| 服务端逻辑帧与快照节拍 | `server/match-runtime.ts` | 运行时与网络保护测试 |
+| 快照带宽和拥塞保护 | `server/snapshot-stream.ts`、`server/config.ts` | `shared/network-patch.ts` |
+| 对局统计字段与公开榜单 | `server/statistics-store.ts`、`statistics-records.ts` | `shared/game/runtime/match-telemetry.js`、`src/statistics*.ts`、统计测试 |
 | 日英翻译文本 | `src/i18n/messages-ja.ts`、`messages-en.ts` | `src/i18n/catalog.ts` |
 | 版本号与公共更新日志 | `src/changelog/meta.ts`、`entries.ts` | `src/changelog.ts`、`src/menu.ts`、`scripts/verify-changelog.mjs` |
 | 角色立绘与阵营颜色 | `src/character-select/portraits.ts` | 角色选择与地图侧边立绘 |

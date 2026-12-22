@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,6 +64,14 @@ async function checkWeb() {
 
 async function checkMatch(info) {
   const port = await start("server/server.js", /ws:\/\/localhost:(\d+)/);
+  const conflict = spawnSync(process.execPath, ["server/server.js"], {
+    cwd: directory, timeout: 10000, encoding: "utf8",
+    env: { PATH: process.env.PATH, WS_HOST: host, PORT: String(port), STATS_DATA_DIR: join(directory, "conflict") },
+  });
+  assert.ifError(conflict.error);
+  assert.notEqual(conflict.status, 0, "端口被占用时必须启动失败");
+  assert.match(conflict.stderr, /EADDRINUSE/);
+  assert.doesNotMatch(conflict.stdout, /网络对战服务器已启动/, "监听失败不得误报就绪");
   const socket = new WebSocket(`ws://${host}:${port}`);
   try {
     let joined = false;
