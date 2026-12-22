@@ -11,6 +11,27 @@ import { clamp } from "../../shared/game/foundation/math.js";
 import { createDirectorCamera, DIRECTOR_ZOOM_MAX } from "./director-camera.js";
 import { observeCanvasResolution } from "./canvas-resolution.js";
 
+import type { BattleShip } from "../../shared/protocol/battle-state.types.js";
+
+type WorldPoint = Pick<BattleShip, "x" | "y">;
+type ScreenPoint = Readonly<{ x: number; y: number }>;
+type PointerPosition = Pick<MouseEvent, "clientX" | "clientY">;
+type WheelInput = PointerPosition & Pick<WheelEvent, "deltaY" | "deltaMode">;
+type TrackedShip = WorldPoint & Pick<BattleShip, "alive"> & Partial<Pick<BattleShip, "speed" | "angle">>;
+
+interface CameraOptions {
+  readonly canvas: HTMLCanvasElement;
+  readonly isMobile: () => boolean;
+  readonly mobileZoomEnabled?: () => boolean;
+  readonly overviewWhenIdle?: () => boolean;
+  readonly directorMode?: () => boolean;
+  readonly getTrackedShip?: () => TrackedShip | null | undefined;
+  readonly onZoomChanged?: () => void;
+  readonly maxCanvasDimension?: number;
+}
+
+export type BattleCamera = ReturnType<typeof createBattleCamera>;
+
 const LOGICAL = DEFAULT_WORLD_SIZE;
 
 export const CAMERA_ZOOM_MIN = 1;
@@ -31,7 +52,7 @@ export function createBattleCamera({
   getTrackedShip = () => null,
   onZoomChanged = () => {},
   maxCanvasDimension = Infinity,
-}) {
+}: CameraOptions) {
   const resolution = observeCanvasResolution(canvas, { maxDimension: maxCanvasDimension });
   let centerX = LOGICAL * 0.5;
   let centerY = LOGICAL * 0.5;
@@ -40,13 +61,13 @@ export function createBattleCamera({
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const director = createDirectorCamera({ reducedMotion: () => reducedMotion.matches });
 
-  function effectiveViewZoom(ratio = directorMode() ? director.zoom : zoomRatio) {
+  function effectiveViewZoom(ratio: number = directorMode() ? director.zoom : zoomRatio): number {
     if (directorMode()) return clamp(ratio, CAMERA_ZOOM_MIN, DIRECTOR_ZOOM_MAX);
     const baseZoom = isMobile() && mobileZoomEnabled() ? MOBILE_ZOOM : 1;
     return baseZoom * clamp(ratio, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
   }
 
-  function clampCameraCenter(cx, cy, zoom = effectiveViewZoom()) {
+  function clampCameraCenter(cx: number, cy: number, zoom = effectiveViewZoom()) {
     const width = LOGICAL / zoom;
     const height = LOGICAL / zoom;
     const halfW = width * 0.5;
@@ -73,7 +94,7 @@ export function createBattleCamera({
     };
   }
 
-  function screenPointFromEvent(event) {
+  function screenPointFromEvent(event: PointerPosition): ScreenPoint {
     const rect = canvas.getBoundingClientRect();
     const x = (event.clientX - rect.left) * (LOGICAL / rect.width);
     const y = (event.clientY - rect.top) * (LOGICAL / rect.height);
@@ -83,7 +104,7 @@ export function createBattleCamera({
     };
   }
 
-  function worldPointFromScreenPoint(x, y) {
+  function worldPointFromScreenPoint(x: number, y: number): WorldPoint {
     const view = currentViewState();
     return {
       x: clamp(view.left + x / view.zoom, 0, LOGICAL),
@@ -91,7 +112,7 @@ export function createBattleCamera({
     };
   }
 
-  function pointerFromEvent(event) {
+  function pointerFromEvent(event: PointerPosition): WorldPoint {
     const screen = screenPointFromEvent(event);
     return worldPointFromScreenPoint(screen.x, screen.y);
   }
@@ -109,7 +130,7 @@ export function createBattleCamera({
     };
   }
 
-  function minimapWorldPointFromScreenPoint(screenX, screenY) {
+  function minimapWorldPointFromScreenPoint(screenX: number, screenY: number): WorldPoint | null {
     const rect = minimapRect();
     if (!rect) {
       return null;
@@ -123,7 +144,7 @@ export function createBattleCamera({
     };
   }
 
-  function centerCameraOn(x, y, manual = true) {
+  function centerCameraOn(x: number, y: number, manual = true) {
     if (directorMode()) { director.centerOn(x, y); return; }
     const centered = clampCameraCenter(x, y);
     centerX = centered.x;
@@ -133,7 +154,7 @@ export function createBattleCamera({
     }
   }
 
-  function setCameraZoom(nextZoom, focusScreen = null) {
+  function setCameraZoom(nextZoom: number, focusScreen: ScreenPoint | null = null): boolean {
     if (directorMode()) {
       const changed = director.setZoom(nextZoom, focusScreen || undefined);
       if (changed) onZoomChanged();
@@ -170,7 +191,7 @@ export function createBattleCamera({
     return true;
   }
 
-  function adjustCameraZoom(direction, focusScreen = null) {
+  function adjustCameraZoom(direction: number, focusScreen: ScreenPoint | null = null): boolean {
     const step = direction > 0 ? CAMERA_ZOOM_STEP : -CAMERA_ZOOM_STEP;
     return setCameraZoom((directorMode() ? director.targetZoom : zoomRatio) + step, focusScreen);
   }
@@ -207,11 +228,11 @@ export function createBattleCamera({
 
   const resizeCanvas = resolution.sync;
 
-  function reset({ x, y } = {}) {
+  function reset({ x, y }: Partial<WorldPoint> = {}) {
     director.reset();
     zoomRatio = 1;
     manualUntil = 0;
-    const centered = clampCameraCenter(Number.isFinite(x) ? x : LOGICAL * 0.5, Number.isFinite(y) ? y : LOGICAL * 0.5);
+    const centered = clampCameraCenter(Number.isFinite(x) ? x! : LOGICAL * 0.5, Number.isFinite(y) ? y! : LOGICAL * 0.5);
     centerX = centered.x;
     centerY = centered.y;
   }
@@ -225,7 +246,7 @@ export function createBattleCamera({
     beginPan: director.beginPan,
     panBy: director.panBy,
     endPan: director.endPan,
-    zoomByWheel(event) {
+    zoomByWheel(event: WheelInput): boolean {
       const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.getBoundingClientRect().height : 1);
       if (!Number.isFinite(pixels) || pixels === 0) return false;
       return setCameraZoom(director.targetZoom * Math.exp(-clamp(pixels, -240, 240) * 0.0018), screenPointFromEvent(event));

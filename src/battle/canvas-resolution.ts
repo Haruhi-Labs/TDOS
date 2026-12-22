@@ -1,14 +1,21 @@
 import { DEFAULT_WORLD_SIZE } from "../../shared/game/foundation/constants.js";
 
+type CssPixels = number;
+type DevicePixels = number;
+type ResolutionOptions = { readonly maxDimension?: DevicePixels };
+type ResolutionObserver = { sync(): void; destroy(): void };
+
 // 显示分辨率与逻辑世界分离；仅受实际渲染后端的硬件尺寸上限约束。
-export function canvasBackingSize(cssSize, pixelRatio, maxDimension = Infinity) {
+export function canvasBackingSize(cssSize: CssPixels, pixelRatio: number, maxDimension = Infinity): DevicePixels {
   const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
   return Math.max(1, Math.min(Math.max(DEFAULT_WORLD_SIZE, Math.ceil(cssSize * ratio)), maxDimension));
 }
 
-export function observeCanvasResolution(canvas, { maxDimension = Infinity } = {}) {
+export function observeCanvasResolution(
+  canvas: HTMLCanvasElement, { maxDimension = Infinity }: ResolutionOptions = {},
+): ResolutionObserver {
   let destroyed = false;
-  let densityQuery = null;
+  let densityQuery: MediaQueryList | null = null;
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => sync());
   function sync() {
     if (destroyed || !canvas) return;
@@ -16,8 +23,8 @@ export function observeCanvasResolution(canvas, { maxDimension = Infinity } = {}
     // 隐藏期间不重新分配缓冲；显示后由尺寸观察器校准。
     if (!rect.width || !rect.height) return;
     const style = typeof getComputedStyle === "function" ? getComputedStyle(canvas) : null;
-    const size = rect.width - ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"]
-      .reduce((sum, key) => sum + (Number.parseFloat(style?.[key]) || 0), 0);
+    const size = rect.width - (["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"] as const)
+      .reduce((sum, key) => sum + (Number.parseFloat(style?.[key]!) || 0), 0);
     const backing = canvasBackingSize(size, window.devicePixelRatio, maxDimension);
     if (canvas.width !== backing) canvas.width = backing;
     if (canvas.height !== backing) canvas.height = backing;

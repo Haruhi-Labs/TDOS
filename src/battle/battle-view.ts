@@ -589,7 +589,7 @@ export function createBattleView({
   const hostileSeats = resolvedControlledSeat && relations
     ? relations.enemySeatsOf(resolvedControlledSeat)
     : Object.freeze([]);
-  const alliedSeatSet = new Set<string | undefined>(alliedSeats);
+  const alliedSeatSet = new Set<string | null | undefined>(alliedSeats);
   const hostileSeatSet = new Set(hostileSeats);
 
   const allSideOrder: string[] = [];
@@ -706,7 +706,7 @@ export function createBattleView({
     return resolvedVisibleEnemyIds.has(entityId);
   }
 
-  function isTeamVisibleWithoutFog(seat: string | undefined): boolean {
+  function isTeamVisibleWithoutFog(seat: string | null | undefined): boolean {
     if (revealAll) return true;
     if (!resolvedControlledSeat) return false;
     return seat === resolvedControlledSeat || alliedSeatSet.has(seat);
@@ -744,7 +744,7 @@ export function createBattleView({
     visibleEnemyIds: resolvedVisibleEnemyIds,
     radar: resolvedRadar,
     teamEntry,
-    teamBySeat: (seat: string) => teamEntry(seat)?.team || null,
+    teamBySeat: (seat: string | null) => teamEntry(seat)?.team || null,
     relationOfSeat: (seat: string): Relation => teamEntry(seat)?.relation || "neutral",
     displayColorForSeat: (seat: string) => teamEntry(seat)?.color || "#65d9ff",
     projectileColorForSeat: (seat: string) => projectileColorBySeat.get(seat) || null,
@@ -759,6 +759,7 @@ export function createBattleView({
  * 在共享渲染入口把旧版 frame 参数统一归一化为 BattleView。
  * 旧调用方（单人夹具、专项绘制测试）无需在每个子渲染器里各自维护 A/B 特判。
  */
+export function ensureBattleView(frame: RenderFrame | BattleView | { readonly battleView: BattleView } | null | undefined): BattleView;
 export function ensureBattleView(frame: RenderFrame | BattleView | null | undefined): BattleView {
   if (!frame) {
     return createBattleView({ state: null });

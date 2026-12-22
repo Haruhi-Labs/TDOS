@@ -1,13 +1,18 @@
 // 共享战场命中检测:世界坐标 → 战区/航线把手。纯函数,状态显式传入。
+import type { BattleShip, BattleState } from "../../shared/protocol/battle-state.types.js";
 import { distance } from "../../shared/game/foundation/math.js";
 import { ROUTE_HANDLE_RADIUS } from "./render.js";
 
-export function zoneFromPoint(state, x, y) {
+type Zone = BattleState["zones"][number];
+type RouteHandles = Pick<NonNullable<BattleShip["route"]>, "p1" | "p2">;
+export type RouteHandle = "control" | "end";
+
+export function zoneFromPoint(state: Pick<BattleState, "zones"> | null | undefined, x: number, y: number): Zone | null {
   const zones = state && state.zones ? state.zones : [];
   return zones.find((zone) => x >= zone.x && x < zone.x + zone.width && y >= zone.y && y < zone.y + zone.height) || null;
 }
 
-export function routeHandleAtPoint(route, x, y) {
+export function routeHandleAtPoint(route: RouteHandles | null | undefined, x: number, y: number): RouteHandle | null {
   if (!route) {
     return null;
   }

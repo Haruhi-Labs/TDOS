@@ -1,3 +1,20 @@
+interface ScoutJoystickOptions {
+  readonly button?: HTMLButtonElement | null;
+  readonly onCommit?: (zoneId: number) => boolean | void;
+  readonly formatZone?: (zoneId: number) => string;
+  readonly formatReadout?: (zoneId: number) => string;
+  readonly signal?: AbortSignal;
+  readonly deadZone?: number;
+}
+
+interface ScoutGesture {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  readonly originX: number;
+  readonly originY: number;
+  zoneId: number;
+}
+
 const TAU = Math.PI * 2;
 const OCTANT_ZONES = Object.freeze([6, 9, 8, 7, 4, 1, 2, 3]);
 const OUTER_ZONE_INDEX = new Map(OCTANT_ZONES.map((zoneId, index) => [zoneId, index]));
@@ -7,11 +24,11 @@ const ANGLE_HYSTERESIS = 6 * (Math.PI / 180);
 const MAX_THUMB_TRAVEL = 52;
 const RUBBER_BAND_SIZE = 28;
 
-function normalizedOctant(angle) {
+function normalizedOctant(angle: number): number {
   return ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
 }
 
-function shortestAngleDelta(a, b) {
+function shortestAngleDelta(a: number, b: number): number {
   let delta = (a - b) % TAU;
   if (delta > Math.PI) delta -= TAU;
   if (delta < -Math.PI) delta += TAU;
@@ -19,7 +36,7 @@ function shortestAngleDelta(a, b) {
 }
 
 // 屏幕方向与 3×3 战区一一对应：上=2、右上=3、右=6……中心死区=5。
-export function scoutZoneFromVector(dx, dy, deadZone = DEFAULT_DEAD_ZONE) {
+export function scoutZoneFromVector(dx: number, dy: number, deadZone = DEFAULT_DEAD_ZONE): number {
   const x = Number(dx);
   const y = Number(dy);
   if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(x, y) < Math.max(0, deadZone)) {
@@ -28,13 +45,13 @@ export function scoutZoneFromVector(dx, dy, deadZone = DEFAULT_DEAD_ZONE) {
   return OCTANT_ZONES[normalizedOctant(Math.atan2(y, x))];
 }
 
-function zoneWithHysteresis(dx, dy, previousZone, deadZone) {
+function zoneWithHysteresis(dx: number, dy: number, previousZone: number, deadZone: number): number {
   const distance = Math.hypot(dx, dy);
   if (previousZone !== 5 && distance >= deadZone * CENTER_RETURN_RATIO) {
     const previousIndex = OUTER_ZONE_INDEX.get(previousZone);
     if (Number.isInteger(previousIndex)) {
       const angle = Math.atan2(dy, dx);
-      const centerAngle = previousIndex * (Math.PI / 4);
+      const centerAngle = previousIndex! * (Math.PI / 4);
       if (Math.abs(shortestAngleDelta(angle, centerAngle)) <= Math.PI / 8 + ANGLE_HYSTERESIS) {
         return previousZone;
       }
@@ -43,7 +60,7 @@ function zoneWithHysteresis(dx, dy, previousZone, deadZone) {
   return scoutZoneFromVector(dx, dy, deadZone);
 }
 
-function rubberBandTravel(distance) {
+function rubberBandTravel(distance: number): number {
   if (distance <= MAX_THUMB_TRAVEL) {
     return distance;
   }
@@ -52,7 +69,7 @@ function rubberBandTravel(distance) {
     + (overshoot * RUBBER_BAND_SIZE * 0.48) / (RUBBER_BAND_SIZE + overshoot * 0.48);
 }
 
-function buildJoystickVisual(documentObject) {
+function buildJoystickVisual(documentObject: Document) {
   const visual = documentObject.createElement("div");
   visual.className = "scout-joystick";
   visual.setAttribute("aria-hidden", "true");
@@ -85,11 +102,11 @@ function buildJoystickVisual(documentObject) {
     readout,
     thumb,
     thumbZone,
-    sectors: Array.from(base.querySelectorAll(".scout-joystick-sector")),
+    sectors: Array.from(base.querySelectorAll<HTMLSpanElement>(".scout-joystick-sector")),
   };
 }
 
-function vibrate(navigatorObject, pattern) {
+function vibrate(navigatorObject: Navigator, pattern: number | number[]): void {
   if (typeof navigatorObject?.vibrate === "function") {
     navigatorObject.vibrate(pattern);
   }
@@ -102,7 +119,7 @@ export function createMobileScoutJoystick({
   formatReadout = (zoneId) => `松手释放 · ${formatZone(zoneId)}`,
   signal,
   deadZone = DEFAULT_DEAD_ZONE,
-} = {}) {
+}: ScoutJoystickOptions = {}): { destroy(): void } {
   if (!button || typeof onCommit !== "function") {
     return { destroy() {} };
   }
@@ -115,7 +132,7 @@ export function createMobileScoutJoystick({
   const joystick = buildJoystickVisual(documentObject);
   documentObject.body.append(joystick.visual);
 
-  let gesture = null;
+  let gesture: ScoutGesture | null = null;
   let dismissTimer = 0;
   let swallowTimer = 0;
   let swallowClick = false;
@@ -124,11 +141,11 @@ export function createMobileScoutJoystick({
   const options = { signal: listenerController.signal };
   const moveOptions = { signal: listenerController.signal, passive: false };
 
-  function setLabel(text) {
+  function setLabel(text: string | null) {
     if (label) label.textContent = text;
   }
 
-  function updateSelectedZone(zoneId) {
+  function updateSelectedZone(zoneId: number) {
     if (!gesture || gesture.zoneId === zoneId) {
       return;
     }
@@ -144,7 +161,7 @@ export function createMobileScoutJoystick({
     }
   }
 
-  function updatePointer(clientX, clientY) {
+  function updatePointer(clientX: number, clientY: number) {
     if (!gesture) return;
     const dx = clientX - gesture.originX;
     const dy = clientY - gesture.originY;
@@ -164,8 +181,8 @@ export function createMobileScoutJoystick({
   }
 
   function hideVisual(className = "") {
-    button.classList.remove("scout-aiming");
-    button.setAttribute("aria-pressed", "false");
+    button!.classList.remove("scout-aiming");
+    button!.setAttribute("aria-pressed", "false");
     joystick.visual.classList.remove("is-active");
     joystick.visual.classList.toggle("is-committed", className === "is-committed");
     joystick.visual.classList.toggle("is-rejected", className === "is-rejected");
@@ -177,9 +194,9 @@ export function createMobileScoutJoystick({
     }, 180);
   }
 
-  function releaseCapture(pointerId) {
-    if (typeof button.hasPointerCapture === "function" && button.hasPointerCapture(pointerId)) {
-      button.releasePointerCapture(pointerId);
+  function releaseCapture(pointerId: number) {
+    if (typeof button!.hasPointerCapture === "function" && button!.hasPointerCapture(pointerId)) {
+      button!.releasePointerCapture(pointerId);
     }
   }
 
@@ -191,7 +208,7 @@ export function createMobileScoutJoystick({
     hideVisual();
   }
 
-  function finishGesture(event) {
+  function finishGesture(event: PointerEvent) {
     if (!gesture || event.pointerId !== gesture.pointerId) {
       return;
     }
@@ -199,15 +216,15 @@ export function createMobileScoutJoystick({
     const { zoneId, pointerId, pointerType } = gesture;
     gesture = null;
     releaseCapture(pointerId);
-    const accepted = onCommit(zoneId) !== false;
+    const accepted = onCommit!(zoneId) !== false;
     hideVisual(accepted ? "is-committed" : "is-rejected");
     if (pointerType !== "mouse") {
       vibrate(view.navigator, accepted ? 18 : [12, 22, 12]);
     }
   }
 
-  function handlePointerDown(event) {
-    if (destroyed || gesture || button.disabled || event.button !== 0 || event.isPrimary === false) {
+  function handlePointerDown(event: PointerEvent) {
+    if (destroyed || gesture || button!.disabled || event.button !== 0 || event.isPrimary === false) {
       return;
     }
     event.preventDefault();
@@ -221,11 +238,11 @@ export function createMobileScoutJoystick({
       originY: event.clientY,
       zoneId: 0,
     };
-    if (typeof button.setPointerCapture === "function") {
-      button.setPointerCapture(event.pointerId);
+    if (typeof button!.setPointerCapture === "function") {
+      button!.setPointerCapture(event.pointerId);
     }
-    button.classList.add("scout-aiming");
-    button.setAttribute("aria-pressed", "true");
+    button!.classList.add("scout-aiming");
+    button!.setAttribute("aria-pressed", "true");
     joystick.visual.style.left = `${event.clientX}px`;
     joystick.visual.style.top = `${event.clientY}px`;
     joystick.visual.classList.add("is-active");
@@ -234,30 +251,30 @@ export function createMobileScoutJoystick({
     if (gesture.pointerType !== "mouse") vibrate(view.navigator, 5);
   }
 
-  function handlePointerMove(event) {
+  function handlePointerMove(event: PointerEvent) {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     if (event.cancelable) event.preventDefault();
     updatePointer(event.clientX, event.clientY);
   }
 
-  function handlePointerUp(event) {
+  function handlePointerUp(event: PointerEvent) {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     if (event.cancelable) event.preventDefault();
     finishGesture(event);
   }
 
-  function handleClick(event) {
+  function handleClick(event: MouseEvent) {
     if (swallowClick) {
       swallowClick = false;
       clearTimeout(swallowTimer);
       event.preventDefault();
       return;
     }
-    if (button.disabled || event.detail !== 0) {
+    if (button!.disabled || event.detail !== 0) {
       return;
     }
     // 键盘 Enter / Space 与辅助技术激活没有 pointer 序列，按“直接点击=中央战区”处理。
-    onCommit(5);
+    onCommit!(5);
   }
 
   function destroy() {

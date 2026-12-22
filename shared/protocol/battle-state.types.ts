@@ -11,6 +11,12 @@ type Point = Readonly<{ x: number; y: number }>;
 type ProjectedFields = Readonly<Record<string, unknown>>;
 type Zone = Point & Readonly<{ id: number; row: number; col: number; width: number; height: number }>;
 type PositionedEntity = Point & Readonly<{ id: number; kind: string }>;
+type EsperOrb = Point & Readonly<{ angle: number; orbitRadius: number; radius: number; absorbRadius: number }>;
+type Support = Readonly<{ supporters: readonly string[]; otherworlderReady: boolean; esperOrb: EsperOrb | null }>;
+type Wave = Point & Readonly<{ id: number; emittedAt: number; expiresAt: number; speed: number; width: number }>;
+type TimedEffect = Point & Readonly<{ id: number; radius: number; life: number; maxLife: number }>;
+type BunnyForm = "neutral" | "bless" | "knows" | "encore";
+
 type Aircraft = PositionedEntity & Readonly<{
   angle: number;
   alive: boolean;
@@ -47,11 +53,18 @@ export type BattleShip<Key extends string = string> = Point & Readonly<{
   silenced: boolean;
   stunRemaining: number;
   silenceRemaining: number;
-  heroPowerShock: ProjectedFields;
-  koizumiOrb: ProjectedFields | null;
+  heroPowerShock: Readonly<{
+    active: boolean; controlLocked: boolean; lockRemaining: number; recoveryRemaining: number;
+    speedFactor: number; damageTakenMultiplier: number;
+  }>;
+  koizumiOrb: Readonly<{
+    active: true; phase: "active" | "returning"; activeRemaining: number; angularVelocity: number; cruiseSpeed: number;
+  }> | null;
   knockedBack: boolean;
   haruhiImpactReady: boolean;
-  clawMarks: ProjectedFields;
+  clawMarks: Readonly<{
+    sourceSeat: string | null; stacks: number; required: number; expiresIn: number; color: string;
+  }>;
   nameRevealed: boolean;
   buffs: readonly string[];
   statusEffects: readonly Readonly<{
@@ -63,10 +76,33 @@ export type BattleShip<Key extends string = string> = Point & Readonly<{
     stacks?: number;
     required?: number;
   }>[];
-  bunnyHaruhi?: ProjectedFields;
-  bunnyStageExposure?: ProjectedFields;
+  bunnyHaruhi?: Support & Readonly<{
+    form: BunnyForm;
+    nextForm: BunnyForm;
+    successfulCasts: number;
+    scoutsDisabled: boolean;
+    positiveSuppressed: boolean;
+    immunityRemaining: number;
+    drainRemaining: number;
+    broadcastRemaining: number;
+    blockReason: string | null;
+    canTransform: boolean;
+    enabled: boolean;
+    lockedGear: number | null;
+    broadcasting: boolean;
+    companionId: number | null;
+    companionSpawned: boolean;
+    companion: Readonly<{ alive: boolean; teamSeat: string; convertedRemaining: number }> | null;
+  }>;
+  bunnyStageExposure?: Readonly<{
+    sourceShipId: number | null; phase: string; inside: boolean; controlLocked: boolean;
+    lockRemaining: number; recoveryRemaining: number; entranceRemaining: number;
+  }>;
   entityRole?: string;
-  bunnyCompanion?: ProjectedFields;
+  bunnyCompanion?: Readonly<{
+    ownerShipId: number; ownerSeat: string; convertedRemaining: number;
+    reliableRemaining: number; nextReliableRemaining: number | null;
+  }>;
   bunnyReliable?: ProjectedFields;
   route: Readonly<{ anchorToMain: boolean; p0: Point; p1: Point; p2: Point; t: number }> | null;
 }>;
@@ -86,26 +122,34 @@ export type BattleTeam<Seat extends string = string> = Readonly<{
   color: string;
   splitLevel: number;
   loadout: Readonly<Record<ShipKey, string>>;
-  bunnyStage?: ProjectedFields | null;
+  bunnyStage?: (Point & Readonly<{ sourceShipId: number; seat: Seat; radius: number }>) | null;
   energy: number;
   maxEnergy: number;
   hullRatio: number;
   future1096Form: "A" | "B" | null;
-  haruhiFlagship: ProjectedFields;
-  koizumiBarrier: ProjectedFields | null;
-  shamisenHunt: ProjectedFields;
+  haruhiFlagship: Support & Readonly<{ boostActive: boolean }>;
+  koizumiBarrier: (Point & Readonly<{
+    radius: number; active: boolean; remainingHits: number; maxHits: number;
+    disabledRemaining: number; recoveryProgress: number; recoveryAge: number;
+  }>) | null;
+  shamisenHunt: Readonly<{ targetId: number | null; sequence: number; damageMultiplier: number }>;
   skillsDisabled: boolean;
   autoScout: Readonly<{ enabled: boolean; zoneId: number }>;
   cooldowns: Readonly<Record<"scout" | "flagship" | "sub1" | "sub2", number>>;
   visibleEnemyIds: readonly number[];
   radarSweep: RadarSweep | null;
-  visionWaves: readonly ProjectedFields[];
-  koizumiImpactWaves: readonly ProjectedFields[];
+  visionWaves: readonly Wave[];
+  koizumiImpactWaves: readonly (Wave & { readonly kind: "koizumi" })[];
   ships: { readonly [Key in ShipKey]: BattleShip<Key> };
   extraShips: readonly BattleShip[];
   scouts: readonly Aircraft[];
   wingmen: readonly (Aircraft & Readonly<{ hp: number; maxHp: number }>)[];
-  beams: readonly ProjectedFields[];
+  beams: readonly Readonly<{
+    id: number; shipKey: ShipKey; phase: "charge" | "fire" | "cancel";
+    x1: number; y1: number; x2: number; y2: number;
+    progress: number; color: string; life: number; maxLife: number;
+    blockedByBarrier: boolean; barrierTeamSeat: string | null;
+  }>[];
 }>;
 
 type BattleProjection<Seat extends string> = Readonly<{
@@ -127,9 +171,17 @@ type BattleProjection<Seat extends string> = Readonly<{
     visualKind: string;
   }>)[];
   bursts: readonly (PositionedEntity & Readonly<{ color: string; radius: number; life: number }>)[];
-  haruhiHeroPowerEffects: readonly ProjectedFields[];
-  shamisenHuntKillEffects: readonly ProjectedFields[];
-  koizumiBarrierImpacts: readonly ProjectedFields[];
+  haruhiHeroPowerEffects: readonly (TimedEffect & Readonly<{
+    teamSeat: Seat; casterShipId: number; phase: "charge" | "shock"; progress: number;
+    hitShipIds: readonly number[]; destroyedAircraftIds: readonly number[];
+  }>)[];
+  shamisenHuntKillEffects: readonly (TimedEffect & Readonly<{
+    hunterSeat: Seat; targetId: number; seed: number;
+  }>)[];
+  koizumiBarrierImpacts: readonly (TimedEffect & Readonly<{
+    kind: string; ramKind: string | null; teamSeat: Seat | null; sourceSeat: Seat | null;
+    centerX: number; centerY: number; angle: number; normalX: number; normalY: number;
+  }>)[];
   floatingTexts: readonly (PositionedEntity & Readonly<{
     text: string;
     textKey: string | null;

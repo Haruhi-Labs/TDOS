@@ -2,14 +2,40 @@ import { clamp, lerp, shortestAngleDelta } from "../../shared/game/foundation/ma
 import { resolveStateSeatOrder, teamBySeatStrict } from "./battle-view.js";
 import { interpolateStatusEffects } from "./status-effect-timing.js";
 
-function clonePoint(point) {
+import type {
+  BattleOutcome, BattleShip, BattleState, BattleTeam, LegacySeat,
+} from "../../shared/protocol/battle-state.types.js";
+
+type Seconds = number;
+type Ratio = number;
+type Route = BattleShip["route"];
+type Point = NonNullable<Route>["p0"];
+type Projectile = BattleState["projectiles"][number];
+type Aircraft = BattleTeam["scouts"][number] & { readonly hp?: number };
+type Beam = BattleTeam["beams"][number];
+type HeroPower = BattleState["haruhiHeroPowerEffects"][number];
+type Wave = BattleTeam["visionWaves"][number] | BattleTeam["koizumiImpactWaves"][number];
+type Visual = Readonly<{
+  id: number;
+  life: Seconds;
+  maxLife?: Seconds;
+  progress?: Ratio;
+  kind?: string;
+  phase?: string;
+  radius?: number;
+}>;
+type Team = BattleTeam & { readonly sideId?: string };
+type Snapshot = BattleState & { readonly winnerSeat?: LegacySeat | null; readonly outcome?: BattleOutcome | null };
+type Timing = { readonly spanSeconds?: Seconds };
+
+function clonePoint(point: Point | null | undefined) {
   if (!point) {
     return { x: 0, y: 0 };
   }
   return { x: point.x, y: point.y };
 }
 
-export function cloneRoute(route) {
+export function cloneRoute(route: Route | undefined) {
   if (!route) {
     return null;
   }
@@ -22,7 +48,7 @@ export function cloneRoute(route) {
   };
 }
 
-function interpolateRoute(previous, current, ratio) {
+function interpolateRoute(previous: Route, current: Route, ratio: Ratio): Route {
   if (!previous && !current) {
     return null;
   }
@@ -59,7 +85,7 @@ function interpolateRoute(previous, current, ratio) {
   };
 }
 
-function interpolateShip(previous, current, ratio) {
+function interpolateShip<Key extends string>(previous: BattleShip<Key>, current: BattleShip<Key>, ratio: Ratio): BattleShip<Key> {
   if (!previous || !current) {
     return current || previous || null;
   }
@@ -95,9 +121,11 @@ function interpolateShip(previous, current, ratio) {
   };
 }
 
-function interpolateShipList(previousList, currentList, ratio) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateShipList(
+  previousList: readonly BattleShip[], currentList: readonly BattleShip[], ratio: Ratio,
+): BattleShip[] {
+  const previousItems: readonly BattleShip[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly BattleShip[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((ship) => [ship.id, ship]));
   return currentItems.map((ship) => {
     const previous = previousById.get(ship.id);
@@ -105,9 +133,11 @@ function interpolateShipList(previousList, currentList, ratio) {
   });
 }
 
-function interpolateUnitList(previousList, currentList, ratio) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateUnitList<Unit extends Aircraft>(
+  previousList: readonly Unit[], currentList: readonly Unit[], ratio: Ratio,
+): Unit[] {
+  const previousItems: readonly Unit[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly Unit[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
 
   return currentItems.map((current) => {
@@ -134,19 +164,21 @@ function interpolateUnitList(previousList, currentList, ratio) {
 
 // 视觉对象按显示时钟自然结束，不能因为后一快照已删除就提前消失。
 // 这里只生成显示副本；消失的弹体不保留，避免命中后出现幽灵弹。
-export function advanceVisualEffect(effect, deltaSeconds) {
+export function advanceVisualEffect<Effect extends Visual>(effect: Effect, deltaSeconds: Seconds): Effect {
   const life = Math.max(0, (Number(effect.life) || 0) - deltaSeconds);
   return {
     ...effect,
     life,
     ...(Number.isFinite(effect.progress) ? {
-      progress: clamp(effect.progress + deltaSeconds / Math.max(0.001, Number(effect.maxLife) || 1), 0, 1),
+      progress: clamp(effect.progress! + deltaSeconds / Math.max(0.001, Number(effect.maxLife) || 1), 0, 1),
     } : {}),
-    ...(effect.kind === "burst" ? { radius: effect.radius + 60 * deltaSeconds } : {}),
+    ...(effect.kind === "burst" ? { radius: effect.radius! + 60 * deltaSeconds } : {}),
   };
 }
 
-function retainFadingVisuals(previousItems, currentItems, elapsedSeconds) {
+function retainFadingVisuals<Effect extends Visual>(
+  previousItems: readonly Effect[], currentItems: readonly Effect[], elapsedSeconds: Seconds,
+): Effect[] {
   const currentIds = new Set(currentItems.map((item) => item.id));
   // 被删除的蓄力可能已取消或进入释放阶段，不能补成仍在施法。
   const fading = previousItems.filter((item) => item.phase !== "charge" && !currentIds.has(item.id))
@@ -155,15 +187,17 @@ function retainFadingVisuals(previousItems, currentItems, elapsedSeconds) {
   return [...currentItems, ...fading];
 }
 
-function retainExpiringWaves(previousList, currentList, elapsed) {
+function retainExpiringWaves<Front extends Wave>(previousList: readonly Front[], currentList: readonly Front[], elapsed: Seconds): Front[] {
   const current = currentList || [];
   const ids = new Set(current.map((wave) => wave.id));
   return [...current, ...(previousList || []).filter((wave) => !ids.has(wave.id) && wave.expiresAt > elapsed)];
 }
 
-function interpolateBeamList(previousList, currentList, ratio, spanSeconds) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateBeamList(
+  previousList: readonly Beam[], currentList: readonly Beam[], ratio: Ratio, spanSeconds: Seconds,
+): Beam[] {
+  const previousItems: readonly Beam[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly Beam[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
 
   const items = currentItems.map((current) => {
@@ -193,7 +227,7 @@ function interpolateBeamList(previousList, currentList, ratio, spanSeconds) {
 
 // 子弹是恒速直线弹道；新生子弹要从当前快照位置沿弹道回退，
 // 避免在前后状态只有一端存在时冻结一整个插值区间。
-export function advanceProjectile(projectile, deltaSeconds) {
+export function advanceProjectile(projectile: Projectile, deltaSeconds: Seconds): Projectile {
   const speed = Number(projectile.speed) || 0;
   const dx = projectile.targetX - projectile.x;
   const dy = projectile.targetY - projectile.y;
@@ -209,9 +243,11 @@ export function advanceProjectile(projectile, deltaSeconds) {
   };
 }
 
-function interpolateProjectileList(previousList, currentList, ratio, spanSeconds) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateProjectileList(
+  previousList: readonly Projectile[], currentList: readonly Projectile[], ratio: Ratio, spanSeconds: Seconds,
+): Projectile[] {
+  const previousItems: readonly Projectile[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly Projectile[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
 
   return currentItems.map((current) => {
@@ -227,9 +263,11 @@ function interpolateProjectileList(previousList, currentList, ratio, spanSeconds
   });
 }
 
-function interpolateVisualList(previousList, currentList, ratio, spanSeconds) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateVisualList<Effect extends Visual & Point>(
+  previousList: readonly Effect[], currentList: readonly Effect[], ratio: Ratio, spanSeconds: Seconds,
+): Effect[] {
+  const previousItems: readonly Effect[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly Effect[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
 
   const items = currentItems.map((current) => {
@@ -252,9 +290,11 @@ function interpolateVisualList(previousList, currentList, ratio, spanSeconds) {
   return retainFadingVisuals(previousItems, items, spanSeconds * ratio);
 }
 
-function interpolateHaruhiHeroPowerList(previousList, currentList, ratio, spanSeconds) {
-  const previousItems = Array.isArray(previousList) ? previousList : [];
-  const currentItems = Array.isArray(currentList) ? currentList : [];
+function interpolateHaruhiHeroPowerList(
+  previousList: readonly HeroPower[], currentList: readonly HeroPower[], ratio: Ratio, spanSeconds: Seconds,
+): HeroPower[] {
+  const previousItems: readonly HeroPower[] = Array.isArray(previousList) ? previousList : [];
+  const currentItems: readonly HeroPower[] = Array.isArray(currentList) ? currentList : [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
   const items = currentItems.map((current) => {
     const previous = previousById.get(current.id);
@@ -273,7 +313,9 @@ function interpolateHaruhiHeroPowerList(previousList, currentList, ratio, spanSe
   return retainFadingVisuals(previousItems, items, spanSeconds * ratio);
 }
 
-function interpolateTeam(previous, current, ratio, spanSeconds, elapsed) {
+function interpolateTeam(
+  previous: Team | null, current: Team | null, ratio: Ratio, spanSeconds: Seconds, elapsed: Seconds,
+): Team | null {
   if (!current) {
     return null;
   }
@@ -358,7 +400,16 @@ function interpolateTeam(previous, current, ratio, spanSeconds, elapsed) {
 
 // 仅生成显示状态。离散规则字段始终采用当前权威帧，位置、角度、生命和视觉寿命
 // 才在前后帧之间过渡，调用方不得把返回值写回仿真。
-export function interpolateBattleState(previousState, currentState, ratio, { spanSeconds = 0 } = {}) {
+export function interpolateBattleState(
+  previousState: Snapshot | null | undefined, currentState: Snapshot, ratio: Ratio, timing?: Timing,
+): BattleState;
+export function interpolateBattleState(
+  previousState: Snapshot | null | undefined, currentState: Snapshot | null | undefined, ratio: Ratio, timing?: Timing,
+): BattleState | null;
+export function interpolateBattleState(
+  previousState: Snapshot | null | undefined, currentState: Snapshot | null | undefined,
+  ratio: Ratio, { spanSeconds = 0 }: Timing = {},
+): (Omit<Snapshot, "teams"> & { readonly teams: Readonly<Record<string, Team>> }) | null {
   if (!previousState || !currentState) {
     return currentState || previousState || null;
   }
@@ -366,7 +417,7 @@ export function interpolateBattleState(previousState, currentState, ratio, { spa
   const safeSpanSeconds = Math.max(0, Number(spanSeconds) || 0);
   const elapsed = lerp(previousState.elapsed, currentState.elapsed, safeRatio);
   const seatOrder = resolveStateSeatOrder(currentState);
-  const teams = {};
+  const teams: Record<string, Team> = {};
   for (const seat of seatOrder) {
     teams[seat] = interpolateTeam(
       teamBySeatStrict(previousState, seat),
@@ -374,7 +425,7 @@ export function interpolateBattleState(previousState, currentState, ratio, { spa
       safeRatio,
       safeSpanSeconds,
       elapsed,
-    );
+    )!;
   }
   return {
     ...currentState,
