@@ -1,3 +1,8 @@
+import type { BattleState, BattleShip } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext } from "../render.types.js";
+
+type HeroPower = BattleState["haruhiHeroPowerEffects"][number];
+
 const TAU = Math.PI * 2;
 
 const HERO_POWER_COLORS = Object.freeze({
@@ -8,21 +13,21 @@ const HERO_POWER_COLORS = Object.freeze({
   shadow: "#17214b",
 });
 
-function clamp01(value) {
+function clamp01(value: number) {
   return Math.max(0, Math.min(1, Number(value) || 0));
 }
 
-function easeOutCubic(value) {
+function easeOutCubic(value: number) {
   const inverse = 1 - clamp01(value);
   return 1 - inverse * inverse * inverse;
 }
 
-function traceCircle(ctx, radius) {
+function traceCircle(ctx: BattleContext, radius: number) {
   ctx.beginPath();
   ctx.arc(0, 0, Math.max(0.1, radius), 0, TAU);
 }
 
-function drawCharge(ctx, effect) {
+function drawCharge(ctx: BattleContext, effect: HeroPower) {
   const progress = clamp01(effect.progress);
   const pulse = 0.5 + Math.sin(progress * Math.PI * 9) * 0.5;
   const gatherRadius = 58 - progress * 37;
@@ -86,7 +91,7 @@ function drawCharge(ctx, effect) {
   ctx.restore();
 }
 
-function drawShock(ctx, effect) {
+function drawShock(ctx: BattleContext, effect: HeroPower) {
   const progress = clamp01(effect.progress);
   const expansion = easeOutCubic(progress);
   const radius = Math.max(1, Number(effect.radius) || 1) * expansion;
@@ -143,7 +148,7 @@ function drawShock(ctx, effect) {
   ctx.restore();
 }
 
-export function drawHaruhiHeroPowerEffects(ctx, effects, isVisible = () => true) {
+export function drawHaruhiHeroPowerEffects(ctx: BattleContext, effects: readonly HeroPower[], isVisible: (effect: HeroPower) => boolean = () => true) {
   for (const effect of Array.isArray(effects) ? effects : []) {
     if (!effect || !isVisible(effect)) continue;
     if (effect.phase === "charge") {
@@ -154,7 +159,7 @@ export function drawHaruhiHeroPowerEffects(ctx, effects, isVisible = () => true)
   }
 }
 
-export function drawHaruhiHeroPowerShockIndicator(ctx, ship) {
+export function drawHaruhiHeroPowerShockIndicator(ctx: BattleContext, ship: BattleShip) {
   const shock = ship?.heroPowerShock;
   if (!ship?.alive || !shock?.active) return;
 

@@ -1,3 +1,12 @@
+import type { RadarSweep } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext, BattleFrame, MinimapRect } from "../render.types.js";
+import type { BattleRadar, BattleView } from "../battle-view.js";
+
+type Contact = BattleRadar["contacts"][number];
+type RadarFrame = (BattleFrame & { readonly radarSweepOnly?: false }) | (Omit<BattleFrame, "radar"> & {
+  readonly radarSweepOnly: true; readonly battleView: BattleView; readonly radar: RadarSweep;
+});
+
 import { DEFAULT_WORLD_SIZE } from "../../../shared/game/foundation/constants.js";
 import { clamp } from "../../../shared/game/foundation/math.js";
 import { characterShortName } from "../../i18n.js";
@@ -6,7 +15,7 @@ import { ensureBattleView } from "../battle-view.js";
 const TAU = Math.PI * 2;
 const LOGICAL = DEFAULT_WORLD_SIZE;
 
-export function radarAngleAt(radar, elapsed) {
+export function radarAngleAt(radar: RadarSweep, elapsed: number) {
   const sampledAt = Number(radar?.sampledAt) || 0;
   const angularVelocity = Number(radar?.angularVelocity) || 0;
   // 显示状态通常落后于最新权威采样一小段时间。这里必须允许负时间差，才能把
@@ -14,7 +23,7 @@ export function radarAngleAt(radar, elapsed) {
   return (Number(radar?.angle) || 0) + angularVelocity * ((Number(elapsed) || 0) - sampledAt);
 }
 
-function rayToRectEdge(x, y, angle, left, top, right, bottom) {
+function rayToRectEdge(x: number, y: number, angle: number, left: number, top: number, right: number, bottom: number) {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const candidates = [];
@@ -29,7 +38,7 @@ function rayToRectEdge(x, y, angle, left, top, right, bottom) {
   };
 }
 
-function radarContactAlpha(contact, elapsed) {
+function radarContactAlpha(contact: Contact, elapsed: number) {
   const detectedAt = Number(contact.detectedAt) || 0;
   const expiresAt = Number(contact.expiresAt) || detectedAt;
   if (elapsed < detectedAt || elapsed >= expiresAt) {
@@ -41,7 +50,7 @@ function radarContactAlpha(contact, elapsed) {
   return fadeIn * fadeOut;
 }
 
-function traceWaterRipple(ctx, x, y, radiusX, radiusY, rotation, phase) {
+function traceWaterRipple(ctx: BattleContext, x: number, y: number, radiusX: number, radiusY: number, rotation: number, phase: number) {
   const cosR = Math.cos(rotation);
   const sinR = Math.sin(rotation);
   ctx.beginPath();
@@ -59,7 +68,7 @@ function traceWaterRipple(ctx, x, y, radiusX, radiusY, rotation, phase) {
   ctx.closePath();
 }
 
-function drawRadarDisturbance(ctx, contact, elapsed, alpha) {
+function drawRadarDisturbance(ctx: BattleContext, contact: Contact, elapsed: number, alpha: number) {
   const age = Math.max(0, elapsed - (Number(contact.detectedAt) || 0));
   const uncertainty = clamp(Number(contact.uncertainty) || 40, 18, 220);
   const clarity = clamp(Number(contact.clarity) || 0.2, 0, 1);
@@ -98,7 +107,7 @@ function drawRadarDisturbance(ctx, contact, elapsed, alpha) {
   ctx.restore();
 }
 
-function traceRadarGhostHull(ctx, scale = 1) {
+function traceRadarGhostHull(ctx: BattleContext, scale = 1) {
   ctx.beginPath();
   ctx.moveTo(15 * scale, 0);
   ctx.lineTo(-12 * scale, -8 * scale);
@@ -107,7 +116,7 @@ function traceRadarGhostHull(ctx, scale = 1) {
   ctx.closePath();
 }
 
-function drawRadarAfterimage(ctx, contact, elapsed, alpha) {
+function drawRadarAfterimage(ctx: BattleContext, contact: Contact, elapsed: number, alpha: number) {
   const age = Math.max(0, elapsed - (Number(contact.detectedAt) || 0));
   const clarity = clamp(Number(contact.clarity) || 0.55, 0, 1);
   const uncertainty = clamp(Number(contact.uncertainty) || 24, 10, 140);
@@ -163,7 +172,7 @@ function drawRadarAfterimage(ctx, contact, elapsed, alpha) {
 
 // 玩家雷达消费私有消息头 radar；观战只消费各舰队公开 radarSweep。
 // 私有回波不进入观战，也不跨队友合并或参与 visibleEnemyIds。
-export function drawYukiRadar(ctx, frame) {
+export function drawYukiRadar(ctx: BattleContext, frame: RadarFrame) {
   const battleView = ensureBattleView(frame);
   const state = battleView.state;
   const spectating = Boolean(frame?.radarSweepOnly ? false : battleView.spectating);
@@ -183,7 +192,7 @@ export function drawYukiRadar(ctx, frame) {
     return;
   }
   const sourceTeam = frame?.radarSweepOnly ? frame.ownTeam : battleView.controlledTeam;
-  const radar = frame?.radarSweepOnly ? frame.radar : battleView.radar;
+  const radar: (RadarSweep & Partial<BattleRadar>) | null = frame?.radarSweepOnly ? frame.radar : battleView.radar;
   if (!state || state.phase === "finished" || !radar?.active || !sourceTeam?.ships?.main?.alive) {
     return;
   }
@@ -298,7 +307,7 @@ export function drawYukiRadar(ctx, frame) {
 
 // 移动端镜头一次只覆盖局部战场，因此在小地图保留克制的雷达扫线与回波。
 // 小地图只把矩形映射交给雷达模块；私有几何与回波淡出逻辑不向通用渲染层泄漏。
-export function drawYukiRadarMinimap(ctx, frame, rect) {
+export function drawYukiRadarMinimap(ctx: BattleContext, frame: BattleFrame, rect: MinimapRect) {
   const battleView = ensureBattleView(frame);
   const state = battleView.state;
   const ownTeam = battleView.controlledTeam;

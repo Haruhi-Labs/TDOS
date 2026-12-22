@@ -1,21 +1,36 @@
+import type { BattleShip } from "../shared/protocol/battle-state.types.js";
+import type { BattleContext } from "./battle/render.types.js";
+
+type Ship = Pick<BattleShip, "id" | "key" | "alive" | "x" | "y" | "radius">;
+type Group = Readonly<{
+  seat: string;
+  ships: readonly Ship[];
+  color: string;
+  isVisible?: (ship: Ship) => boolean;
+}>;
+export interface DestructionEffects {
+  shipStates: Map<string, { alive: boolean }>;
+  bursts: { x: number; y: number; radius: number; color: string; seed: number; startedAt: number }[];
+}
+
 const EFFECT_DURATION_MS = 900;
 const PARTICLE_COUNT = 18;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
-function finiteOr(value, fallback) {
+function finiteOr(value: number, fallback: number) {
   return Number.isFinite(value) ? value : fallback;
 }
 
-function hash01(seed) {
+function hash01(seed: number) {
   const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return value - Math.floor(value);
 }
 
-function shipIdentity(group, ship, index) {
+function shipIdentity(group: Group, ship: Ship, index: number) {
   return `${group.seat || "?"}:${ship.id ?? ship.key ?? index}`;
 }
 
-function spawnEffect(effects, ship, color, identity, nowMs) {
+function spawnEffect(effects: DestructionEffects, ship: Ship, color: string, identity: string, nowMs: number) {
   const numericId = Number(ship.id);
   const identitySeed = Array.from(identity).reduce((sum, char) => sum + char.charCodeAt(0), 0);
   effects.bursts.push({
@@ -28,14 +43,14 @@ function spawnEffect(effects, ship, color, identity, nowMs) {
   });
 }
 
-export function createShipDestructionEffects() {
+export function createShipDestructionEffects(): DestructionEffects {
   return {
     shipStates: new Map(),
     bursts: [],
   };
 }
 
-export function resetShipDestructionEffects(effects) {
+export function resetShipDestructionEffects(effects: DestructionEffects | null | undefined) {
   if (!effects) {
     return;
   }
@@ -44,13 +59,13 @@ export function resetShipDestructionEffects(effects) {
 }
 
 // 每帧同步可见舰船状态；只在“上一帧存活、本帧击毁”时生成一次动画。
-export function syncShipDestructionEffects(effects, groups, nowMs = performance.now()) {
+export function syncShipDestructionEffects(effects: DestructionEffects | null | undefined, groups: readonly Group[], nowMs = performance.now()) {
   if (!effects) {
     return;
   }
 
   for (const group of groups || []) {
-    const ships = Array.isArray(group.ships) ? group.ships : [];
+    const ships: readonly Ship[] = Array.isArray(group.ships) ? group.ships : [];
     for (let index = 0; index < ships.length; index += 1) {
       const ship = ships[index];
       if (!ship) {
@@ -72,7 +87,7 @@ export function syncShipDestructionEffects(effects, groups, nowMs = performance.
   effects.bursts = effects.bursts.filter((burst) => nowMs - burst.startedAt < EFFECT_DURATION_MS);
 }
 
-export function drawShipDestructionEffects(ctx, effects, nowMs = performance.now()) {
+export function drawShipDestructionEffects(ctx: BattleContext, effects: DestructionEffects | null | undefined, nowMs = performance.now()) {
   if (!ctx || !effects) {
     return;
   }

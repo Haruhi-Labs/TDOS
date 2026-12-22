@@ -1,10 +1,28 @@
+import type { BattleShip, LegacyBattleState, LegacySeat } from "../../shared/protocol/battle-state.types.js";
+import type { BattleRadar } from "./battle-view.js";
+import type { BattleContext, BattleFrame } from "./render.types.js";
+
+type FixtureFields<Value> = Value extends object
+  ? { -readonly [Key in keyof Value]?: FixtureFields<Value[Key]> }
+  : Value;
+
+type FixtureTeam = FixtureFields<LegacyBattleState["teams"][LegacySeat]> & {
+  ships: LegacyBattleState["teams"][LegacySeat]["ships"];
+  haruhiFlagship: FixtureFields<LegacyBattleState["teams"][LegacySeat]["haruhiFlagship"]>;
+};
+
+type FixtureState = Omit<FixtureFields<LegacyBattleState>, "teams" | "projectiles"> & {
+  teams: Record<LegacySeat, FixtureTeam>;
+  projectiles: (Partial<LegacyBattleState["projectiles"][number]> | ReturnType<typeof projectile>)[];
+};
+
 import { MatchSimulation } from "../../shared/game-core.js";
 import { drawBattleWorld } from "./render.js";
 import { createShipDestructionEffects } from "../ship-destruction-effects.js";
 
 export const VISUAL_FIXTURE_TIME = 12.4;
 
-function setShip(ship, options) {
+function setShip(ship: BattleShip, options: FixtureFields<BattleShip>) {
   Object.assign(ship, {
     alive: true,
     attached: false,
@@ -13,7 +31,7 @@ function setShip(ship, options) {
   });
 }
 
-function projectile(id, teamSeat, x, y, targetX, targetY, visualKind = null) {
+function projectile(id: number, teamSeat: LegacySeat, x: number, y: number, targetX: number, targetY: number, visualKind: string | null = null) {
   return {
     id,
     alive: true,
@@ -38,7 +56,7 @@ export function createNativeBattleVisualFixture() {
       B: { main: "haruhi", sub1: "future1096", sub2: "shamisen" },
     },
   });
-  const state = simulation.serializeState();
+  const state = simulation.serializeState() as FixtureState;
   state.elapsed = VISUAL_FIXTURE_TIME;
   // 画面夹具只配置展示时间，不改权威时钟；扫线采样时间也属于展示样本。
   for (const team of Object.values(state.teams)) {
@@ -227,8 +245,8 @@ export function createNativeBattleVisualFixture() {
     },
   ];
 
-  const radar = {
-    ...simulation.serializeRadarForSeat("A"),
+  const radar: FixtureFields<BattleRadar> = {
+    ...simulation.serializeRadarForSeat("A") as BattleRadar,
     angle: -0.8,
     sampledAt: VISUAL_FIXTURE_TIME,
     contacts: [
@@ -262,7 +280,9 @@ export function createNativeBattleVisualFixture() {
     ],
   };
 
-  const frame = {
+  const frame: Omit<BattleFrame, "state" | "ownTeam" | "enemyTeam" | "radar"> & {
+    state: FixtureState; ownTeam: FixtureTeam; enemyTeam: FixtureTeam; radar: FixtureFields<BattleRadar>;
+  } = {
     state,
     ownTeam: teamA,
     enemyTeam: teamB,
@@ -286,8 +306,8 @@ export function createNativeBattleVisualFixture() {
   return { state, frame };
 }
 
-export function renderNativeBattleVisualFixture(ctx) {
+export function renderNativeBattleVisualFixture(ctx: BattleContext) {
   const fixture = createNativeBattleVisualFixture();
-  drawBattleWorld(ctx, fixture.frame);
+  drawBattleWorld(ctx, fixture.frame as BattleFrame);
   return fixture;
 }

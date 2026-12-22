@@ -2,7 +2,22 @@ import { STATUS_EFFECT_DEFS } from "../../shared/game/projection/status-effect-d
 import { t } from "../i18n.js";
 import "./status-effects.css";
 
-const icons = {
+import type { BattleShip } from "../../shared/protocol/battle-state.types.js";
+
+type StatusEffect = BattleShip["statusEffects"][number];
+type StatusShip = Pick<BattleShip, "alive" | "statusEffects">;
+interface StatusCard {
+  readonly tone: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly persistent: string;
+  readonly readout: string;
+  readonly progress: number;
+  readonly stacks: number;
+}
+
+const icons: Readonly<Partial<Record<string, string>>> = {
   shield: '<path d="M12 3 5 6v5c0 5 7 9 7 9s7-4 7-9V6Z"/><path d="m9 11 2 2 4-4"/>',
   broken_shield: '<path d="m12 3-7 3v5c0 5 7 9 7 9s7-4 7-9V6Z"/><path d="m12 5-3 6 5 2-3 6"/>',
   blade: '<path d="m16 3 5 0 0 5-12 12-5-5Z M3 21l4-4 M3 13l8 8"/>',
@@ -23,12 +38,12 @@ const icons = {
   target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v5 M12 18v5 M1 12h5 M18 12h5"/>',
   eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/>',
 };
-const rows = new WeakMap();
-const details = new WeakMap();
+const rows = new WeakMap<HTMLElement, Map<string, HTMLButtonElement>>();
+const details = new WeakMap<HTMLButtonElement, StatusCard>();
 let nextTooltipId = 0;
 
-export function statusEffectPresentation(effect) {
-  const definition = STATUS_EFFECT_DEFS[effect.id];
+export function statusEffectPresentation(effect: StatusEffect): StatusCard | null {
+  const definition = STATUS_EFFECT_DEFS[effect.id as keyof typeof STATUS_EFFECT_DEFS];
   if (!definition) return null;
   const remaining = effect.remaining === null ? null : Math.max(0, Number(effect.remaining) || 0);
   if (remaining !== null && remaining <= 0) return null;
@@ -37,17 +52,17 @@ export function statusEffectPresentation(effect) {
     ? effect.id === "barrier" ? t("剩余{stacks}/{required}次", parameters) : t(definition.persistent)
     : t("剩余{seconds}秒", { seconds: remaining.toFixed(1) });
   const progress = remaining === null
-    ? effect.id === "barrier" ? effect.stacks / Math.max(1, effect.required) : 1
+    ? effect.id === "barrier" ? effect.stacks! / Math.max(1, effect.required!) : 1
     : remaining / Math.max(0.001, Number(effect.duration) || remaining);
   return { ...definition, name: t(definition.name), description: t(definition.description, parameters), readout, progress: Math.max(0, Math.min(1, progress)), stacks: effect.stacks || 0 };
 }
 
 // 按稳定状态 ID 复用节点。倒计时、叠层与续期不会打断正在阅读的浮层或键盘焦点。
-export function renderStatusEffects(container, ship) {
+export function renderStatusEffects(container: HTMLElement | null | undefined, ship: StatusShip | null | undefined): void {
   if (!container) return;
   let buttons = rows.get(container);
   if (!buttons) { buttons = new Map(); rows.set(container, buttons); }
-  const active = new Set();
+  const active = new Set<string>();
   for (const effect of ship?.alive ? ship.statusEffects || [] : []) {
     const info = statusEffectPresentation(effect);
     if (!info || active.has(effect.id)) continue;
@@ -65,8 +80,8 @@ export function renderStatusEffects(container, ship) {
     }
     details.set(button, info);
     button.setAttribute("aria-label", `${info.name} · ${t(info.tone === "positive" ? "增益" : "减益")} · ${info.readout}`);
-    button.querySelector(".status-effect-progress").style.strokeDashoffset = String((1 - info.progress) * 100);
-    const stack = button.querySelector(".status-effect-stack");
+    button.querySelector<SVGCircleElement>(".status-effect-progress")!.style.strokeDashoffset = String((1 - info.progress) * 100);
+    const stack: { hidden: boolean; textContent: string | number | null } = button.querySelector<HTMLElement>(".status-effect-stack")!;
     stack.hidden = !info.stacks;
     stack.textContent = info.stacks || "";
   }
@@ -77,7 +92,7 @@ export function renderStatusEffects(container, ship) {
   }
 }
 
-export function createStatusEffectTooltip(root) {
+export function createStatusEffectTooltip(root: HTMLElement): { hide(): void; destroy(): void } {
   const id = `status-effect-tooltip-${++nextTooltipId}`;
   const tooltip = document.createElement("aside");
   tooltip.id = id;
@@ -89,7 +104,7 @@ export function createStatusEffectTooltip(root) {
   root.append(tooltip);
   const abort = new AbortController();
   const options = { signal: abort.signal };
-  let trigger = null, pinned = false, timer = 0, frame = 0, lastUpdate = 0;
+  let trigger: HTMLButtonElement | null = null, pinned = false, timer = 0, frame = 0, lastUpdate = 0;
   function hide() {
     clearTimeout(timer);
     cancelAnimationFrame(frame);
@@ -102,10 +117,10 @@ export function createStatusEffectTooltip(root) {
   }
   function refresh() {
     if (!trigger?.isConnected || !trigger.getClientRects().length || !details.has(trigger)) { hide(); return; }
-    const info = details.get(trigger);
+    const info = details.get(trigger)!;
     tooltip.dataset.tone = info.tone;
     for (const [selector, text] of [["strong", info.name], ["span", t(info.tone === "positive" ? "增益" : "减益")], ["p", info.description], ["small", info.readout]]) {
-      const node = tooltip.querySelector(selector);
+      const node = tooltip.querySelector(selector)!;
       if (node.textContent !== text) node.textContent = text;
     }
     const anchor = trigger.getBoundingClientRect();
@@ -115,11 +130,11 @@ export function createStatusEffectTooltip(root) {
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${Math.max(8, top)}px`;
   }
-  function tick(now) {
+  function tick(now: DOMHighResTimeStamp) {
     if (now - lastUpdate > 80) { lastUpdate = now; refresh(); }
     if (trigger) frame = requestAnimationFrame(tick);
   }
-  function show(button, pin = false) {
+  function show(button: HTMLButtonElement, pin = false) {
     clearTimeout(timer);
     if (!details.has(button)) return;
     if (trigger !== button) trigger?.removeAttribute("aria-describedby");
@@ -131,17 +146,17 @@ export function createStatusEffectTooltip(root) {
     if (trigger && tooltip.showPopover && !tooltip.matches(":popover-open")) { tooltip.showPopover(); refresh(); }
     if (trigger && !frame) frame = requestAnimationFrame(tick);
   }
-  const buttonAt = (event) => event.target.closest?.(".status-effect");
+  const buttonAt = (event: Event) => (event.target as Element).closest?.<HTMLButtonElement>(".status-effect");
   const delayHide = () => { if (!pinned) { clearTimeout(timer); timer = setTimeout(hide, 100); } };
   root.addEventListener("pointerover", (event) => {
     const button = buttonAt(event);
-    if (!button || button.contains(event.relatedTarget) || event.pointerType === "touch") return;
+    if (!button || button.contains(event.relatedTarget as Node | null) || event.pointerType === "touch") return;
     clearTimeout(timer);
     timer = setTimeout(() => show(button), 140);
   }, options);
   root.addEventListener("pointerout", (event) => {
     const button = buttonAt(event);
-    if (button && !button.contains(event.relatedTarget)) delayHide();
+    if (button && !button.contains(event.relatedTarget as Node | null)) delayHide();
   }, options);
   root.addEventListener("focusin", (event) => { const button = buttonAt(event); if (button) show(button); }, options);
   root.addEventListener("click", (event) => {
@@ -152,8 +167,8 @@ export function createStatusEffectTooltip(root) {
   }, options);
   tooltip.addEventListener("pointerenter", () => clearTimeout(timer), options);
   tooltip.addEventListener("pointerleave", delayHide, options);
-  document.addEventListener("pointerdown", (event) => { if (!buttonAt(event) && !tooltip.contains(event.target)) hide(); }, options);
-  document.addEventListener("focusin", (event) => { if (!buttonAt(event) && !tooltip.contains(event.target) && !pinned) hide(); }, options);
+  document.addEventListener("pointerdown", (event) => { if (!buttonAt(event) && !tooltip.contains(event.target as Node | null)) hide(); }, options);
+  document.addEventListener("focusin", (event) => { if (!buttonAt(event) && !tooltip.contains(event.target as Node | null) && !pinned) hide(); }, options);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); }, options);
   window.addEventListener("resize", hide, options);
   return { hide, destroy() { hide(); abort.abort(); tooltip.remove(); } };

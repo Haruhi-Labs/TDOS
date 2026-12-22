@@ -55,6 +55,23 @@ async function checkBattleProjections() {
   });
   legacy.update();
   const states = [legacy.serializeState()];
+  const { createShipDestructionEffects, syncShipDestructionEffects, resetShipDestructionEffects } =
+    await import("../src/ship-destruction-effects.js");
+  const effects = createShipDestructionEffects();
+  const main = states[0].teams.A.ships.main;
+  const sunk = { ...main, alive: false };
+  const sync = (ship, time) => syncShipDestructionEffects(effects, [{ seat: "A", ships: [ship], color: "#abcdef" }], time);
+  sync(main, 0);
+  sync(sunk, 10);
+  sync(sunk, 20);
+  assert.equal(effects.bursts.length, 1);
+  assert.equal(effects.bursts[0].startedAt, 10);
+  sync(sunk, 910);
+  assert.equal(effects.bursts.length, 0);
+  sync(main, 920);
+  resetShipDestructionEffects(effects);
+  sync(sunk, 930);
+  assert.equal(effects.bursts.length, 0, "重开后不能沿用旧局舰损记录");
   const radar = legacy.serializeRadarForSeat("A");
   assert.ok(radar?.active && Array.isArray(radar.contacts));
   for (const id of ["2v2-mixed-human-ai", "3v3-all-ai", "ffa-3-all-ai"]) {

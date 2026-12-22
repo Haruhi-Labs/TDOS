@@ -103,7 +103,7 @@ try {
   await page.evaluate(async (state) => {
     const { battleViewTemplate } = await import("/src/battle/template.js");
     const { createSpectatorView } = await import("/src/online/spectator-view.js");
-    const { createStatusEffectTooltip } = await import("/src/battle/status-effects.js");
+    const { createStatusEffectTooltip } = await import("/src/battle/status-effects.ts");
     const hud = await import("/src/battle/hud.js");
     document.querySelector("#app").innerHTML = battleViewTemplate({ shellClass: "online-shell" });
     const root = document.querySelector("#battleView");
@@ -207,7 +207,7 @@ try {
   await touchPage.goto(vite.resolvedUrls.local[0], { waitUntil: "networkidle" });
   await touchPage.evaluate(async (ship) => {
     const { battleViewTemplate } = await import("/src/battle/template.js");
-    const { renderStatusEffects } = await import("/src/battle/status-effects.js");
+    const { renderStatusEffects } = await import("/src/battle/status-effects.ts");
     document.querySelector("#app").innerHTML = battleViewTemplate();
     renderStatusEffects(document.querySelector(".status-effects"), ship);
   }, state.teams.A.ships.main);

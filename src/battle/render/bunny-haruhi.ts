@@ -1,25 +1,28 @@
+import type { BattleTeam, BattleShip } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext, BattleFrame, MinimapRect } from "../render.types.js";
+
 import { DEFAULT_WORLD_SIZE } from "../../../shared/game/foundation/constants.js";
 import { ensureBattleView } from "../battle-view.js";
 
 const TAU = Math.PI * 2;
-const allShips = (team) => [...Object.values(team?.ships || {}), ...(team?.extraShips || [])];
+const allShips = (team: BattleTeam) => [...Object.values(team?.ships || {}), ...(team?.extraShips || [])];
 
-export function bunnyShipVisible(frame, team, ship) {
+export function bunnyShipVisible(frame: BattleFrame, team: BattleTeam, ship: BattleShip) {
   return ensureBattleView(frame).isShipVisible(team, ship);
 }
 
 /** 主战场与小地图共用权威圆和来源可见性，不根据头像或客户端视野重算。 */
-export function bunnyStagesForFrame(frame) {
+export function bunnyStagesForFrame(frame: BattleFrame) {
   const battleView = ensureBattleView(frame);
   return battleView.teams
     .filter((entry) => entry.team?.bunnyStage && battleView.isShipVisible(entry.team, entry.team.ships?.main))
     .map((entry) => ({
-      ...entry.team.bunnyStage,
+      ...entry.team.bunnyStage!,
       stageColor: entry.stageColor,
     }));
 }
 
-export function drawBunnyStages(ctx, frame, rect = null) {
+export function drawBunnyStages(ctx: BattleContext, frame: BattleFrame, rect: MinimapRect | null = null) {
   const battleView = ensureBattleView(frame);
   const size = battleView.state?.world?.size || DEFAULT_WORLD_SIZE;
   ctx.save();
@@ -47,7 +50,7 @@ export function drawBunnyStages(ctx, frame, rect = null) {
   ctx.restore();
 }
 
-export function drawBunnyMarkers(ctx, frame, rect = null) {
+export function drawBunnyMarkers(ctx: BattleContext, frame: BattleFrame, rect: MinimapRect | null = null) {
   const battleView = ensureBattleView(frame);
   const teams = battleView.orderedTeams;
   const ships = teams.flatMap((team) => allShips(team).map((ship) => ({ team, ship })));

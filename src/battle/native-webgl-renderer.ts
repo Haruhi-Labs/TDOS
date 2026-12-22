@@ -1,3 +1,10 @@
+import type { BattleGL, GLMode } from "./webgl/driver.js";
+
+declare global {
+  var __HARUHI_BATTLE_RENDERER__: string | undefined;
+  var __HARUHI_CONTEXT_LOSS_TIMEOUT_MS__: number | undefined;
+}
+
 import { gameStorageKey } from "../deployment.js";
 import { acquireBattleGl, NativeWebGLDriver } from "./webgl/driver.js";
 import { NativeBattleContext } from "./webgl/native-context.js";
@@ -8,13 +15,13 @@ const DEFAULT_CONTEXT_LOSS_TIMEOUT_MS = 2500;
 function storedRendererMode() {
   try {
     const mode = sessionStorage.getItem(RENDERER_SESSION_KEY);
-    return ["webgl1", "canvas2d"].includes(mode) ? mode : null;
+    return ["webgl1", "canvas2d"].includes(mode!) ? mode : null;
   } catch (_error) {
     return null;
   }
 }
 
-function rememberRendererMode(mode) {
+function rememberRendererMode(mode: string) {
   if (!["webgl1", "canvas2d"].includes(mode)) return;
   try {
     sessionStorage.setItem(RENDERER_SESSION_KEY, mode);
@@ -23,15 +30,15 @@ function rememberRendererMode(mode) {
   }
 }
 
-function freshCanvas(previous) {
-  const replacement = previous.cloneNode(false);
+function freshCanvas(previous: HTMLCanvasElement) {
+  const replacement = previous.cloneNode(false) as HTMLCanvasElement;
   replacement.width = previous.width;
   replacement.height = previous.height;
   previous.replaceWith(replacement);
   return replacement;
 }
 
-function releaseFailedContext(gl) {
+function releaseFailedContext(gl: BattleGL) {
   try {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch (_error) {
@@ -39,13 +46,13 @@ function releaseFailedContext(gl) {
   }
 }
 
-function modeCandidates(requestedMode) {
+function modeCandidates(requestedMode: string): (GLMode | "canvas2d")[] {
   if (requestedMode === "canvas2d") return ["canvas2d"];
   if (requestedMode === "webgl1") return ["webgl1", "canvas2d"];
   return ["webgl2", "webgl1", "canvas2d"];
 }
 
-function nextFallbackMode(mode) {
+function nextFallbackMode(mode: string) {
   return mode === "webgl2" ? "webgl1" : "canvas2d";
 }
 
@@ -56,14 +63,14 @@ function nextFallbackMode(mode) {
  * 两者都直接生成最终战场像素，不存在离屏整帧 Canvas 或逐帧纹理上传。
  * Canvas 2D 只在设备完全没有 WebGL 时作为可用性兜底。
  */
-export function createNativeBattleRenderer(canvas, {
+export function createNativeBattleRenderer(canvas: HTMLCanvasElement, {
   forceMode = typeof globalThis !== "undefined" ? globalThis.__HARUHI_BATTLE_RENDERER__ : null,
-} = {}) {
+}: { forceMode?: string | null } = {}) {
   if (!canvas) throw new Error("缺少战场画布");
   const requestedMode = forceMode || storedRendererMode() || "webgl2";
   let activeCanvas = canvas;
   let acquired = null;
-  let driver = null;
+  let driver: NativeWebGLDriver | null = null;
 
   for (const candidate of modeCandidates(requestedMode)) {
     if (candidate === "canvas2d") {
@@ -74,8 +81,8 @@ export function createNativeBattleRenderer(canvas, {
       return {
         canvas: activeCanvas,
         ctx: fallback,
-        mode: "canvas2d",
-        native: false,
+        mode: "canvas2d" as const,
+        native: false as const,
         maxCanvasDimension: Infinity,
         beginFrame() {},
         present() {},
@@ -125,7 +132,7 @@ export function createNativeBattleRenderer(canvas, {
     contextLossTimer = 0;
   }
 
-  function scheduleFallback(reason, error = null) {
+  function scheduleFallback(reason: string, error: unknown = null) {
     if (destroyed || fallbackScheduled) return true;
     fallbackScheduled = true;
     contextLost = true;
@@ -142,7 +149,7 @@ export function createNativeBattleRenderer(canvas, {
     return true;
   }
 
-  function handleContextLost(event) {
+  function handleContextLost(event: Event) {
     event.preventDefault();
     contextLost = true;
     if (activeCanvas.dataset) activeCanvas.dataset.battleRendererState = "context-lost";
@@ -156,7 +163,7 @@ export function createNativeBattleRenderer(canvas, {
     if (destroyed) return;
     clearContextLossTimer();
     try {
-      driver.buildResources();
+      driver!.buildResources();
       ctx.handleContextRestored();
       contextLost = false;
       if (activeCanvas.dataset) delete activeCanvas.dataset.battleRendererState;
@@ -172,7 +179,7 @@ export function createNativeBattleRenderer(canvas, {
     canvas: activeCanvas,
     ctx,
     mode,
-    native: true,
+    native: true as const,
     maxCanvasDimension: driver.maxCanvasDimension,
     beginFrame() {
       ctx.beginFrame({ skipDriver: contextLost });
@@ -180,7 +187,7 @@ export function createNativeBattleRenderer(canvas, {
     present() {
       if (!contextLost) ctx.present();
     },
-    recoverFromFailure(error) {
+    recoverFromFailure(error: unknown) {
       return scheduleFallback("render_failed", error);
     },
     getStats: () => ({ ...ctx.frameStats }),

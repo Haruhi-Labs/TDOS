@@ -11,9 +11,54 @@ import { DEFAULT_WORLD_SIZE } from "../../shared/game/foundation/constants.js";
 import { t } from "../i18n.js";
 import "./command-panel.css";
 
+import type { ShipKey } from "../../shared/protocol/match-actions.js";
+
+interface TemplateOptions {
+  readonly shellClass?: string;
+  readonly hidden?: boolean;
+  readonly panelActionsHTML?: string;
+  readonly resultMetaClass?: string;
+  readonly overlayActionsHTML?: string;
+}
+
+export interface FleetRow {
+  readonly key: ShipKey;
+  readonly row: HTMLButtonElement;
+  readonly name: HTMLElement;
+  readonly state: HTMLElement;
+  readonly hullFill: HTMLElement;
+  readonly hullPct: HTMLElement;
+  readonly enFill: HTMLElement;
+  readonly enPct: HTMLElement;
+}
+
+export interface SkillButtons {
+  readonly flagshipBtn: HTMLButtonElement;
+  readonly subSkillBtn: HTMLButtonElement;
+  readonly scoutBtn: HTMLButtonElement;
+  readonly autoScoutBtn: HTMLButtonElement;
+}
+
+type ShipButton = HTMLButtonElement & { readonly dataset: DOMStringMap & { readonly ship: ShipKey } };
+
+export interface MobileMirror extends SkillButtons {
+  readonly mobileBattleHud?: HTMLElement | null;
+  readonly mobileBattleSummary: HTMLElement;
+  readonly mobileBattleHint: HTMLElement;
+  readonly mobileShipButtons: Iterable<ShipButton>;
+  readonly splitOneBtn: Pick<HTMLButtonElement, "disabled">;
+  readonly splitTwoBtn: Pick<HTMLButtonElement, "disabled">;
+  readonly mobileSplitOneBtn: HTMLButtonElement;
+  readonly mobileSplitTwoBtn: HTMLButtonElement;
+  readonly mobileFlagshipBtn: HTMLButtonElement;
+  readonly mobileSubSkillBtn: HTMLButtonElement;
+  readonly mobileScoutBtn: HTMLButtonElement;
+  readonly mobileAutoScoutBtn: HTMLButtonElement;
+}
+
 const LOGICAL = DEFAULT_WORLD_SIZE;
 
-function fleetRowHTML(slotKey, label) {
+function fleetRowHTML(slotKey: ShipKey, label: string): string {
   return `
             <div class="fleet-card"><button type="button" class="fleet-row" data-ship="${slotKey}">
               <span class="command-portrait"><img alt="" draggable="false"></span>
@@ -42,7 +87,7 @@ function throttleGearButtonsHTML(buttonClass = "") {
   }).join("");
 }
 
-function commandButtonHTML(id, label, key, extraClass = "") {
+function commandButtonHTML(id: keyof SkillButtons | "mobileAutoScoutBtn" | "mobileFlagshipBtn" | "mobileSubSkillBtn", label: string, key: string, extraClass = ""): string {
   const kind = id.toLowerCase().includes("flagship") ? t("主舰") : id.toLowerCase().includes("subskill") ? t("副舰") : "";
   return `<button id="${id}" type="button" class="command-action ${extraClass}">
     <span class="cooldown-button-label command-sr-only">${label}</span>
@@ -57,7 +102,7 @@ export function battleViewTemplate({
   panelActionsHTML = "",
   resultMetaClass = "",
   overlayActionsHTML = "",
-} = {}) {
+}: TemplateOptions = {}): string {
   const shell = ["app-shell", shellClass, "battle-shell"].filter(Boolean).join(" ");
   return `
     <div id="battleView" class="${shell}"${hidden ? " hidden" : ""}>

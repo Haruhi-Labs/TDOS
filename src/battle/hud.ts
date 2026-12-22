@@ -15,27 +15,67 @@ import { isShipControlLocked, isShipSelectable } from "./ship-selection.js";
 import { renderStatusEffects } from "./status-effects.js";
 import { battleSkillMeta as skillMetaForCharacter, bunnyBlockLabel, bunnyFormLabel } from "./bunny-haruhi-view.js";
 
-const DESKTOP_COOLDOWN_BUTTON_KEYS = ["flagshipBtn", "subSkillBtn", "scoutBtn", "autoScoutBtn"];
-const throttleTitles = new WeakMap();
+import type { BattleShip, BattleTeam } from "../../shared/protocol/battle-state.types.js";
+import type { ShipKey } from "../../shared/protocol/match-actions.js";
+import type { BattleView } from "./battle-view.js";
+import type { BattleSkillMeta } from "./bunny-haruhi-view.js";
+import type { CommandOptions, PortraitColor } from "./command-panel.js";
+import type { FleetRow, MobileMirror, SkillButtons } from "./template.js";
+import type { ThrottleControls } from "./throttle.js";
 
-function scoutCooldownDuration(remaining) {
+type OwnTeam = BattleTeam | null | undefined;
+type SkillControls = SkillButtons & Pick<ThrottleControls, "powerGearButtons" | "mobileThrottleButtons">;
+type EnergyReading = Partial<Pick<BattleShip, "fleetMaxEnergy" | "maxEnergy" | "fleetEnergy" | "energy">>;
+type SelectedShip = Pick<BattleShip<ShipKey>, "key" | "characterId">;
+
+interface MobileOptions extends Omit<CommandOptions, "fallbackLoadout"> {
+  readonly visible?: boolean;
+  readonly selectedShipKey?: ShipKey;
+}
+
+interface RosterOptions {
+  readonly selectedShipKey?: ShipKey;
+  readonly portraitColor?: PortraitColor | null;
+}
+
+interface AllyRoster {
+  readonly allyFleetSection?: HTMLElement | null;
+  readonly allyFleetRoster?: HTMLElement | null;
+  readonly allyInspectDetail?: HTMLElement | null;
+}
+
+interface AllyRow {
+  readonly key: string;
+  readonly slot: ShipKey | null;
+  readonly extraShipId: string | null;
+  readonly dead: boolean;
+  readonly leftText: string;
+  readonly rightText: string;
+}
+
+const DESKTOP_COOLDOWN_BUTTON_KEYS = ["flagshipBtn", "subSkillBtn", "scoutBtn", "autoScoutBtn"] as const satisfies readonly (keyof SkillButtons)[];
+const throttleTitles = new WeakMap<HTMLButtonElement, string>();
+
+function scoutCooldownDuration(remaining: number): number {
   return remaining > MANUAL_SCOUT_COOLDOWN + 0.05
     ? MANUAL_SCOUT_COOLDOWN * AUTO_SCOUT_COOLDOWN_MULTIPLIER
     : MANUAL_SCOUT_COOLDOWN;
 }
 
-export function fleetSlotLabel(slotKey) {
+export function fleetSlotLabel(slotKey: ShipKey): string {
   return localizedSlotLabel(slotKey, "short");
 }
 
-export function energyPercentForShip(ship) {
+export function energyPercentForShip(ship: EnergyReading | null | undefined): number {
   const max = Math.max(1, Number(ship?.fleetMaxEnergy ?? ship?.maxEnergy) || 1);
   const value = Number(ship?.fleetEnergy ?? ship?.energy) || 0;
   return Math.round((value / max) * 100);
 }
 
 // fallbackLoadout:快照/仿真尚未带 loadout 时用本地编队兜底
-export function currentFlagshipMeta(own, fallbackLoadout) {
+export function currentFlagshipMeta(
+  own: Pick<BattleTeam, "loadout"> | null | undefined, fallbackLoadout?: CommandOptions["fallbackLoadout"],
+): BattleSkillMeta | null {
   const loadout = own && own.loadout ? own.loadout : fallbackLoadout;
   if (!loadout) {
     return null;
@@ -43,7 +83,7 @@ export function currentFlagshipMeta(own, fallbackLoadout) {
   return skillMetaForCharacter(loadout.main, "flagship");
 }
 
-export function currentSubMeta(ship) {
+export function currentSubMeta(ship: SelectedShip | null | undefined): BattleSkillMeta | null {
   if (!ship || ship.key === "main") {
     return null;
   }
@@ -52,12 +92,12 @@ export function currentSubMeta(ship) {
 
 // 技能区按钮(侦察/自动侦察/旗舰技/分舰技)的可用态与文案。
 // opts: { selected 当前选中舰, selectedZoneId, pendingSubSkillAim, fallbackLoadout }
-export function updateSkillButtons(ui, own, opts = {}) {
+export function updateSkillButtons(ui: SkillControls, own: OwnTeam, opts: CommandOptions = {}): void {
   updateSkillAvailability(ui, own, opts);
   renderCommandPanel(ui, own, opts);
 }
 
-function updateSkillAvailability(ui, own, opts = {}) {
+function updateSkillAvailability(ui: SkillControls, own: OwnTeam, opts: CommandOptions = {}): void {
   const { selected = null, selectedZoneId, pendingSubSkillAim = null, fallbackLoadout = null } = opts;
   if (!own) {
     ui.scoutBtn.disabled = true;
@@ -86,7 +126,7 @@ function updateSkillAvailability(ui, own, opts = {}) {
       if (!throttleTitles.has(button)) throttleTitles.set(button, button.title);
       button.title = `${throttleTitles.get(button)} · ${t("{gear}档锁定", { gear: lockedGear })}`;
     } else if (throttleTitles.has(button)) {
-      button.title = throttleTitles.get(button);
+      button.title = throttleTitles.get(button)!;
       throttleTitles.delete(button);
     }
   }
@@ -171,7 +211,7 @@ function updateSkillAvailability(ui, own, opts = {}) {
   }
 
   const skillEnergy = Number(selected.fleetEnergy) || 0;
-  const cooldown = Number(cooldowns[selected.key] || 0);
+  const cooldown = Number(cooldowns[selected.key as Exclude<ShipKey, "main">] || 0);
   if (selected.bunnyHaruhi) {
     ui.subSkillBtn.disabled = !selected.bunnyHaruhi.canTransform;
     setCooldownButtonLabel(ui.subSkillBtn, `${bunnyFormLabel(selected.bunnyHaruhi.nextForm)} · ${bunnyBlockLabel(selected, own)}`);
@@ -203,7 +243,7 @@ function updateSkillAvailability(ui, own, opts = {}) {
 // 移动端战斗 HUD:概要行/提示行/切舰按钮/动作按钮镜像/推进档位高亮。
 // 桌面按钮的可用态先由 updateSkillButtons 算好,这里直接镜像,保证两处永远一致。
 // opts: { visible, selected, selectedShipKey, selectedZoneId, pendingSubSkillAim }
-export function syncMobileHud(ui, own, opts = {}) {
+export function syncMobileHud(ui: MobileMirror & ThrottleControls, own: OwnTeam, opts: MobileOptions = {}): void {
   const { visible = false, selected = null, selectedShipKey, selectedZoneId, pendingSubSkillAim = null } = opts;
   if (!ui.mobileBattleHud) {
     return;
@@ -249,7 +289,7 @@ export function syncMobileHud(ui, own, opts = {}) {
   setCooldownButtonLabel(ui.mobileAutoScoutBtn, autoScoutEnabled ? t("自侦开") : t("自侦关"));
   ui.mobileAutoScoutBtn.classList.toggle("toggle-active", autoScoutEnabled);
   setCooldownButtonLabel(ui.mobileFlagshipBtn, t("旗舰技"));
-  setCooldownButtonLabel(ui.mobileSubSkillBtn, selected && currentSubMeta(selected) ? currentSubMeta(selected).name : t("分舰技"));
+  setCooldownButtonLabel(ui.mobileSubSkillBtn, selected && currentSubMeta(selected) ? currentSubMeta(selected)!.name : t("分舰技"));
 
   mirrorCooldownProgress(ui.scoutBtn, ui.mobileScoutBtn);
   mirrorCooldownProgress(ui.autoScoutBtn, ui.mobileAutoScoutBtn);
@@ -262,21 +302,23 @@ export function syncMobileHud(ui, own, opts = {}) {
   syncThrottleGearControls(ui, selected?.throttle);
 }
 
-function setTextIfChanged(element, next) {
+function setTextIfChanged(element: Element | null | undefined, next: string): void {
   if (element && element.textContent !== next) {
     element.textContent = next;
   }
 }
 
 // 全队舰况：逐舰刷新血/能量条 + 状态，并高亮当前选中舰
-export function renderFleetRoster(ui, own, opts = {}) {
+export function renderFleetRoster(
+  ui: { readonly fleetRows?: readonly FleetRow[] }, own: OwnTeam, opts: RosterOptions = {},
+): void {
   const { selectedShipKey } = opts;
   if (!ui.fleetRows) {
     return;
   }
   for (const cell of ui.fleetRows) {
     const ship = own && own.ships ? own.ships[cell.key] : null;
-    renderStatusEffects(cell.row.closest(".fleet-card")?.querySelector(".status-effects"), ship);
+    renderStatusEffects(cell.row.closest(".fleet-card")?.querySelector<HTMLElement>(".status-effects"), ship);
     cell.row.disabled = !isShipSelectable(ship);
     cell.row.classList.toggle("active", cell.key === selectedShipKey);
     renderCommandShip(cell.row, ship, cell.key, own, opts.portraitColor);
@@ -321,7 +363,10 @@ export function renderFleetRoster(ui, own, opts = {}) {
 }
 
 // 队友只读舰况：仅展示同阵营盟友状态并切换只读查看焦点 inspectedSeat，绝不改变操控席位或自身选舰。
-export function renderAllyRoster(ui, battleView, opts = {}) {
+export function renderAllyRoster(
+  ui: AllyRoster, battleView: Pick<BattleView, "spectating" | "teams" | "inspectedSeat" | "controlledSeat"> | null | undefined,
+  opts: { readonly onInspectSeat?: (seat: string) => void } = {},
+): void {
   const section = ui.allyFleetSection;
   const roster = ui.allyFleetRoster;
   const detail = ui.allyInspectDetail;
@@ -342,11 +387,11 @@ export function renderAllyRoster(ui, battleView, opts = {}) {
   }
 
   section.hidden = false;
-  const inspectedSeat = battleView.inspectedSeat && battleView.inspectedSeat !== battleView.controlledSeat
-    ? battleView.inspectedSeat
+  const inspectedSeat = battleView!.inspectedSeat && battleView!.inspectedSeat !== battleView!.controlledSeat
+    ? battleView!.inspectedSeat
     : null;
   const onInspectSeat = typeof opts.onInspectSeat === "function" ? opts.onInspectSeat : null;
-  const existingKeys = Array.from(roster.children).map((node) => node.dataset.allySeat);
+  const existingKeys = Array.from(roster.children).map((node) => (node as HTMLElement).dataset.allySeat);
   const nextKeys = allyEntries.map((entry) => entry.seat);
   const structureChanged = existingKeys.length !== nextKeys.length
     || existingKeys.some((seat, index) => seat !== nextKeys[index]);
@@ -381,12 +426,12 @@ export function renderAllyRoster(ui, battleView, opts = {}) {
     const button = roster.children[index];
     if (!button) continue;
     const team = entry.team;
-    const aliveCount = ["main", "sub1", "sub2"].filter((key) => team?.ships?.[key]?.alive).length;
+    const aliveCount = (["main", "sub1", "sub2"] as const).filter((key) => team?.ships?.[key]?.alive).length;
     const hullPct = Math.round((Number(team?.hullRatio) || 0) * 100);
     const active = inspectedSeat === entry.seat;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
-    const dot = button.querySelector(".ally-fleet-dot");
+    const dot = button.querySelector<HTMLElement>(".ally-fleet-dot");
     if (dot && dot.style.background !== entry.color) dot.style.background = entry.color;
     const nameEl = button.querySelector(".ally-fleet-name");
     setTextIfChanged(nameEl, `${entry.seat} · ${team?.name || entry.seat}`);
@@ -403,8 +448,8 @@ export function renderAllyRoster(ui, battleView, opts = {}) {
   }
 
   detail.hidden = false;
-  const rowSpecs = [];
-  for (const slotKey of ["main", "sub1", "sub2"]) {
+  const rowSpecs: AllyRow[] = [];
+  for (const slotKey of ["main", "sub1", "sub2"] as const) {
     const ship = inspectedEntry.team?.ships?.[slotKey];
     const dead = !ship?.alive;
     let rightText = "—";
@@ -455,7 +500,7 @@ export function renderAllyRoster(ui, battleView, opts = {}) {
   setTextIfChanged(head.children[0], `${inspectedEntry.seat} · ${inspectedEntry.team?.name || inspectedEntry.seat}`);
   setTextIfChanged(head.children[1], t("只读"));
 
-  const existingRowKeys = Array.from(list.children).map((node) => node.dataset.inspectKey);
+  const existingRowKeys = Array.from(list.children).map((node) => (node as HTMLElement).dataset.inspectKey);
   const rowsChanged = existingRowKeys.length !== rowSpecs.length
     || existingRowKeys.some((key, index) => key !== rowSpecs[index].key);
   if (rowsChanged) {

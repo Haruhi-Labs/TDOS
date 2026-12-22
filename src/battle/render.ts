@@ -1,3 +1,11 @@
+import type { BattleShip, BattleState, BattleTeam } from "../../shared/protocol/battle-state.types.js";
+import type { ShipKey } from "../../shared/protocol/match-actions.js";
+import type { BattleContext, BattleFrame, MinimapRect } from "./render.types.js";
+import type { Star } from "./webgl/native-context.js";
+import type { Point } from "./webgl/matrix.js";
+
+type ShipLabel = NonNullable<ReturnType<typeof prepareShipNameLabel>>;
+
 // 共享战场渲染层:单人(solo.js)与在线(online.js)共用的全部画布绘制代码。
 //
 // 约定:
@@ -47,7 +55,7 @@ const LOGICAL = DEFAULT_WORLD_SIZE;
 export const ROUTE_HANDLE_RADIUS = 11;
 
 // 队伍的全部舰船:三条编制舰 + 技能产生的额外舰(如双子舰),额外舰同样可选中/有航线
-function teamAllShips(team) {
+function teamAllShips(team: BattleTeam) {
   if (!team || !team.ships) {
     return [];
   }
@@ -55,9 +63,9 @@ function teamAllShips(team) {
 }
 
 // 背景渐变不随帧变化,按 ctx 缓存,省去每帧重建
-const backgroundGradientCache = new WeakMap();
+const backgroundGradientCache = new WeakMap<BattleContext, CanvasGradient>();
 
-export function drawBackground(ctx, stars, elapsed) {
+export function drawBackground(ctx: BattleContext, stars: readonly Star[], elapsed: number) {
   let gradient = backgroundGradientCache.get(ctx);
   if (!gradient) {
     gradient = ctx.createLinearGradient(0, 0, LOGICAL, LOGICAL);
@@ -84,7 +92,7 @@ export function drawBackground(ctx, stars, elapsed) {
   ctx.globalAlpha = 1;
 }
 
-export function drawZones(ctx, state, selectedZoneId) {
+export function drawZones(ctx: BattleContext, state: BattleState, selectedZoneId: BattleFrame["selectedZoneId"]) {
   if (!state || !state.zones) {
     return;
   }
@@ -103,7 +111,7 @@ export function drawZones(ctx, state, selectedZoneId) {
   }
 }
 
-export function drawRoute(ctx, route, selected, time = 0, showKnob = true, showHandles = true) {
+export function drawRoute(ctx: BattleContext, route: BattleShip["route"], selected: boolean, time: number = 0, showKnob = true, showHandles = true) {
   if (!route) {
     return;
   }
@@ -189,7 +197,7 @@ export function drawRoute(ctx, route, selected, time = 0, showKnob = true, showH
 }
 
 // 目标十字标记:柔光底 + 外环(带呼吸脉冲)+ 四向刻度 + 中心点 + 航向箭头
-export function drawTargetMarker(ctx, p, heading, time) {
+export function drawTargetMarker(ctx: BattleContext, p: Point, heading: number, time: number) {
   const r = ROUTE_HANDLE_RADIUS + 1;
   const pulse = 0.5 + 0.5 * Math.sin(time * 3.0);
 
@@ -248,7 +256,7 @@ export function drawTargetMarker(ctx, p, heading, time) {
 }
 
 // 曲度控制旋钮:柔光底 + 琥珀环 + 中心点,读作"可拖拽手柄"
-export function drawCurveKnob(ctx, p) {
+export function drawCurveKnob(ctx: BattleContext, p: Point) {
   ctx.save();
   ctx.fillStyle = "#ffd29120";
   ctx.beginPath();
@@ -273,14 +281,14 @@ export function drawCurveKnob(ctx, p) {
   ctx.restore();
 }
 
-function shipHullDrawScale(ship) {
+function shipHullDrawScale(ship: BattleShip) {
   const baseScale = ship.key === "main" ? 0.72 : 0.62;
   const baseRadius = ship.key === "main" ? 10 : 9;
   return baseScale * ((ship.radius || baseRadius) / baseRadius);
 }
 
 // 刀锋女王光环:四段旋转猩红刀弧 + 脉动内圈柔光,标示朝仓进入无视碰撞的切割态
-export function drawBladeQueenAura(ctx, ship) {
+export function drawBladeQueenAura(ctx: BattleContext, ship: BattleShip) {
   const now = performance.now();
   const spin = now * 0.0065;
   const pulse = 0.6 + Math.sin(now * 0.012 + (ship.id || 0)) * 0.4;
@@ -308,7 +316,7 @@ export function drawBladeQueenAura(ctx, ship) {
 }
 
 // 异世界人支援可触发时，以舰首为尖端展开约五个舰体面积的弧形气场；冷却期间完全熄灭。
-function drawHaruhiImpactReadyAura(ctx, ship) {
+function drawHaruhiImpactReadyAura(ctx: BattleContext, ship: BattleShip) {
   const now = ship.bunnyHaruhi ? 0 : performance.now();
   const pulse = 0.5 + Math.sin(now * 0.0045 + (ship.id || 0)) * 0.5;
   const radius = Math.max(7, Number(ship.radius) || 9);
@@ -353,7 +361,7 @@ function drawHaruhiImpactReadyAura(ctx, ship) {
   ctx.restore();
 }
 
-function drawHaruhiEsperOrb(ctx, orb, still = false) {
+function drawHaruhiEsperOrb(ctx: BattleContext, orb: BattleTeam["haruhiFlagship"]["esperOrb"], still = false) {
   if (!orb) {
     return;
   }
@@ -391,7 +399,7 @@ function drawHaruhiEsperOrb(ctx, orb, still = false) {
 
 // 舰船下方的科技感角色名牌:半透明深色托底 + 队伍色 HUD 顶边线 + 辉光亮字 + 字距,大写更硬朗
 // accent = 该舰队伍色(己方青/敌方红或多舰队配色),用于边框与辉光,区分阵营与玩家
-function prepareShipNameLabel(ctx, ship, accent, prefixTag = "") {
+function prepareShipNameLabel(ctx: BattleContext, ship: BattleShip, accent: string, prefixTag = "") {
   const name = characterShortName(ship.characterId, ship.characterName || ship.name || "");
   if (!name) {
     return null;
@@ -410,7 +418,7 @@ function prepareShipNameLabel(ctx, ship, accent, prefixTag = "") {
   return { label, accent, cx, topY, padY, boxX, boxW, boxH };
 }
 
-function drawShipNameLabelBox(ctx, item) {
+function drawShipNameLabelBox(ctx: BattleContext, item: ShipLabel) {
   const { accent, topY, boxX, boxW, boxH } = item;
   const r = 3;
   // 圆角托底
@@ -436,7 +444,7 @@ function drawShipNameLabelBox(ctx, item) {
   ctx.stroke();
 }
 
-function drawShipNameLabelText(ctx, item) {
+function drawShipNameLabelText(ctx: BattleContext, item: ShipLabel) {
   ctx.globalAlpha = 1;
   ctx.shadowColor = item.accent;
   ctx.shadowBlur = 5;
@@ -445,7 +453,7 @@ function drawShipNameLabelText(ctx, item) {
 }
 
 // 批量绘制多艘舰船名牌：先统一绘制托底与边框（合并为单次颜色批次），再统一绘制文字（合并为单次图集批次）。
-function drawShipNameLabelBatch(ctx, items) {
+function drawShipNameLabelBatch(ctx: BattleContext, items: readonly { ship: BattleShip; color: string; prefixTag: string }[]) {
   if (!items.length) return;
   ctx.save();
   ctx.textAlign = "center";
@@ -469,13 +477,13 @@ function drawShipNameLabelBatch(ctx, items) {
   ctx.restore();
 }
 
-export function drawShipNameLabel(ctx, ship, accent, prefixTag = "") {
+export function drawShipNameLabel(ctx: BattleContext, ship: BattleShip, accent: string, prefixTag = "") {
   drawShipNameLabelBatch(ctx, [{ ship, color: accent, prefixTag }]);
 }
 
 // 猫爪命中计数：抓痕槽位直接贴在舰体状态条上方，敌我双方使用同一快照字段。
 // 每个槽位由三道短抓痕构成，点亮数量就是当前连击层数，不依赖文字与本地化。
-function drawClawMarkCounter(ctx, ship) {
+function drawClawMarkCounter(ctx: BattleContext, ship: BattleShip) {
   const marks = ship?.clawMarks;
   const stacks = Math.max(0, Math.round(Number(marks?.stacks) || 0));
   if (!ship?.alive || stacks <= 0) {
@@ -509,7 +517,7 @@ function drawClawMarkCounter(ctx, ship) {
   ctx.restore();
 }
 
-function drawSilenceIndicator(ctx, ship) {
+function drawSilenceIndicator(ctx: BattleContext, ship: BattleShip) {
   if (!ship?.silenced) return;
   const now = ship.bunnyStageExposure?.inside ? 0 : performance.now();
   const pulse = 0.5 + Math.sin(now * 0.007 + Number(ship.id || 0)) * 0.5;
@@ -536,7 +544,7 @@ function drawSilenceIndicator(ctx, ship) {
 }
 
 // forceName:观战模式下全部名牌常驻(观众没有"己方",需要清楚看到每艘舰是谁)
-export function drawShip(ctx, ship, color, selected, attached, isEnemy = false, forceName = false, prefixTag = "", { skipLabel = false } = {}) {
+export function drawShip(ctx: BattleContext, ship: BattleShip, color: string, selected: boolean, attached: boolean, isEnemy = false, forceName = false, prefixTag = "", { skipLabel = false } = {}) {
   if (!ship || !ship.alive) {
     return;
   }
@@ -603,7 +611,7 @@ export function drawShip(ctx, ship, color, selected, attached, isEnemy = false, 
   }
 }
 
-export function drawScout(ctx, scout, isOwnTeam, customColor = null) {
+export function drawScout(ctx: BattleContext, scout: BattleTeam["scouts"][number], isOwnTeam: boolean, customColor: string | null = null) {
   if (!scout || !scout.alive) {
     return;
   }
@@ -635,7 +643,7 @@ export function drawScout(ctx, scout, isOwnTeam, customColor = null) {
   ctx.restore();
 }
 
-export function drawWingman(ctx, wingman, isOwnTeam, customColor = null) {
+export function drawWingman(ctx: BattleContext, wingman: BattleTeam["wingmen"][number], isOwnTeam: boolean, customColor: string | null = null) {
   if (!wingman || !wingman.alive) {
     return;
   }
@@ -653,7 +661,7 @@ export function drawWingman(ctx, wingman, isOwnTeam, customColor = null) {
   ctx.restore();
 }
 
-export function drawBeam(ctx, beam) {
+export function drawBeam(ctx: BattleContext, beam: BattleTeam["beams"][number]) {
   if (!beam) {
     return;
   }
@@ -711,7 +719,7 @@ export function drawBeam(ctx, beam) {
   ctx.restore();
 }
 
-export function drawProjectile(ctx, projectile, isOwnTeam, mappedColor = null) {
+export function drawProjectile(ctx: BattleContext, projectile: BattleState["projectiles"][number], isOwnTeam: boolean, mappedColor: string | null = null) {
   if (!projectile || !projectile.alive) {
     return;
   }
@@ -767,7 +775,7 @@ export function drawProjectile(ctx, projectile, isOwnTeam, mappedColor = null) {
   ctx.restore();
 }
 
-function drawProjectiles(ctx, projectiles, ownSeat, projectileColorBySeat = null) {
+function drawProjectiles(ctx: BattleContext, projectiles: BattleState["projectiles"], ownSeat: string | null, projectileColorBySeat: ReadonlyMap<string, string> | null = null) {
   if (ctx?.nativeWebGL && typeof ctx.drawProjectileBatch === "function") {
     ctx.drawProjectileBatch(projectiles, ownSeat, projectileColorBySeat);
     return;
@@ -781,7 +789,7 @@ function drawProjectiles(ctx, projectiles, ownSeat, projectileColorBySeat = null
   }
 }
 
-export function drawBurst(ctx, burst) {
+export function drawBurst(ctx: BattleContext, burst: BattleState["bursts"][number]) {
   if (!burst) {
     return;
   }
@@ -799,7 +807,7 @@ export function drawBurst(ctx, burst) {
   ctx.restore();
 }
 
-export function drawFloatingText(ctx, label) {
+export function drawFloatingText(ctx: BattleContext, label: BattleState["floatingTexts"][number]) {
   if (!label) {
     return;
   }
@@ -828,11 +836,11 @@ export function drawFloatingText(ctx, label) {
   ctx.restore();
 }
 
-export function drawSelectedVisionCircle(ctx, team, shipKey) {
+export function drawSelectedVisionCircle(ctx: BattleContext, team: BattleTeam, shipKey: ShipKey | null) {
   if (!team || !team.ships) {
     return;
   }
-  const selected = team.ships[shipKey];
+  const selected = team.ships[shipKey!];
   if (!selected || !selected.alive || !selected.vision) {
     return;
   }
@@ -846,7 +854,7 @@ export function drawSelectedVisionCircle(ctx, team, shipKey) {
 }
 
 // 观战专用:整支舰队的视野圈,让观众直观看到双方侦察态势
-export function drawTeamVisionCircles(ctx, team, color) {
+export function drawTeamVisionCircles(ctx: BattleContext, team: BattleTeam, color: string) {
   if (!team || !team.ships) {
     return;
   }
@@ -864,7 +872,7 @@ export function drawTeamVisionCircles(ctx, team, color) {
   ctx.restore();
 }
 
-function drawFireArcBand(ctx, ship, startDeg, endDeg, outerRadius, innerRadius, color, alpha = 0.2) {
+function drawFireArcBand(ctx: BattleContext, ship: BattleShip, startDeg: number, endDeg: number, outerRadius: number, innerRadius: number, color: string, alpha = 0.2) {
   const start = ship.angle + (startDeg * Math.PI) / 180;
   const end = ship.angle + (endDeg * Math.PI) / 180;
   ctx.save();
@@ -878,7 +886,7 @@ function drawFireArcBand(ctx, ship, startDeg, endDeg, outerRadius, innerRadius, 
   ctx.restore();
 }
 
-function drawFireArcLabel(ctx, ship, offsetDeg, radius, text, color) {
+function drawFireArcLabel(ctx: BattleContext, ship: BattleShip, offsetDeg: number, radius: number, text: string, color: string) {
   const angle = ship.angle + (offsetDeg * Math.PI) / 180;
   const x = ship.x + Math.cos(angle) * radius;
   const y = ship.y + Math.sin(angle) * radius;
@@ -891,11 +899,11 @@ function drawFireArcLabel(ctx, ship, offsetDeg, radius, text, color) {
   ctx.restore();
 }
 
-export function drawSelectedFireArc(ctx, team, shipKey) {
+export function drawSelectedFireArc(ctx: BattleContext, team: BattleTeam, shipKey: ShipKey | null) {
   if (!team || !team.ships) {
     return;
   }
-  const ship = team.ships[shipKey];
+  const ship = team.ships[shipKey!];
   if (!ship || !ship.alive) {
     return;
   }
@@ -944,7 +952,7 @@ export function drawSelectedFireArc(ctx, team, shipKey) {
 }
 
 // 副技能瞄准提示:从待瞄准舰到指针的虚线
-export function drawSubSkillAimHint(ctx, team, pendingAim, pointer) {
+export function drawSubSkillAimHint(ctx: BattleContext, team: BattleTeam, pendingAim: BattleFrame["pendingSubSkillAim"], pointer: BattleFrame["pointer"]) {
   if (!pendingAim || !pointer || !team || !team.ships) {
     return;
   }
@@ -964,7 +972,7 @@ export function drawSubSkillAimHint(ctx, team, pendingAim, pointer) {
   ctx.restore();
 }
 
-function drawInspectedTeamFocus(ctx, team, color) {
+function drawInspectedTeamFocus(ctx: BattleContext, team: BattleTeam, color: string) {
   if (!team?.ships) return;
   const focusShip = [team.ships.main, team.ships.sub1, team.ships.sub2].find((ship) => ship?.alive);
   if (!focusShip) return;
@@ -982,7 +990,7 @@ function drawInspectedTeamFocus(ctx, team, color) {
 
 // 移动端小地图:战区网格 + 多舰队舰点(敌方按视野裁剪,观战全显)+ 当前镜头框。
 // rect 来自各模式的 minimapRect(),view 来自 currentViewState(),均为屏幕/逻辑坐标。
-export function drawMinimap(ctx, frame, rect, view) {
+export function drawMinimap(ctx: BattleContext, frame: BattleFrame, rect: MinimapRect | null, view: Readonly<{ left: number; top: number; width: number; height: number }> | null) {
   const battleView = ensureBattleView(frame);
   const state = battleView.state;
   if (!frame.mobileMode || !state || !rect || !view) {
@@ -1024,7 +1032,7 @@ export function drawMinimap(ctx, frame, rect, view) {
   drawYukiRadarMinimap(ctx, viewFrame, rect);
   drawBunnyStages(ctx, viewFrame, rect);
 
-  const plotShip = (ship, color) => {
+  const plotShip = (ship: BattleShip, color: string) => {
     if (!ship || !ship.alive) {
       return;
     }
@@ -1072,7 +1080,7 @@ export function drawMinimap(ctx, frame, rect, view) {
 }
 
 // 在线模式:快照缓冲尚未就绪时的等待提示
-export function drawNoDataHint(ctx, message = "") {
+export function drawNoDataHint(ctx: BattleContext, message = "") {
   ctx.save();
   ctx.fillStyle = "#c4dbf6";
   ctx.font = "16px 'Noto Sans SC', 'PingFang SC', sans-serif";
@@ -1082,7 +1090,7 @@ export function drawNoDataHint(ctx, message = "") {
 }
 
 // 联机 PvP 开局倒计时：服务端冻结模拟期间压暗战场，并以三拍圆环明确传达开战时点。
-export function drawBattleCountdown(ctx, remainingMs) {
+export function drawBattleCountdown(ctx: BattleContext, remainingMs: number) {
   const safeRemaining = clamp(Number(remainingMs) || 0, 0, 3000);
   const count = Math.max(1, Math.ceil(safeRemaining / 1000));
   const progress = 1 - safeRemaining / 3000;
@@ -1122,7 +1130,7 @@ export function drawBattleCountdown(ctx, remainingMs) {
 }
 
 // 单人模式:暂停遮罩(整屏压暗 + 提示文字)
-export function drawPauseOverlay(ctx) {
+export function drawPauseOverlay(ctx: BattleContext) {
   ctx.save();
   ctx.fillStyle = "rgba(2,8,15,0.45)";
   ctx.fillRect(0, 0, LOGICAL, LOGICAL);
@@ -1139,7 +1147,7 @@ export function drawPauseOverlay(ctx) {
 
 // 世界空间的整帧战场绘制(调用方已设好相机变换)。
 // 统一消费 BattleView（或由入口归一化），按注册席位遍历全部舰队、盟友、敌方与观战视角。
-export function drawBattleWorld(ctx, frame) {
+export function drawBattleWorld(ctx: BattleContext, frame: BattleFrame) {
   const battleView = ensureBattleView(frame);
   const state = battleView.state;
   if (!state) {
@@ -1151,7 +1159,7 @@ export function drawBattleWorld(ctx, frame) {
   const controlledSeat = battleView.controlledSeat;
   const controlledTeam = battleView.controlledTeam;
   const selectedKeyForTeam = frame.selectedKeyForTeam || (() => null);
-  const routeForShip = frame.routeForShip || ((team, ship) => ship.route || null);
+  const routeForShip: NonNullable<BattleFrame["routeForShip"]> = frame.routeForShip || ((team, ship) => ship.route || null);
   const waveColorBySeat = battleView.isLegacy
     ? null
     : new Map(battleView.teams.map((entry) => [entry.seat, entry.waveColor]));

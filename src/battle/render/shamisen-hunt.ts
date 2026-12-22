@@ -1,17 +1,23 @@
+import type { BattleState, BattleTeam } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext, BattleFrame, MinimapRect } from "../render.types.js";
+import type { BattleView } from "../battle-view.js";
+
+type KillEffect = BattleState["shamisenHuntKillEffects"][number];
+
 import { ensureBattleView } from "../battle-view.js";
 
 const TAU = Math.PI * 2;
 
-function clamp(value, min, max) {
+function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-function allShips(team) {
+function allShips(team: BattleTeam) {
   if (!team?.ships) return [];
   return [...Object.values(team.ships), ...(team.extraShips || [])];
 }
 
-function findShipOwner(battleView, id) {
+function findShipOwner(battleView: BattleView, id: number | null) {
   if (!Number.isFinite(id)) return null;
   for (const entry of battleView.teams) {
     const ship = allShips(entry.team).find((candidate) => candidate?.id === id);
@@ -22,7 +28,7 @@ function findShipOwner(battleView, id) {
 
 // 普通玩家看到己方施加的猎杀标记、落在友方舰船上的标记，以及落在视野内敌舰上的标记；
 // 敌方在迷雾中猎杀另一支视野外敌队时不会向第三方泄漏。观战与终局展示全部标记。
-export function shamisenHuntMarkersForFrame(frame) {
+export function shamisenHuntMarkersForFrame(frame: BattleFrame) {
   const battleView = ensureBattleView(frame);
   if (!battleView.state?.teams) return [];
   const markers = [];
@@ -47,7 +53,7 @@ export function shamisenHuntMarkersForFrame(frame) {
   return markers;
 }
 
-function drawMarker(ctx, marker, elapsed, scale = 1) {
+function drawMarker(ctx: BattleContext, marker: ReturnType<typeof shamisenHuntMarkersForFrame>[number], elapsed: number, scale = 1) {
   const target = marker.target;
   const phase = elapsed * 2.35 + marker.sequence * 0.71 + target.id * 0.17;
   const pulse = 0.5 + Math.sin(phase) * 0.5;
@@ -109,14 +115,14 @@ function drawMarker(ctx, marker, elapsed, scale = 1) {
   ctx.restore();
 }
 
-export function drawShamisenHuntMarkers(ctx, frame) {
+export function drawShamisenHuntMarkers(ctx: BattleContext, frame: BattleFrame) {
   const elapsed = Number(frame?.state?.elapsed) || 0;
   for (const marker of shamisenHuntMarkersForFrame(frame)) {
     drawMarker(ctx, marker, elapsed, 1);
   }
 }
 
-export function drawShamisenHuntMarkersMinimap(ctx, frame, rect, worldSize) {
+export function drawShamisenHuntMarkersMinimap(ctx: BattleContext, frame: BattleFrame, rect: MinimapRect, worldSize: number) {
   const markers = shamisenHuntMarkersForFrame(frame);
   if (!markers.length || !rect || !(worldSize > 0)) return;
   const elapsed = Number(frame?.state?.elapsed) || 0;
@@ -134,7 +140,7 @@ export function drawShamisenHuntMarkersMinimap(ctx, frame, rect, worldSize) {
   }
 }
 
-function drawFallbackKillEffect(ctx, effect) {
+function drawFallbackKillEffect(ctx: BattleContext, effect: KillEffect) {
   const maxLife = Math.max(0.01, Number(effect.maxLife) || 1.65);
   const progress = clamp(1 - (Number(effect.life) || 0) / maxLife, 0, 1);
   const fade = (1 - progress) ** 1.25;
@@ -172,7 +178,7 @@ function drawFallbackKillEffect(ctx, effect) {
   ctx.restore();
 }
 
-export function drawShamisenHuntKillEffects(ctx, effects) {
+export function drawShamisenHuntKillEffects(ctx: BattleContext, effects: readonly KillEffect[]) {
   for (const effect of effects || []) {
     if (!effect || !(Number(effect.life) > 0)) continue;
     if (typeof ctx.drawShamisenHuntKillEffect === "function" && ctx.drawShamisenHuntKillEffect(effect)) {

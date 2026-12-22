@@ -1,9 +1,17 @@
 import { createNativeBattleRenderer } from "../native-webgl-renderer.js";
 import { renderNativeBattleVisualFixture } from "../native-webgl-visual-fixture.js";
 
+type FixtureRenderer = ReturnType<typeof createNativeBattleRenderer>;
+declare const window: Window & {
+  __HARUHI_FIXTURE_READY__: boolean;
+  __HARUHI_FIXTURE_RENDERER__: FixtureRenderer["mode"];
+  __HARUHI_FIXTURE_STATS__: ReturnType<FixtureRenderer["getStats"]>;
+  __HARUHI_RENDER_FIXTURE__: () => void;
+};
+
 const params = new URLSearchParams(window.location.search);
 const mode = params.get("renderer") || "webgl2";
-const canvas = document.querySelector("#fixtureCanvas");
+const canvas = document.querySelector<HTMLCanvasElement>("#fixtureCanvas")!;
 const renderer = createNativeBattleRenderer(canvas, { forceMode: mode });
 const ctx = renderer.ctx;
 function renderFixture() {

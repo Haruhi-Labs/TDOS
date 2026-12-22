@@ -1,7 +1,12 @@
+import type { BattleShip } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext } from "../render.types.js";
+
+type TrailPoint = Readonly<{ x: number; y: number; at: number }>;
+
 const TAU = Math.PI * 2;
 const TRAIL_LIFETIME_MS = 430;
 const MAX_TRAIL_POINTS = 24;
-const trailByShipId = new Map();
+const trailByShipId = new Map<number, TrailPoint[]>();
 
 function reducedMotionRequested() {
   return typeof window !== "undefined"
@@ -9,7 +14,7 @@ function reducedMotionRequested() {
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function recordTrailPoint(ship, now) {
+function recordTrailPoint(ship: BattleShip, now: number) {
   let history = trailByShipId.get(ship.id);
   if (!history) {
     history = [];
@@ -25,7 +30,7 @@ function recordTrailPoint(ship, now) {
   return history;
 }
 
-function smoothTrailPath(ctx, points) {
+function smoothTrailPath(ctx: BattleContext, points: readonly TrailPoint[]) {
   if (points.length < 2) return;
   ctx.beginPath();
   ctx.moveTo(points[0].x, points[0].y);
@@ -34,16 +39,16 @@ function smoothTrailPath(ctx, points) {
     const next = points[index + 1];
     ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) * 0.5, (point.y + next.y) * 0.5);
   }
-  const last = points.at(-1);
+  const last = points.at(-1)!;
   ctx.lineTo(last.x, last.y);
 }
 
-function drawTrail(ctx, ship, history, now) {
+function drawTrail(ctx: BattleContext, ship: BattleShip, history: readonly TrailPoint[], now: number) {
   if (history.length < 2 || reducedMotionRequested()) return;
   const points = history.filter((point) => now - point.at <= TRAIL_LIFETIME_MS);
   if (points.length < 2) return;
   const oldest = points[0];
-  const newest = points.at(-1);
+  const newest = points.at(-1)!;
   const gradient = ctx.createLinearGradient(oldest.x, oldest.y, newest.x, newest.y);
   gradient.addColorStop(0, "rgba(116,0,28,0)");
   gradient.addColorStop(0.45, "rgba(220,20,58,0.16)");
@@ -67,7 +72,7 @@ function drawTrail(ctx, ship, history, now) {
   ctx.restore();
 }
 
-function drawSpeedEnvelope(ctx, ship, radius) {
+function drawSpeedEnvelope(ctx: BattleContext, ship: BattleShip, radius: number) {
   const smearLength = Math.max(radius * 2.5, Math.min(48, (Number(ship.speed) || 0) * 0.22));
   const gradient = ctx.createLinearGradient(-smearLength, 0, radius, 0);
   gradient.addColorStop(0, "rgba(150,0,35,0)");
@@ -85,7 +90,7 @@ function drawSpeedEnvelope(ctx, ship, radius) {
   ctx.restore();
 }
 
-export function drawKoizumiOrb(ctx, ship, { selected = false } = {}) {
+export function drawKoizumiOrb(ctx: BattleContext, ship: BattleShip, { selected = false } = {}) {
   if (!ship?.koizumiOrb?.active) return false;
   const now = typeof performance !== "undefined" ? performance.now() : Date.now();
   const reducedMotion = reducedMotionRequested();

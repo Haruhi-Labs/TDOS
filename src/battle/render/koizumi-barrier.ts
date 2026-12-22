@@ -1,10 +1,16 @@
+import type { BattleState, BattleTeam } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext } from "../render.types.js";
+
+type Arc = [start: number, end: number];
+type Impact = BattleState["koizumiBarrierImpacts"][number];
+
 const TAU = Math.PI * 2;
 const RED = "#ff355f";
 const HOT = "#ffd5dd";
-let reducedMotionMedia = null;
+let reducedMotionMedia: MediaQueryList | null = null;
 let reducedMotion = false;
 
-function clamp(value, min, max) {
+function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
@@ -20,12 +26,12 @@ function reducedMotionRequested() {
   return reducedMotion;
 }
 
-function easeOutCubic(value) {
+function easeOutCubic(value: number) {
   const rest = 1 - clamp(value, 0, 1);
   return 1 - rest * rest * rest;
 }
 
-function circleIntersectsCanvas(ctx, x, y, radius, padding = 0) {
+function circleIntersectsCanvas(ctx: BattleContext, x: number, y: number, radius: number, padding = 0) {
   if (!ctx?.canvas || typeof ctx.getTransform !== "function") {
     return true;
   }
@@ -43,7 +49,7 @@ function circleIntersectsCanvas(ctx, x, y, radius, padding = 0) {
     && screenY - screenRadius <= ctx.canvas.height;
 }
 
-function normalizeArc(start, end) {
+function normalizeArc(start: number, end: number): Arc[] {
   const span = Math.max(0, Number(end) - Number(start));
   if (span >= TAU - 1e-6) {
     return [[0, TAU]];
@@ -56,10 +62,10 @@ function normalizeArc(start, end) {
     : [[normalizedStart, TAU], [0, normalizedEnd - TAU]];
 }
 
-function mergeArcs(arcs) {
+function mergeArcs(arcs: readonly Arc[]) {
   const sorted = (arcs || [])
     .filter((arc) => Array.isArray(arc) && arc.length >= 2 && arc[1] - arc[0] > 1e-6)
-    .map(([start, end]) => [clamp(start, 0, TAU), clamp(end, 0, TAU)])
+    .map(([start, end]): Arc => [clamp(start, 0, TAU), clamp(end, 0, TAU)])
     .sort((left, right) => left[0] - right[0]);
   const merged = [];
   for (const arc of sorted) {
@@ -73,8 +79,8 @@ function mergeArcs(arcs) {
   return merged;
 }
 
-function intersectArcs(leftArcs, rightArcs) {
-  const intersections = [];
+function intersectArcs(leftArcs: readonly Arc[], rightArcs: readonly Arc[]) {
+  const intersections: Arc[] = [];
   for (const left of leftArcs) {
     for (const right of rightArcs) {
       const start = Math.max(left[0], right[0]);
@@ -85,10 +91,10 @@ function intersectArcs(leftArcs, rightArcs) {
   return intersections;
 }
 
-function subtractArcs(baseArcs, cutArcs) {
+function subtractArcs(baseArcs: readonly Arc[], cutArcs: readonly Arc[]) {
   let remaining = mergeArcs(baseArcs);
   for (const [cutStart, cutEnd] of mergeArcs(cutArcs)) {
-    const next = [];
+    const next: Arc[] = [];
     for (const [start, end] of remaining) {
       if (cutEnd <= start || cutStart >= end) {
         next.push([start, end]);
@@ -102,7 +108,7 @@ function subtractArcs(baseArcs, cutArcs) {
   return remaining;
 }
 
-function circleCoverageArcs(centerX, centerY, radius, sourceX, sourceY, sourceRadius) {
+function circleCoverageArcs(centerX: number, centerY: number, radius: number, sourceX: number, sourceY: number, sourceRadius: number): Arc[] {
   const safeRadius = Math.max(1, Number(radius) || 1);
   const safeSourceRadius = Math.max(0, Number(sourceRadius) || 0);
   if (safeSourceRadius <= 0) return [];
@@ -130,7 +136,7 @@ function circleCoverageArcs(centerX, centerY, radius, sourceX, sourceY, sourceRa
   return normalizeArc(centerAngle - halfAngle, centerAngle + halfAngle);
 }
 
-function serializedVisionSources(team) {
+function serializedVisionSources(team: BattleTeam) {
   const sources = [];
   for (const [key, ship] of Object.entries(team?.ships || {})) {
     if (!ship?.alive || (key !== "main" && ship.attached)) continue;
@@ -150,14 +156,14 @@ function serializedVisionSources(team) {
  * 返回敌方古泉能量圈落入 viewerTeam 真实视野的圆周角区间。
  * 这里仅裁切表现，不把能量圈圆心或古泉本体加入可见单位集合。
  */
-export function koizumiBarrierVisibleArcs(team, viewerTeam, elapsed = 0) {
+export function koizumiBarrierVisibleArcs(team: BattleTeam, viewerTeam: BattleTeam, elapsed: number = 0) {
   const barrier = team?.koizumiBarrier;
   const main = team?.ships?.main;
   if (!barrier || !main?.alive || !viewerTeam) return [];
   const x = Number(main.x);
   const y = Number(main.y);
   const radius = Math.max(1, Number(barrier.radius) || Number(main.vision) || 1);
-  const arcs = [];
+  const arcs: Arc[] = [];
 
   for (const source of serializedVisionSources(viewerTeam)) {
     arcs.push(...circleCoverageArcs(
@@ -198,28 +204,28 @@ export function koizumiBarrierVisibleArcs(team, viewerTeam, elapsed = 0) {
   return mergeArcs(arcs);
 }
 
-function traceRingArcs(ctx, x, y, radius, visibleArcs) {
+function traceRingArcs(ctx: BattleContext, x: number, y: number, radius: number, visibleArcs: readonly Arc[]) {
   for (const [start, end] of visibleArcs) {
     ctx.moveTo(x + Math.cos(start) * radius, y + Math.sin(start) * radius);
     ctx.arc(x, y, radius, start, end);
   }
 }
 
-function angleIsVisible(angle, visibleArcs) {
+function angleIsVisible(angle: number, visibleArcs: readonly Arc[]) {
   let normalized = angle % TAU;
   if (normalized < 0) normalized += TAU;
   return visibleArcs.some(([start, end]) => normalized >= start && normalized <= end);
 }
 
 function traceSegmentedRing(
-  ctx,
-  x,
-  y,
-  radius,
-  phase,
-  alpha,
+  ctx: BattleContext,
+  x: number,
+  y: number,
+  radius: number,
+  phase: number,
+  alpha: number,
   lineWidth = 1.2,
-  visibleArcs = [[0, TAU]],
+  visibleArcs: readonly Arc[] = [[0, TAU]],
 ) {
   const segments = 10;
   ctx.lineCap = "round";
@@ -240,7 +246,7 @@ function traceSegmentedRing(
   ctx.stroke();
 }
 
-export function drawKoizumiBarrier(ctx, team, elapsed = 0, options = {}) {
+export function drawKoizumiBarrier(ctx: BattleContext, team: BattleTeam, elapsed: number = 0, options: { visibleArcs?: readonly Arc[] } = {}) {
   const barrier = team?.koizumiBarrier;
   const main = team?.ships?.main;
   if (!barrier || !main?.alive) {
@@ -249,7 +255,7 @@ export function drawKoizumiBarrier(ctx, team, elapsed = 0, options = {}) {
   const x = Number(main.x);
   const y = Number(main.y);
   const radius = Math.max(1, Number(barrier.radius) || Number(main.vision) || 1);
-  const visibleArcs = options.visibleArcs == null
+  const visibleArcs: Arc[] = options.visibleArcs == null
     ? [[0, TAU]]
     : mergeArcs(options.visibleArcs);
   if (visibleArcs.length === 0) {
@@ -346,7 +352,7 @@ export function drawKoizumiBarrier(ctx, team, elapsed = 0, options = {}) {
   return true;
 }
 
-function drawContactBloom(ctx, impact, progress, strength = 1) {
+function drawContactBloom(ctx: BattleContext, impact: Impact, progress: number, strength: number = 1) {
   const bloomRadius = (8 + easeOutCubic(progress) * 24) * strength;
   const fade = 1 - progress;
   ctx.fillStyle = `rgba(255,53,95,${0.13 * fade})`;
@@ -363,7 +369,7 @@ function drawContactBloom(ctx, impact, progress, strength = 1) {
   ctx.fill();
 }
 
-function drawImpactArcs(ctx, impact, progress, spread, strength) {
+function drawImpactArcs(ctx: BattleContext, impact: Impact, progress: number, spread: number, strength: number) {
   const angle = Number(impact.angle) || 0;
   const radius = Math.max(1, Number(impact.radius) || 1);
   const fade = 1 - progress;
@@ -398,7 +404,7 @@ function drawImpactArcs(ctx, impact, progress, spread, strength) {
   traceArcs();
 }
 
-function drawImpactSparks(ctx, impact, progress, count, strength = 1) {
+function drawImpactSparks(ctx: BattleContext, impact: Impact, progress: number, count: number, strength: number = 1) {
   const fade = (1 - progress) ** 1.35;
   const tangentX = -Math.sin(impact.angle || 0);
   const tangentY = Math.cos(impact.angle || 0);
@@ -423,7 +429,7 @@ function drawImpactSparks(ctx, impact, progress, count, strength = 1) {
   ctx.stroke();
 }
 
-function drawRamSignature(ctx, impact, progress) {
+function drawRamSignature(ctx: BattleContext, impact: Impact, progress: number) {
   const fade = (1 - progress) ** 1.2;
   const tangentX = -Math.sin(impact.angle || 0);
   const tangentY = Math.cos(impact.angle || 0);
@@ -484,7 +490,7 @@ function drawRamSignature(ctx, impact, progress) {
   ctx.stroke();
 }
 
-function drawBarrierImpact(ctx, impact) {
+function drawBarrierImpact(ctx: BattleContext, impact: Impact) {
   const maxLife = Math.max(0.001, Number(impact.maxLife) || 0.62);
   const progress = clamp(1 - (Number(impact.life) || 0) / maxLife, 0, 1);
   if (progress >= 1) {
@@ -534,7 +540,7 @@ function drawBarrierImpact(ctx, impact) {
   ctx.restore();
 }
 
-export function drawKoizumiBarrierImpacts(ctx, impacts, isVisible = () => true) {
+export function drawKoizumiBarrierImpacts(ctx: BattleContext, impacts: readonly Impact[], isVisible: (impact: Impact) => boolean = () => true) {
   for (const impact of impacts || []) {
     if (!impact || !isVisible(impact)) {
       continue;

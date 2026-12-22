@@ -1,9 +1,15 @@
+import type { BattleTeam } from "../../../shared/protocol/battle-state.types.js";
+import type { BattleContext, MinimapRect } from "../render.types.js";
+
+type Wave = BattleTeam["visionWaves"][number] & { readonly kind?: "koizumi" };
+type Palette = ReadonlyMap<string, string> | null;
+
 import { DEFAULT_WORLD_SIZE } from "../../../shared/game/foundation/constants.js";
 import { clamp } from "../../../shared/game/foundation/math.js";
 
 const TAU = Math.PI * 2;
 
-function wavePalette(team, wave, waveColorBySeat = null) {
+function wavePalette(team: BattleTeam, wave: Wave, waveColorBySeat: Palette = null) {
   if (wave?.kind === "koizumi") return { band: "#ff526f" };
   const mapped = waveColorBySeat instanceof Map && team?.seat ? waveColorBySeat.get(team.seat) : null;
   if (mapped) return { band: mapped };
@@ -12,7 +18,7 @@ function wavePalette(team, wave, waveColorBySeat = null) {
     : { band: "#5ec8ff" };
 }
 
-function waveFrame(wave, elapsed) {
+function waveFrame(wave: Wave, elapsed: number) {
   const emittedAt = Number(wave?.emittedAt) || 0;
   const expiresAt = Number(wave?.expiresAt) || emittedAt;
   const age = elapsed - emittedAt;
@@ -27,12 +33,12 @@ function waveFrame(wave, elapsed) {
   };
 }
 
-function traceCircle(ctx, wave, radius) {
+function traceCircle(ctx: BattleContext, wave: Wave, radius: number) {
   ctx.beginPath();
   ctx.arc(wave.x, wave.y, Math.max(0, radius), 0, TAU);
 }
 
-function drawWave(ctx, team, wave, elapsed, waveColorBySeat = null) {
+function drawWave(ctx: BattleContext, team: BattleTeam, wave: Wave, elapsed: number, waveColorBySeat: Palette = null) {
   const frame = waveFrame(wave, elapsed);
   if (!frame || frame.radius <= 1 || frame.alpha <= 0) return;
   const palette = wavePalette(team, wave, waveColorBySeat);
@@ -51,8 +57,8 @@ function drawWave(ctx, team, wave, elapsed, waveColorBySeat = null) {
   ctx.restore();
 }
 
-export function drawAsakuraVisionWaves(ctx, teams, elapsed, worldSize = DEFAULT_WORLD_SIZE, options = {}) {
-  const activeTeams = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
+export function drawAsakuraVisionWaves(ctx: BattleContext, teams: BattleTeam | readonly BattleTeam[], elapsed: number, worldSize: number = DEFAULT_WORLD_SIZE, options: { waveColorBySeat?: Palette } = {}) {
+  const activeTeams: readonly BattleTeam[] = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
   if (activeTeams.length === 0) return;
   const waveColorBySeat = options?.waveColorBySeat || null;
   ctx.save();
@@ -68,15 +74,15 @@ export function drawAsakuraVisionWaves(ctx, teams, elapsed, worldSize = DEFAULT_
 }
 
 export function drawAsakuraVisionWavesMinimap(
-  ctx,
-  teams,
-  elapsed,
-  rect,
-  worldSize = DEFAULT_WORLD_SIZE,
-  options = {},
+  ctx: BattleContext,
+  teams: BattleTeam | readonly BattleTeam[],
+  elapsed: number,
+  rect: MinimapRect,
+  worldSize: number = DEFAULT_WORLD_SIZE,
+  options: { waveColorBySeat?: Palette } = {},
 ) {
   if (!rect) return;
-  const activeTeams = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
+  const activeTeams: readonly BattleTeam[] = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
   const waveColorBySeat = options?.waveColorBySeat || null;
   const scaleX = rect.width / worldSize;
   const scaleY = rect.height / worldSize;
