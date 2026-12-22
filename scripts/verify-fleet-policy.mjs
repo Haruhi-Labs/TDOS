@@ -4,6 +4,7 @@ import { MatchSimulation } from "../shared/game/runtime/match-simulation.js";
 import { AI_DIFFICULTY_IDS, aiHandicapFor, isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
 import { delayedObservation, fleetPace } from "../shared/game/ai/policy/fleet/pace.js";
 import { formationDecision, formationWidth } from "../shared/game/ai/policy/fleet/formation.js";
+import { execute } from "../shared/game/ai/policy/fleet/orders.js";
 import { controller } from "../shared/game/ai/policy/fleet/controller.js";
 import { infer } from "../shared/game/ai/policy/fleet/network.js";
 import { createDuelLine } from "../shared/game/ai/policy/fleet/duel-line.js";
@@ -169,6 +170,50 @@ for (const level of AI_DIFFICULTY_IDS) {
     game.update();
   }
   assert.equal(count, Math.ceil(480 / (pace?.tactic ?? 60)));
+}
+// 使用真实动作端口与模拟视野，验证施法条件与游戏本身的冷却校验。
+{
+  const teamLoadouts = { B: { main: "future1096", sub1: "kyon", sub2: "yuki" } };
+  const game = new MatchSimulation({ mode: "pvp", seed: 1096, aiSeats: [], teamLoadouts });
+  const rejects = {};
+  const memory = {};
+  function decide(hp, distance = 150, count = 1, format = "2v2") {
+    const port = createFleetPort(game, "B", rejects);
+    const obs = port.observe();
+    const main = obs.self.ships.main;
+    const visibleHostiles = hp === null ? [] : Array.from({ length: count }, (_, i) => ({
+      id: 9001 + i, kind: "ship", x: main.x - distance, y: main.y + i * 10, hp, maxHp: 100,
+      speed: 0, angle: 0, sourceSideId: "A",
+    }));
+    const scene = perceive({ ...obs, visibleHostiles }, memory, format);
+    execute(scene, 0, memory, port, 0);
+    return game.teamB.future1096Form;
+  }
+  assert.equal(decide(null), null, "尚未接敌时不应直接开启双倍承伤");
+  assert.equal(decide(30, 600), null, "共享视野中的远方残血不能触发变身");
+  assert.equal(decide(40, 150, 4), null, "敌众我寡时目标剩余四成还不值得强攻");
+  game.teamB.startCooldown("flagship", 1);
+  assert.equal(decide(30), null, "冷却时仍可观察到射程内的残血目标");
+  game.teamB.startCooldown("flagship", 0);
+  assert.equal(decide(null), null, "失去目视后不能凭记忆发动冲刺");
+  for (const format of ["3v3", "ffa3", "ffa4", "ffa5", "ffa6"]) {
+    assert.equal(decide(100, 150, 1, format), null, "大型战斗和混战应等待收割机会");
+  }
+  assert.equal(decide(100), "A", "两艘副舰存活时也能在接敌时抢攻");
+  assert.ok(game.teamB.cooldowns.flagship > 0);
+  assert.equal(decide(100, 150, 4), "A", "冷却中不应切换");
+  game.teamB.startCooldown("flagship", 0);
+  assert.equal(decide(null), "A", "脱离战斗时不盲目切换");
+  assert.equal(decide(100), "A", "占优时保留进攻形态");
+  assert.equal(decide(100, 150, 3), "A", "敌我数量相同不转防");
+  assert.equal(decide(100, 600, 4), "A", "射程外的敌舰不计入近身压力");
+  assert.equal(decide(30, 150, 4), "A", "目标残血时优先继续追击");
+  assert.equal(decide(100, 150, 4), "B", "收割机会结束且敌众我寡时转防");
+  game.teamB.startCooldown("flagship", 0);
+  assert.equal(decide(100, 150, 4), "B", "仍处于劣势时冷却结束不自动转攻");
+  assert.equal(decide(100, 150, 1, "ffa4"), "B", "混战即使人数占优也等待残血目标");
+  assert.equal(decide(30, 150, 4, "ffa4"), "A", "混战出现收割机会允许从防御转攻");
+  assert.deepEqual(rejects, {});
 }
 const defaultMatch = new MatchSimulation({ mode: "ai", seed: 17 });
 defaultMatch.update();

@@ -7,7 +7,7 @@ export default {
   intelLeadBias: (D) => D.future1096Bias,
   detachedDefaultRole: "flank",
   flagship: {
-    // 形态切换：未开形态时择机开启，A 形态偏防守，B 形态偏进攻。
+    // 形态切换：未开形态时择机开启，A 形态偏进攻，B 形态偏防守。
     shouldCast(facts, { K, estimate, context }) {
       const form = facts.obs.self.future1096Form;
       const hull = facts.obs.self.hullRatio;

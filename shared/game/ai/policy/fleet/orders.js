@@ -17,9 +17,16 @@ function skill(ship, self, scene, mode) {
   const hp = ship.hp / ship.maxHp;
   const attack = mode === 2 || mode === 1;
   if (flag) {
+    if (ship.characterId === "future1096") {
+      // A 会使全舰队承伤翻倍。大规模战斗或近处敌舰更多时，等目标残血再冒险。
+      const outnumbered = visible.filter(p => dist(ship, p) < ship.stats.range).length > scene.ships.length;
+      const waitForFinish = scene.ffa || scene.format === "3v3" || outnumbered;
+      const attackNow = firing && target.visible && (!waitForFinish || target.wound > 0.6);
+      const change = self.future1096Form === "A" ? outnumbered && !attackNow : attackNow;
+      return change ? action.castFlagshipSkill() : null;
+    }
     const willing = {
       haruhi: mode !== 5 && (obs.time < 1 || firing || !scene.ffa),
-      future1096: !self.future1096Form && firing && target.wound>0.6 && scene.ships.length===1,
       asakura: mode !== 5 && (d < 540 || obs.time > 6),
       tsuruya: self.hullRatio < 0.95 || firing,
     };
