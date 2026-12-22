@@ -2,15 +2,40 @@ import { parseColor } from "./color.js";
 import { appendColorCommand, appendTextureCommand } from "./driver.js";
 import { matrixScale } from "./matrix.js";
 
-function appendColorVertex(target, point, color) {
+import type { BattleState } from "../../../shared/protocol/battle-state.types.js";
+import type { RGBA } from "./color.js";
+import type { ClipBounds, DrawCommand } from "./driver.js";
+import type { AffineMatrix, Point } from "./matrix.js";
+
+type ProjectedProjectile = BattleState["projectiles"][number];
+export type Projectile = Pick<ProjectedProjectile, "x" | "y" | "alive" | "teamSeat">
+  & Partial<Pick<ProjectedProjectile, "color" | "targetX" | "targetY" | "speed" | "radius">>
+  & { readonly visualKind?: string | null };
+
+interface ProjectileContext {
+  readonly state: {
+    readonly transform: AffineMatrix;
+    readonly globalAlpha: number;
+    readonly globalCompositeOperation: GlobalCompositeOperation;
+    readonly clip: ClipBounds;
+  };
+  readonly commands: DrawCommand[];
+  readonly discTexture: WebGLTexture | null;
+  point(x: number, y: number): Point;
+}
+
+function appendColorVertex(target: number[], point: Point, color: RGBA) {
   target.push(point.x, point.y, color[0], color[1], color[2], color[3]);
 }
 
-function appendTextureVertex(target, point, u, v, color) {
+function appendTextureVertex(target: number[], point: Point, u: number, v: number, color: RGBA) {
   target.push(point.x, point.y, u, v, color[0], color[1], color[2], color[3]);
 }
 
-function appendTail(context, target, start, end, width, startColor, endColor) {
+function appendTail(
+  context: ProjectileContext, target: number[], start: Point, end: Point,
+  width: number, startColor: RGBA, endColor: RGBA,
+) {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const length = Math.max(1e-6, Math.hypot(dx, dy));
@@ -26,12 +51,15 @@ function appendTail(context, target, start, end, width, startColor, endColor) {
   for (const [index, color] of [
     [0, startColor], [1, startColor], [2, endColor],
     [0, startColor], [2, endColor], [3, endColor],
-  ]) {
+  ] as const) {
     appendColorVertex(target, points[index], color);
   }
 }
 
-function appendDisc(context, target, cx, cy, rx, ry, rotation, color) {
+function appendDisc(
+  context: ProjectileContext, target: number[], cx: number, cy: number,
+  rx: number, ry: number, rotation: number, color: RGBA,
+) {
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
   const center = context.point(cx, cy);
@@ -54,7 +82,9 @@ function appendDisc(context, target, cx, cy, rx, ry, rotation, color) {
   appendTextureVertex(target, topRight, 1, 1, color);
 }
 
-function appendCatPaw(context, target, projectile, angle, color) {
+function appendCatPaw(
+  context: ProjectileContext, target: number[], projectile: Projectile, angle: number, color: RGBA,
+) {
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
   appendDisc(
@@ -83,12 +113,15 @@ function appendCatPaw(context, target, projectile, angle, color) {
 
 // 弹体是3v3压力下数量增长最快的图元。所有尾迹合成一个颜色批次，所有普通弹/猫爪
 // 合成一个程序化圆点纹理批次，避免每颗弹体产生独立 draw call 或纹理上传。
-export function drawNativeProjectileBatch(context, projectiles, ownSeat, projectileColorBySeat = null) {
-  const tails = [];
-  const bodies = [];
+export function drawNativeProjectileBatch(
+  context: ProjectileContext, projectiles: readonly Projectile[], ownSeat: string | null,
+  projectileColorBySeat: ReadonlyMap<string, string> | null = null,
+) {
+  const tails: number[] = [];
+  const bodies: number[] = [];
   for (const projectile of projectiles || []) {
     if (!projectile?.alive) continue;
-    const mappedColor = projectileColorBySeat instanceof Map && projectile.visualKind !== "cat_paw"
+    const mappedColor: string | undefined | null = projectileColorBySeat instanceof Map && projectile.visualKind !== "cat_paw"
       ? projectileColorBySeat.get(projectile.teamSeat)
       : null;
     const color = parseColor(

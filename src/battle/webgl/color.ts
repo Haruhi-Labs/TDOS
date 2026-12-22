@@ -1,18 +1,33 @@
-const NAMED_COLORS = Object.freeze({
-  transparent: Object.freeze([0, 0, 0, 0]),
-  black: Object.freeze([0, 0, 0, 1]),
-  white: Object.freeze([1, 1, 1, 1]),
-  red: Object.freeze([1, 0, 0, 1]),
+export type RGBA = [number, number, number, number];
+type ColorInput = string | readonly number[];
+export type NativeStyle = (string & { readonly nativeGradient?: never }) | NativeGradient;
+
+interface GradientGeometry {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+interface GradientShapes {
+  linear: GradientGeometry;
+  radial: GradientGeometry & { r0: number; r1: number };
+}
+
+const NAMED_COLORS: Readonly<Record<string, Readonly<RGBA>>> = Object.freeze({
+  transparent: Object.freeze<RGBA>([0, 0, 0, 0]),
+  black: Object.freeze<RGBA>([0, 0, 0, 1]),
+  white: Object.freeze<RGBA>([1, 1, 1, 1]),
+  red: Object.freeze<RGBA>([1, 0, 0, 1]),
 });
 
 const COLOR_CACHE_MAX = 512;
-const colorCache = new Map();
+const colorCache = new Map<string, Readonly<RGBA>>();
 
-function byte(value) {
+function byte(value: string) {
   return Math.max(0, Math.min(255, Number(value) || 0)) / 255;
 }
 
-export function parseColorCached(value) {
+export function parseColorCached(value: ColorInput): Readonly<RGBA> {
   if (Array.isArray(value)) {
     return [value[0] || 0, value[1] || 0, value[2] || 0, value[3] ?? 1];
   }
@@ -20,7 +35,7 @@ export function parseColorCached(value) {
   const cached = colorCache.get(raw);
   if (cached) return cached;
   const source = raw.trim().toLowerCase();
-  let parsed = null;
+  let parsed: Readonly<RGBA> | null = null;
   if (NAMED_COLORS[source]) {
     parsed = NAMED_COLORS[source];
   } else if (source.startsWith("#")) {
@@ -58,12 +73,12 @@ export function parseColorCached(value) {
   return parsed;
 }
 
-export function parseColor(value) {
+export function parseColor(value: ColorInput): RGBA {
   const c = parseColorCached(value);
   return [c[0], c[1], c[2], c[3]];
 }
 
-function mixColor(left, right, ratio) {
+function mixColor(left: RGBA, right: RGBA, ratio: number): RGBA {
   const t = Math.max(0, Math.min(1, ratio));
   return [
     left[0] + (right[0] - left[0]) * t,
@@ -73,21 +88,26 @@ function mixColor(left, right, ratio) {
   ];
 }
 
-export class NativeGradient {
-  constructor(type, geometry) {
+export class NativeGradient<Kind extends keyof GradientShapes = keyof GradientShapes> {
+  declare readonly nativeGradient: true;
+  declare readonly type: Kind;
+  declare readonly geometry: GradientShapes[Kind];
+  declare readonly stops: { offset: number; color: RGBA }[];
+
+  constructor(type: Kind, geometry: GradientShapes[Kind]) {
     this.nativeGradient = true;
     this.type = type;
     this.geometry = geometry;
     this.stops = [];
   }
 
-  addColorStop(offset, color) {
+  addColorStop(offset: number, color: string) {
     const stop = Math.max(0, Math.min(1, Number(offset) || 0));
     this.stops.push({ offset: stop, color: parseColor(color) });
     this.stops.sort((a, b) => a.offset - b.offset);
   }
 
-  ratioAt(x, y) {
+  ratioAt(x: number, y: number) {
     if (this.type === "linear") {
       const { x0, y0, x1, y1 } = this.geometry;
       const dx = x1 - x0;
@@ -95,16 +115,16 @@ export class NativeGradient {
       const lengthSquared = dx * dx + dy * dy;
       return lengthSquared > 1e-9 ? ((x - x0) * dx + (y - y0) * dy) / lengthSquared : 0;
     }
-    const { x1, y1, r0, r1 } = this.geometry;
+    const { x1, y1, r0, r1 } = this.geometry as GradientShapes["radial"];
     const span = Math.max(1e-6, r1 - r0);
     return (Math.hypot(x - x1, y - y1) - r0) / span;
   }
 
-  colorAt(x, y) {
+  colorAt(x: number, y: number): RGBA {
     if (this.stops.length === 0) return [0, 0, 0, 0];
     const ratio = Math.max(0, Math.min(1, this.ratioAt(x, y)));
     if (ratio <= this.stops[0].offset) return [...this.stops[0].color];
-    const last = this.stops.at(-1);
+    const last = this.stops.at(-1)!;
     if (ratio >= last.offset) return [...last.color];
     for (let index = 1; index < this.stops.length; index += 1) {
       const right = this.stops[index];
@@ -117,7 +137,7 @@ export class NativeGradient {
   }
 }
 
-export function styleColorAt(style, x, y, alpha = 1) {
+export function styleColorAt(style: NativeStyle, x: number, y: number, alpha = 1): RGBA {
   const color = style?.nativeGradient ? style.colorAt(x, y) : parseColorCached(style);
   return [color[0], color[1], color[2], color[3] * alpha];
 }

@@ -1,3 +1,50 @@
+import type { NativeWebGLDriver } from "./driver.js";
+
+type TextDriver = Pick<NativeWebGLDriver, "maxTextureSize" | "createTexture" | "deleteTexture">
+  & Partial<Pick<NativeWebGLDriver, "createAtlasTexture" | "uploadTextureRegion">>;
+type TextContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+type TextCanvas = HTMLCanvasElement | OffscreenCanvas;
+
+interface AtlasPage {
+  texture: WebGLTexture;
+  size: number;
+  bytes: number;
+  cursorX: number;
+  cursorY: number;
+  rowHeight: number;
+  keys: Set<string>;
+}
+
+interface TextOptions {
+  kind: "fill" | "stroke";
+  text: string;
+  font: string;
+  style: string;
+  lineWidth: number;
+  letterSpacing: string;
+  shadowColor: string;
+  shadowBlur: number;
+  scale: number;
+  textureScale?: number;
+}
+
+export interface TextEntry {
+  texture: WebGLTexture;
+  atlasPage: AtlasPage | null;
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+  width: number;
+  height: number;
+  contentWidth: number;
+  ascent: number;
+  descent: number;
+  padding: number;
+  textureScale: number;
+  bytes: number;
+}
+
 const MAX_TEXT_TEXTURES = 320;
 const MAX_TEXT_BYTES = 32 * 1024 * 1024;
 const ATLAS_PAGE_SIZE = 1024;
@@ -13,12 +60,14 @@ function createCanvas(width = 1, height = 1) {
   return canvas;
 }
 
-function parseLetterSpacing(value) {
+function parseLetterSpacing(value: string) {
   const parsed = Number.parseFloat(String(value || "0"));
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function drawSpacedText(ctx, text, x, y, spacing, method) {
+function drawSpacedText(
+  ctx: TextContext, text: string, x: number, y: number, spacing: number, method: "strokeText" | "fillText",
+) {
   if (!spacing || text.length < 2) {
     ctx[method](text, x, y);
     return;
@@ -31,22 +80,35 @@ function drawSpacedText(ctx, text, x, y, spacing, method) {
 }
 
 export class NativeTextCache {
-  constructor(driver, { maxBytes = MAX_TEXT_BYTES } = {}) {
+  declare readonly driver: TextDriver;
+  declare readonly measureCanvas: TextCanvas;
+  declare readonly measureContext: TextContext;
+  declare readonly rasterCanvas: TextCanvas;
+  declare readonly rasterContext: TextContext;
+  declare readonly entries: Map<string, TextEntry>;
+  declare atlasPages: AtlasPage[];
+  declare readonly maxBytes: number;
+  declare bytes: number;
+  declare inFrame: boolean;
+  declare readonly used: Set<string>;
+  declare readonly useAtlas: boolean;
+
+  constructor(driver: TextDriver, { maxBytes = MAX_TEXT_BYTES } = {}) {
     this.driver = driver;
     this.measureCanvas = createCanvas();
-    this.measureContext = this.measureCanvas.getContext("2d");
+    this.measureContext = this.measureCanvas.getContext("2d")!;
     this.rasterCanvas = createCanvas();
-    this.rasterContext = this.rasterCanvas.getContext("2d");
-    this.entries = new Map();
+    this.rasterContext = this.rasterCanvas.getContext("2d")!;
+    this.entries = new Map<string, TextEntry>();
     this.atlasPages = [];
     this.maxBytes = maxBytes;
     this.bytes = 0;
     this.inFrame = false;
-    this.used = new Set();
+    this.used = new Set<string>();
     this.useAtlas = typeof driver?.createAtlasTexture === "function" && typeof driver?.uploadTextureRegion === "function";
   }
 
-  measure(text, font, letterSpacing = "0px") {
+  measure(text: string, font: string, letterSpacing = "0px") {
     const source = String(text ?? "");
     const spacing = parseLetterSpacing(letterSpacing);
     this.measureContext.font = font;
@@ -60,7 +122,7 @@ export class NativeTextCache {
     };
   }
 
-  keyFor(options) {
+  keyFor(options: TextOptions) {
     return [
       options.kind,
       options.text,
@@ -74,7 +136,7 @@ export class NativeTextCache {
     ].join("\u001f");
   }
 
-  allocateAtlasSlot(pixelWidth, pixelHeight) {
+  allocateAtlasSlot(pixelWidth: number, pixelHeight: number) {
     if (pixelWidth > ATLAS_MAX_GLYPH || pixelHeight > ATLAS_MAX_GLYPH) return null;
     const pageSize = Math.min(ATLAS_PAGE_SIZE, this.driver.maxTextureSize || ATLAS_PAGE_SIZE);
     const neededW = pixelWidth + ATLAS_GUTTER;
@@ -101,7 +163,7 @@ export class NativeTextCache {
     const pageBytes = pageSize * pageSize * 4;
     // 单页显存超出预算上限时不再分配新图集页，交由独立纹理走细粒度淘汰。
     if (pageBytes > this.maxBytes) return null;
-    const texture = this.driver.createAtlasTexture(pageSize, pageSize);
+    const texture = this.driver.createAtlasTexture!(pageSize, pageSize);
     const page = {
       texture,
       size: pageSize,
@@ -109,7 +171,7 @@ export class NativeTextCache {
       cursorX: neededW,
       cursorY: 0,
       rowHeight: neededH,
-      keys: new Set(),
+      keys: new Set<string>(),
     };
     this.atlasPages.push(page);
     // 按图集页实际分配的 GPU 显存计账，确保预算约束与真实显存占用一致。
@@ -117,7 +179,7 @@ export class NativeTextCache {
     return { page, x: 0, y: 0 };
   }
 
-  get(options) {
+  get(options: TextOptions): TextEntry {
     // 整数密度档位避免平滑缩放每帧上传；既有的两倍采样作为最低精度保留。
     options = { ...options, textureScale: Math.max(2, Math.ceil(Number(options.scale) || 1)) };
     const key = this.keyFor(options);
@@ -132,7 +194,7 @@ export class NativeTextCache {
     const padding = Math.ceil(Math.max(3, options.shadowBlur * 1.5 + options.lineWidth + 2));
     const logicalWidth = Math.max(1, Math.ceil(metrics.width + padding * 2));
     const logicalHeight = Math.max(1, Math.ceil(metrics.ascent + metrics.descent + padding * 2));
-    const textureScale = Math.min(options.textureScale, (this.driver.maxTextureSize || 8192) / Math.max(logicalWidth, logicalHeight));
+    const textureScale = Math.min(options.textureScale!, (this.driver.maxTextureSize || 8192) / Math.max(logicalWidth, logicalHeight));
     const pixelWidth = Math.ceil(logicalWidth * textureScale);
     const pixelHeight = Math.ceil(logicalHeight * textureScale);
 
@@ -142,7 +204,7 @@ export class NativeTextCache {
       surface.width = pixelWidth;
       surface.height = pixelHeight;
     }
-    const ctx = slot ? this.rasterContext : surface.getContext("2d");
+    const ctx = slot ? this.rasterContext : surface.getContext("2d")!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     ctx.scale(textureScale, textureScale);
@@ -174,7 +236,7 @@ export class NativeTextCache {
       atlasPage = slot.page;
       atlasPage.keys.add(key);
       texture = atlasPage.texture;
-      this.driver.uploadTextureRegion(texture, slot.x, slot.y, surface);
+      this.driver.uploadTextureRegion!(texture, slot.x, slot.y, surface);
       u0 = slot.x / atlasPage.size;
       v0 = slot.y / atlasPage.size;
       u1 = (slot.x + pixelWidth) / atlasPage.size;
@@ -210,7 +272,7 @@ export class NativeTextCache {
   beginFrame() { this.inFrame = true; this.used.clear(); }
   endFrame() { this.inFrame = false; this.used.clear(); this.prune(); }
 
-  evictAtlasPage(page) {
+  evictAtlasPage(page: AtlasPage) {
     this.driver.deleteTexture(page.texture);
     const idx = this.atlasPages.indexOf(page);
     if (idx >= 0) this.atlasPages.splice(idx, 1);

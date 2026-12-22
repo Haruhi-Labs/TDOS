@@ -1,14 +1,41 @@
+import type { Point } from "./matrix.js";
+
+export type Triangle = [Point, Point, Point];
+type Segment = [Point, Point];
+
+interface EllipseOptions {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotation?: number;
+  start?: number;
+  end?: number;
+  anticlockwise?: boolean;
+  transform(x: number, y: number): Point;
+}
+
+interface StrokeOptions {
+  closed?: boolean;
+  width?: number;
+  dash?: readonly number[];
+  dashOffset?: number;
+  lineCap?: CanvasLineCap;
+  lineJoin?: CanvasLineJoin;
+  fastRing?: boolean;
+}
+
 const TAU = Math.PI * 2;
 
-function samePoint(a, b) {
+function samePoint(a: Point, b: Point) {
   return Math.abs(a.x - b.x) < 1e-5 && Math.abs(a.y - b.y) < 1e-5;
 }
 
-function cross(a, b, c) {
+function cross(a: Point, b: Point, c: Point) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
-function polygonArea(points) {
+function polygonArea(points: readonly Point[]) {
   let area = 0;
   for (let index = 0; index < points.length; index += 1) {
     const current = points[index];
@@ -18,7 +45,7 @@ function polygonArea(points) {
   return area * 0.5;
 }
 
-function pointInTriangle(point, a, b, c) {
+function pointInTriangle(point: Point, a: Point, b: Point, c: Point) {
   const ab = cross(a, b, point);
   const bc = cross(b, c, point);
   const ca = cross(c, a, point);
@@ -27,12 +54,12 @@ function pointInTriangle(point, a, b, c) {
   return !(hasNegative && hasPositive);
 }
 
-function cleanPolygon(source) {
+function cleanPolygon(source: readonly Point[]) {
   const points = [];
   for (const point of source || []) {
-    if (!points.length || !samePoint(points.at(-1), point)) points.push(point);
+    if (!points.length || !samePoint(points.at(-1)!, point)) points.push(point);
   }
-  if (points.length > 2 && samePoint(points[0], points.at(-1))) points.pop();
+  if (points.length > 2 && samePoint(points[0], points.at(-1)!)) points.pop();
   let changed = true;
   while (changed && points.length > 3) {
     changed = false;
@@ -50,12 +77,12 @@ function cleanPolygon(source) {
   return points;
 }
 
-export function triangulatePolygon(source) {
+export function triangulatePolygon(source: readonly Point[]): Triangle[] {
   const points = cleanPolygon(source);
   if (points.length < 3) return [];
   const ccw = polygonArea(points) > 0;
   const indices = points.map((_, index) => index);
-  const triangles = [];
+  const triangles: Triangle[] = [];
   let guard = points.length * points.length;
   while (indices.length > 3 && guard > 0) {
     guard -= 1;
@@ -86,7 +113,7 @@ export function triangulatePolygon(source) {
     if (!clipped) break;
   }
   if (indices.length === 3) {
-    triangles.push(indices.map((index) => points[index]));
+    triangles.push(indices.map((index) => points[index]) as Triangle);
   }
   if (triangles.length === 0) {
     for (let index = 1; index < points.length - 1; index += 1) {
@@ -96,7 +123,7 @@ export function triangulatePolygon(source) {
   return triangles;
 }
 
-export function sampleQuadratic(start, control, end) {
+export function sampleQuadratic(start: Point, control: Point, end: Point): Point[] {
   // 入参已变换为物理像素，按弦线误差取样，放大后仍保持平滑。
   const curvature = Math.hypot(start.x - 2 * control.x + end.x, start.y - 2 * control.y + end.y);
   const segments = Math.max(4, Math.min(512, Math.ceil(Math.sqrt(curvature / (4 * .35)))));
@@ -112,7 +139,7 @@ export function sampleQuadratic(start, control, end) {
   return points;
 }
 
-function normalizedSweep(start, end, anticlockwise) {
+function normalizedSweep(start: number, end: number, anticlockwise: boolean) {
   let sweep = end - start;
   if (!anticlockwise) {
     while (sweep < 0) sweep += TAU;
@@ -135,7 +162,7 @@ export function sampleEllipse({
   end = TAU,
   anticlockwise = false,
   transform,
-}) {
+}: EllipseOptions) {
   const sweep = normalizedSweep(start, end, anticlockwise);
   const cosRotation = Math.cos(rotation);
   const sinRotation = Math.sin(rotation);
@@ -157,17 +184,17 @@ export function sampleEllipse({
   return { points, full: Math.abs(sweep) >= TAU - 1e-4 };
 }
 
-function normalizeDash(pattern) {
+function normalizeDash(pattern: readonly number[]) {
   const safe = (pattern || []).map((value) => Math.max(0, Number(value) || 0)).filter((value) => value > 1e-6);
   if (safe.length % 2 === 1) return [...safe, ...safe];
   return safe;
 }
 
-function dashedSegments(points, closed, pattern, offset) {
+function dashedSegments(points: readonly Point[], closed: boolean, pattern: readonly number[], offset: number) {
   const source = closed ? [...points, points[0]] : points;
   const dash = normalizeDash(pattern);
   if (dash.length === 0) {
-    const result = [];
+    const result: Segment[] = [];
     for (let index = 1; index < source.length; index += 1) result.push([source[index - 1], source[index]]);
     return result;
   }
@@ -180,7 +207,7 @@ function dashedSegments(points, closed, pattern, offset) {
   }
   let remaining = dash[dashIndex] - cursor;
   let drawing = dashIndex % 2 === 0;
-  const result = [];
+  const result: Segment[] = [];
   for (let segmentIndex = 1; segmentIndex < source.length; segmentIndex += 1) {
     const start = source[segmentIndex - 1];
     const end = source[segmentIndex];
@@ -211,7 +238,7 @@ function dashedSegments(points, closed, pattern, offset) {
   return result;
 }
 
-function segmentQuad(start, end, halfWidth) {
+function segmentQuad(start: Point, end: Point, halfWidth: number) {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const length = Math.max(1e-6, Math.hypot(dx, dy));
@@ -225,8 +252,8 @@ function segmentQuad(start, end, halfWidth) {
   ];
 }
 
-function circleTriangles(center, radius, segments = 6) {
-  const triangles = [];
+function circleTriangles(center: Point, radius: number, segments = 6) {
+  const triangles: Triangle[] = [];
   for (let index = 0; index < segments; index += 1) {
     const first = (index / segments) * TAU;
     const second = ((index + 1) / segments) * TAU;
@@ -239,7 +266,7 @@ function circleTriangles(center, radius, segments = 6) {
   return triangles;
 }
 
-export function triangulateStroke(points, {
+export function triangulateStroke(points: readonly Point[], {
   closed = false,
   width = 1,
   dash = [],
@@ -247,7 +274,7 @@ export function triangulateStroke(points, {
   lineCap = "butt",
   lineJoin = "miter",
   fastRing = false,
-} = {}) {
+}: StrokeOptions = {}): Triangle[] {
   if (!points || points.length < 2 || width <= 0) return [];
   const halfWidth = width * 0.5;
   // 完整圆环和封闭多边形直接生成内外两圈，每段只需两个三角形；
@@ -265,7 +292,7 @@ export function triangulateStroke(points, {
       outer.push({ x: point.x + (dx / length) * halfWidth, y: point.y + (dy / length) * halfWidth });
       inner.push({ x: point.x - (dx / length) * halfWidth, y: point.y - (dy / length) * halfWidth });
     }
-    const triangles = [];
+    const triangles: Triangle[] = [];
     for (let index = 0; index < points.length; index += 1) {
       const next = (index + 1) % points.length;
       triangles.push(
@@ -276,7 +303,7 @@ export function triangulateStroke(points, {
     return triangles;
   }
   const segments = dashedSegments(points, closed, dash, dashOffset);
-  const triangles = [];
+  const triangles: Triangle[] = [];
   for (const [start, end] of segments) {
     const quad = segmentQuad(start, end, halfWidth);
     triangles.push([quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]);
@@ -284,12 +311,12 @@ export function triangulateStroke(points, {
   // 相邻粗线四边形天然重叠，逐节点追加圆形 join 会把雷达长虚线膨胀为数万三角形。
   // 只给完整连续线保留两个端帽；虚线的短矩形在战场尺度下视觉差异不可感知。
   if (dash.length === 0 && lineCap === "round" && !closed) {
-    triangles.push(...circleTriangles(points[0], halfWidth), ...circleTriangles(points.at(-1), halfWidth));
+    triangles.push(...circleTriangles(points[0], halfWidth), ...circleTriangles(points.at(-1)!, halfWidth));
   }
   return triangles;
 }
 
-export function boundsForSubpaths(subpaths) {
+export function boundsForSubpaths(subpaths: readonly { points: readonly Point[] | null }[]) {
   const points = subpaths.flatMap((subpath) => subpath.points || []);
   if (points.length === 0) return null;
   return points.reduce((bounds, point) => ({
@@ -305,14 +332,14 @@ export function boundsForSubpaths(subpaths) {
   });
 }
 
-export function radialRingTriangles(points, ratios) {
+export function radialRingTriangles(points: readonly Point[], ratios: readonly number[]): Triangle[] {
   const polygon = cleanPolygon(points);
   if (polygon.length < 3) return [];
   const center = polygon.reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
   center.x /= polygon.length;
   center.y /= polygon.length;
   const levels = [...new Set([0, ...ratios, 1].map((ratio) => Math.max(0, Math.min(1, ratio))))].sort((a, b) => a - b);
-  const triangles = [];
+  const triangles: Triangle[] = [];
   let previous = polygon.map(() => center);
   for (let levelIndex = 1; levelIndex < levels.length; levelIndex += 1) {
     const ratio = levels[levelIndex];

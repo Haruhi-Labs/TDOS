@@ -24,9 +24,54 @@ import {
 import { NativeTextCache } from "./text-cache.js";
 import { drawNativeProjectileBatch } from "./projectile-batch.js";
 
+import type { BattleState } from "../../../shared/protocol/battle-state.types.js";
+import type { NativeStyle, RGBA } from "./color.js";
+import type { Triangle } from "./geometry.js";
+import type { AffineMatrix, Point } from "./matrix.js";
+import type { ClipBounds, DrawCommand, NativeWebGLDriver } from "./driver.js";
+import type { TextEntry } from "./text-cache.js";
+import type { Projectile } from "./projectile-batch.js";
+
+export type Star = Readonly<Point & { r: number; p: number }>;
+export type HuntKillEffect = Pick<BattleState["shamisenHuntKillEffects"][number],
+  "x" | "y" | "radius" | "life" | "maxLife" | "seed" | "id"
+>;
+
+interface NativeState {
+  transform: AffineMatrix;
+  clip: ClipBounds;
+  lineDash: number[];
+  fillStyle: NativeStyle;
+  strokeStyle: NativeStyle;
+  globalAlpha: number;
+  globalCompositeOperation: GlobalCompositeOperation;
+  lineWidth: number;
+  lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
+  lineDashOffset: number;
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  letterSpacing: string;
+  shadowColor: string;
+  shadowBlur: number;
+}
+
+type Quad = [Point, Point, Point, Point];
+interface Subpath {
+  points: Point[] | null;
+  closed: boolean;
+  ellipse?: boolean;
+  ellipseSpec?: (Omit<Parameters<typeof sampleEllipse>[0], "transform"> & { transform: AffineMatrix }) | null;
+  ellipseQuad?: Quad | null;
+}
+
+type TextureImage = HTMLImageElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas;
+type ImageRect = [x: number, y: number, width: number, height: number];
+
 const TAU = Math.PI * 2;
 
-function defaultState() {
+function defaultState(): NativeState {
   return {
     transform: identityMatrix(),
     clip: null,
@@ -48,7 +93,7 @@ function defaultState() {
   };
 }
 
-function cloneState(state) {
+function cloneState(state: NativeState): NativeState {
   return {
     ...state,
     transform: copyMatrix(state.transform),
@@ -57,7 +102,7 @@ function cloneState(state) {
   };
 }
 
-function intersectBounds(left, right) {
+function intersectBounds(left: ClipBounds, right: ClipBounds): ClipBounds {
   if (!left) return right ? { ...right } : null;
   if (!right) return { ...left };
   return {
@@ -68,31 +113,31 @@ function intersectBounds(left, right) {
   };
 }
 
-function styleAsCss(style) {
+function styleAsCss(style: NativeStyle) {
   return typeof style === "string" ? style : "#ffffff";
 }
 
-function appendVertex(target, point, color) {
+function appendVertex(target: number[], point: Point, color: RGBA) {
   target.push(point.x, point.y, color[0], color[1], color[2], color[3]);
 }
 
-function appendTexturedVertex(target, point, u, v, colorOrAlpha) {
+function appendTexturedVertex(target: number[], point: Point, u: number, v: number, colorOrAlpha: RGBA | number) {
   const color = Array.isArray(colorOrAlpha) ? colorOrAlpha : [1, 1, 1, colorOrAlpha];
   target.push(point.x, point.y, u, v, color[0], color[1], color[2], color[3]);
 }
 
-function polygonCenter(points) {
+function polygonCenter(points: readonly Point[]) {
   const center = points.reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
   center.x /= Math.max(1, points.length);
   center.y /= Math.max(1, points.length);
   return center;
 }
 
-function scaledTriangles(triangles, center, ratio) {
+function scaledTriangles(triangles: readonly Triangle[], center: Point, ratio: number): Triangle[] {
   return triangles.map((triangle) => triangle.map((point) => ({
     x: center.x + (point.x - center.x) * ratio,
     y: center.y + (point.y - center.y) * ratio,
-  })));
+  })) as Triangle);
 }
 
 function createSoftDiscImage(size = 64) {
@@ -114,7 +159,21 @@ function createSoftDiscImage(size = 64) {
 }
 
 export class NativeBattleContext {
-  constructor(canvas, driver) {
+  declare readonly canvas: HTMLCanvasElement;
+  declare readonly driver: NativeWebGLDriver;
+  declare readonly nativeWebGL: true;
+  declare state: NativeState;
+  declare readonly stack: NativeState[];
+  declare readonly commands: DrawCommand[];
+  declare path: Subpath[];
+  declare currentSubpath: Subpath | null;
+  declare readonly textCache: NativeTextCache;
+  declare imageTextures: WeakMap<TextureImage, WebGLTexture>;
+  declare readonly liveImageTextures: Set<WebGLTexture>;
+  declare discTexture: WebGLTexture | null;
+  declare frameStats: NativeWebGLDriver["stats"];
+
+  constructor(canvas: HTMLCanvasElement, driver: NativeWebGLDriver) {
     this.canvas = canvas;
     this.driver = driver;
     this.nativeWebGL = true;
@@ -124,40 +183,40 @@ export class NativeBattleContext {
     this.path = [];
     this.currentSubpath = null;
     this.textCache = new NativeTextCache(driver);
-    this.imageTextures = new WeakMap();
-    this.liveImageTextures = new Set();
+    this.imageTextures = new WeakMap<TextureImage, WebGLTexture>();
+    this.liveImageTextures = new Set<WebGLTexture>();
     this.discTexture = driver.createTexture(createSoftDiscImage(), { flipY: false });
     this.frameStats = driver.stats;
   }
 
   get fillStyle() { return this.state.fillStyle; }
-  set fillStyle(value) { this.state.fillStyle = value; }
+  set fillStyle(value: NativeStyle) { this.state.fillStyle = value; }
   get strokeStyle() { return this.state.strokeStyle; }
-  set strokeStyle(value) { this.state.strokeStyle = value; }
+  set strokeStyle(value: NativeStyle) { this.state.strokeStyle = value; }
   get globalAlpha() { return this.state.globalAlpha; }
-  set globalAlpha(value) { this.state.globalAlpha = Math.max(0, Math.min(1, Number(value) || 0)); }
+  set globalAlpha(value: number) { this.state.globalAlpha = Math.max(0, Math.min(1, Number(value) || 0)); }
   get globalCompositeOperation() { return this.state.globalCompositeOperation; }
-  set globalCompositeOperation(value) { this.state.globalCompositeOperation = value || "source-over"; }
+  set globalCompositeOperation(value: GlobalCompositeOperation) { this.state.globalCompositeOperation = value || "source-over"; }
   get lineWidth() { return this.state.lineWidth; }
-  set lineWidth(value) { this.state.lineWidth = Math.max(0, Number(value) || 0); }
+  set lineWidth(value: number) { this.state.lineWidth = Math.max(0, Number(value) || 0); }
   get lineCap() { return this.state.lineCap; }
-  set lineCap(value) { this.state.lineCap = value || "butt"; }
+  set lineCap(value: CanvasLineCap) { this.state.lineCap = value || "butt"; }
   get lineJoin() { return this.state.lineJoin; }
-  set lineJoin(value) { this.state.lineJoin = value || "miter"; }
+  set lineJoin(value: CanvasLineJoin) { this.state.lineJoin = value || "miter"; }
   get lineDashOffset() { return this.state.lineDashOffset; }
-  set lineDashOffset(value) { this.state.lineDashOffset = Number(value) || 0; }
+  set lineDashOffset(value: number) { this.state.lineDashOffset = Number(value) || 0; }
   get font() { return this.state.font; }
-  set font(value) { this.state.font = String(value || "10px sans-serif"); }
+  set font(value: string) { this.state.font = String(value || "10px sans-serif"); }
   get textAlign() { return this.state.textAlign; }
-  set textAlign(value) { this.state.textAlign = value || "start"; }
+  set textAlign(value: CanvasTextAlign) { this.state.textAlign = value || "start"; }
   get textBaseline() { return this.state.textBaseline; }
-  set textBaseline(value) { this.state.textBaseline = value || "alphabetic"; }
+  set textBaseline(value: CanvasTextBaseline) { this.state.textBaseline = value || "alphabetic"; }
   get letterSpacing() { return this.state.letterSpacing; }
-  set letterSpacing(value) { this.state.letterSpacing = String(value || "0px"); }
+  set letterSpacing(value: string) { this.state.letterSpacing = String(value || "0px"); }
   get shadowColor() { return this.state.shadowColor; }
-  set shadowColor(value) { this.state.shadowColor = value || "transparent"; }
+  set shadowColor(value: string) { this.state.shadowColor = value || "transparent"; }
   get shadowBlur() { return this.state.shadowBlur; }
-  set shadowBlur(value) { this.state.shadowBlur = Math.max(0, Number(value) || 0); }
+  set shadowBlur(value: number) { this.state.shadowBlur = Math.max(0, Number(value) || 0); }
 
   beginFrame({ skipDriver = false } = {}) {
     this.textCache.beginFrame();
@@ -180,10 +239,12 @@ export class NativeBattleContext {
   }
 
   restore() {
-    if (this.stack.length) this.state = this.stack.pop();
+    if (this.stack.length) this.state = this.stack.pop()!;
   }
 
-  setTransform(a, b, c, d, e, f) {
+  setTransform(matrix: AffineMatrix): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  setTransform(a: number | AffineMatrix, b?: number, c?: number, d?: number, e?: number, f?: number) {
     if (typeof a === "object" && a) {
       this.state.transform = {
         a: Number(a.a) || 0,
@@ -213,17 +274,17 @@ export class NativeBattleContext {
     return copyMatrix(this.state.transform);
   }
 
-  transform(a, b, c, d, e, f) {
+  transform(a: number, b: number, c: number, d: number, e: number, f: number) {
     this.state.transform = multiplyMatrix(this.state.transform, { a, b, c, d, e, f });
   }
 
-  translate(x, y) {
+  translate(x: number, y: number) {
     this.state.transform = multiplyMatrix(this.state.transform, {
       a: 1, b: 0, c: 0, d: 1, e: Number(x) || 0, f: Number(y) || 0,
     });
   }
 
-  rotate(angle) {
+  rotate(angle: number) {
     const cosine = Math.cos(Number(angle) || 0);
     const sine = Math.sin(Number(angle) || 0);
     this.state.transform = multiplyMatrix(this.state.transform, {
@@ -231,13 +292,13 @@ export class NativeBattleContext {
     });
   }
 
-  scale(x, y = x) {
+  scale(x: number, y = x) {
     this.state.transform = multiplyMatrix(this.state.transform, {
       a: Number(x) || 0, b: 0, c: 0, d: Number(y) || 0, e: 0, f: 0,
     });
   }
 
-  point(x, y) {
+  point(x: number, y: number) {
     return transformPoint(this.state.transform, Number(x) || 0, Number(y) || 0);
   }
 
@@ -246,14 +307,14 @@ export class NativeBattleContext {
     this.currentSubpath = null;
   }
 
-  moveTo(x, y) {
+  moveTo(x: number, y: number) {
     const point = this.point(x, y);
     const subpath = { points: [point], closed: false };
     this.path.push(subpath);
     this.currentSubpath = subpath;
   }
 
-  lineTo(x, y) {
+  lineTo(x: number, y: number) {
     const point = this.point(x, y);
     if (!this.currentSubpath) {
       this.moveTo(x, y);
@@ -263,19 +324,19 @@ export class NativeBattleContext {
     this.ensureSubpathPoints(this.currentSubpath).push(point);
   }
 
-  quadraticCurveTo(controlX, controlY, x, y) {
+  quadraticCurveTo(controlX: number, controlY: number, x: number, y: number) {
     if (!this.currentSubpath || !this.ensureSubpathPoints(this.currentSubpath).length) {
       this.moveTo(controlX, controlY);
     }
-    this.currentSubpath.ellipseQuad = null;
+    this.currentSubpath!.ellipseQuad = null;
     const points = this.ensureSubpathPoints(this.currentSubpath);
-    const start = points.at(-1);
+    const start = points.at(-1)!;
     const control = this.point(controlX, controlY);
     const end = this.point(x, y);
     points.push(...sampleQuadratic(start, control, end));
   }
 
-  ellipse(cx, cy, rx, ry, rotation, start, end, anticlockwise = false) {
+  ellipse(cx: number, cy: number, rx: number, ry: number, rotation: number, start: number, end: number, anticlockwise = false) {
     const safeCx = Number(cx) || 0;
     const safeCy = Number(cy) || 0;
     const safeRx = Math.max(0, Number(rx) || 0);
@@ -296,7 +357,7 @@ export class NativeBattleContext {
       const ux = axisY.x - center.x;
       const uy = axisY.y - center.y;
       const transformSnapshot = copyMatrix(this.state.transform);
-      const subpath = {
+      const subpath: Subpath = {
         points: null,
         closed: true,
         ellipse: true,
@@ -347,7 +408,7 @@ export class NativeBattleContext {
     }
     const points = this.ensureSubpathPoints(this.currentSubpath);
     if (points.length && first) {
-      const latest = points.at(-1);
+      const latest = points.at(-1)!;
       if (Math.hypot(latest.x - first.x, latest.y - first.y) > 1e-5) points.push(first);
     }
     const startIndex = points.length && first === points.at(-1) ? 1 : 0;
@@ -358,7 +419,7 @@ export class NativeBattleContext {
     }
   }
 
-  ensureSubpathPoints(subpath) {
+  ensureSubpathPoints(subpath: Subpath | null): Point[] {
     if (!subpath) return [];
     if (subpath.points) return subpath.points;
     if (subpath.ellipseSpec) {
@@ -382,11 +443,11 @@ export class NativeBattleContext {
     return subpath.points;
   }
 
-  arc(cx, cy, radius, start, end, anticlockwise = false) {
+  arc(cx: number, cy: number, radius: number, start: number, end: number, anticlockwise = false) {
     this.ellipse(cx, cy, radius, radius, 0, start, end, anticlockwise);
   }
 
-  rect(x, y, width, height) {
+  rect(x: number, y: number, width: number, height: number) {
     const subpath = {
       points: [
         this.point(x, y),
@@ -400,21 +461,21 @@ export class NativeBattleContext {
     this.currentSubpath = subpath;
   }
 
-  arcTo(x1, y1, x2, y2, radius) {
+  arcTo(x1: number, y1: number, x2: number, y2: number, radius: number) {
     if (!this.currentSubpath || !this.ensureSubpathPoints(this.currentSubpath).length) {
       this.moveTo(x1, y1);
       return;
     }
     this.currentSubpath.ellipseQuad = null;
     const points = this.ensureSubpathPoints(this.currentSubpath);
-    const current = points.at(-1);
+    const current = points.at(-1)!;
     const corner = this.point(x1, y1);
     const next = this.point(x2, y2);
     const safeRadius = Math.max(0, Number(radius) || 0) * matrixScale(this.state.transform);
     const firstLength = Math.hypot(current.x - corner.x, current.y - corner.y);
     const secondLength = Math.hypot(next.x - corner.x, next.y - corner.y);
     if (safeRadius <= 0 || firstLength < 1e-6 || secondLength < 1e-6) {
-      this.currentSubpath.points.push(corner);
+      this.currentSubpath.points!.push(corner);
       return;
     }
     const first = { x: (current.x - corner.x) / firstLength, y: (current.y - corner.y) / firstLength };
@@ -423,15 +484,15 @@ export class NativeBattleContext {
     const tangentLength = Math.min(firstLength, secondLength, safeRadius / Math.max(1e-5, Math.tan(angle * 0.5)));
     const tangentA = { x: corner.x + first.x * tangentLength, y: corner.y + first.y * tangentLength };
     const tangentB = { x: corner.x + second.x * tangentLength, y: corner.y + second.y * tangentLength };
-    this.currentSubpath.points.push(tangentA);
-    this.currentSubpath.points.push(...sampleQuadratic(tangentA, corner, tangentB));
+    this.currentSubpath.points!.push(tangentA);
+    this.currentSubpath.points!.push(...sampleQuadratic(tangentA, corner, tangentB));
   }
 
   closePath() {
     if (this.currentSubpath) this.currentSubpath.closed = true;
   }
 
-  setLineDash(values) {
+  setLineDash(values: readonly number[]) {
     this.state.lineDash = Array.from(values || [], (value) => Math.max(0, Number(value) || 0));
   }
 
@@ -439,13 +500,13 @@ export class NativeBattleContext {
     return [...this.state.lineDash];
   }
 
-  createLinearGradient(x0, y0, x1, y1) {
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number) {
     const start = this.point(x0, y0);
     const end = this.point(x1, y1);
     return new NativeGradient("linear", { x0: start.x, y0: start.y, x1: end.x, y1: end.y });
   }
 
-  createRadialGradient(x0, y0, r0, x1, y1, r1) {
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
     const start = this.point(x0, y0);
     const end = this.point(x1, y1);
     const scale = matrixScale(this.state.transform);
@@ -459,9 +520,9 @@ export class NativeBattleContext {
     });
   }
 
-  pushTriangles(triangles, style, alpha = this.state.globalAlpha) {
+  pushTriangles(triangles: readonly Triangle[], style: NativeStyle, alpha = this.state.globalAlpha) {
     if (!triangles.length) return;
-    const vertices = [];
+    const vertices: number[] = [];
     if (style?.nativeGradient) {
       for (let i = 0; i < triangles.length; i += 1) {
         const triangle = triangles[i];
@@ -490,12 +551,12 @@ export class NativeBattleContext {
   }
 
   // 批量绘制静态背景星点，直接复用软圆盘纹理，避免每帧逐星触发路径创建与三角采样。
-  drawStarBatch(stars, elapsed) {
+  drawStarBatch(stars: readonly Star[], elapsed: number) {
     if (!stars || !stars.length) return;
     const m = this.state.transform;
     const baseColor = parseColor("#b7dbff");
     const r = baseColor[0], g = baseColor[1], b = baseColor[2];
-    const vertices = [];
+    const vertices: number[] = [];
     for (let i = 0; i < stars.length; i += 1) {
       const star = stars[i];
       const alpha = (0.24 + Math.sin(elapsed * 1.6 + star.p) * 0.24 + 0.34) * baseColor[3];
@@ -527,10 +588,13 @@ export class NativeBattleContext {
     );
   }
 
-  pushTexturedQuad(texture, corners, color, uv = [0, 0, 1, 1]) {
+  pushTexturedQuad(
+    texture: WebGLTexture | null, corners: Quad, color: RGBA,
+    uv: [number, number, number, number] = [0, 0, 1, 1],
+  ) {
     const [u0, v0, u1, v1] = uv;
     const [topLeft, topRight, bottomRight, bottomLeft] = corners;
-    const vertices = [];
+    const vertices: number[] = [];
     appendTexturedVertex(vertices, topLeft, u0, v1, color);
     appendTexturedVertex(vertices, bottomLeft, u0, v0, color);
     appendTexturedVertex(vertices, bottomRight, u1, v0, color);
@@ -546,11 +610,14 @@ export class NativeBattleContext {
     );
   }
 
-  drawProjectileBatch(projectiles, ownSeat, projectileColorBySeat = null) {
+  drawProjectileBatch(
+    projectiles: readonly Projectile[], ownSeat: string | null,
+    projectileColorBySeat: ReadonlyMap<string, string> | null = null,
+  ) {
     drawNativeProjectileBatch(this, projectiles, ownSeat, projectileColorBySeat);
   }
 
-  drawRadarSweep(sourceX, sourceY, edgeX, edgeY) {
+  drawRadarSweep(sourceX: number, sourceY: number, edgeX: number, edgeY: number) {
     const source = this.point(sourceX, sourceY);
     const edge = this.point(edgeX, edgeY);
     const dx = edge.x - source.x;
@@ -566,7 +633,7 @@ export class NativeBattleContext {
       { x: edge.x + nx * halfWidth, y: edge.y + ny * halfWidth, along: logicalLength, across: 1.2 },
       { x: edge.x - nx * halfWidth, y: edge.y - ny * halfWidth, along: logicalLength, across: -1.2 },
     ];
-    const vertices = [];
+    const vertices: number[] = [];
     for (const index of [0, 1, 2, 0, 2, 3]) {
       const point = corners[index];
       vertices.push(point.x, point.y, point.along, point.across);
@@ -579,7 +646,7 @@ export class NativeBattleContext {
     });
   }
 
-  drawShamisenHuntKillEffect(effect) {
+  drawShamisenHuntKillEffect(effect: HuntKillEffect) {
     if (!this.driver.webgl2 || !effect) {
       return false;
     }
@@ -593,7 +660,7 @@ export class NativeBattleContext {
       { ...this.point(effect.x + extent, effect.y + extent), u: 1, v: 1 },
       { ...this.point(effect.x - extent, effect.y + extent), u: -1, v: 1 },
     ];
-    const vertices = [];
+    const vertices: number[] = [];
     for (const index of [0, 1, 2, 0, 2, 3]) {
       const point = corners[index];
       vertices.push(point.x, point.y, point.u, point.v);
@@ -607,7 +674,7 @@ export class NativeBattleContext {
     return true;
   }
 
-  shadowTriangles(triangles) {
+  shadowTriangles(triangles: readonly Triangle[]) {
     const shadow = parseColor(this.state.shadowColor);
     if (this.state.shadowBlur <= 0 || shadow[3] <= 0 || !triangles.length) return;
     const allPoints = triangles.flat();
@@ -636,7 +703,7 @@ export class NativeBattleContext {
         const shadowCorners = corners.map((point) => ({
           x: center.x + (point.x - center.x) * ratio,
           y: center.y + (point.y - center.y) * ratio,
-        }));
+        })) as Quad;
         this.pushTexturedQuad(
           this.discTexture,
           shadowCorners,
@@ -649,12 +716,12 @@ export class NativeBattleContext {
         // 大光球直接生成最终像素，避免把小圆盘纹理放大成模糊边缘。
         const center = polygonCenter(corners);
         const points = this.ensureSubpathPoints(this.path[0]);
-        const triangles = points.slice(1).map((point, index) => [center, points[index], point]);
+        const triangles: Triangle[] = points.slice(1).map((point, index) => [center, points[index], point]);
         this.pushTriangles(triangles, this.state.fillStyle);
       } else this.pushTexturedQuad(this.discTexture, corners, color);
       return;
     }
-    const triangles = [];
+    const triangles: Triangle[] = [];
     for (const subpath of this.path) {
       const points = this.ensureSubpathPoints(subpath);
       if (!points || points.length < 3) continue;
@@ -692,7 +759,7 @@ export class NativeBattleContext {
       }
       this.pushTriangles(glow, this.state.shadowColor, this.state.globalAlpha * 0.2);
     }
-    const triangles = [];
+    const triangles: Triangle[] = [];
     for (const subpath of this.path) {
       triangles.push(...triangulateStroke(this.ensureSubpathPoints(subpath), {
         ...options,
@@ -703,19 +770,19 @@ export class NativeBattleContext {
     this.pushTriangles(triangles, this.state.strokeStyle);
   }
 
-  fillRect(x, y, width, height) {
+  fillRect(x: number, y: number, width: number, height: number) {
     const points = [
       this.point(x, y),
       this.point(x + width, y),
       this.point(x + width, y + height),
       this.point(x, y + height),
     ];
-    const triangles = [[points[0], points[1], points[2]], [points[0], points[2], points[3]]];
+    const triangles: Triangle[] = [[points[0], points[1], points[2]], [points[0], points[2], points[3]]];
     this.shadowTriangles(triangles);
     this.pushTriangles(triangles, this.state.fillStyle);
   }
 
-  strokeRect(x, y, width, height) {
+  strokeRect(x: number, y: number, width: number, height: number) {
     const previousPath = this.path;
     const previousSubpath = this.currentSubpath;
     this.path = [{
@@ -743,7 +810,7 @@ export class NativeBattleContext {
     if (bounds) this.state.clip = intersectBounds(this.state.clip, bounds);
   }
 
-  measureText(text) {
+  measureText(text: string) {
     const metrics = this.textCache.measure(String(text ?? ""), this.state.font, this.state.letterSpacing);
     return {
       width: metrics.width,
@@ -752,7 +819,7 @@ export class NativeBattleContext {
     };
   }
 
-  textTopLeft(entry, x, y) {
+  textTopLeft(entry: TextEntry, x: number, y: number) {
     const align = this.state.textAlign;
     let left = Number(x) || 0;
     if (align === "center") left -= entry.contentWidth * 0.5;
@@ -772,7 +839,7 @@ export class NativeBattleContext {
     return { left, top };
   }
 
-  drawText(kind, text, x, y) {
+  drawText(kind: "fill" | "stroke", text: string, x: number, y: number) {
     const style = kind === "stroke" ? this.state.strokeStyle : this.state.fillStyle;
     const entry = this.textCache.get({
       kind,
@@ -794,7 +861,7 @@ export class NativeBattleContext {
     const vTop = entry.v0 ?? 1;
     const u1 = entry.u1 ?? 1;
     const vBottom = entry.v1 ?? 0;
-    const vertices = [];
+    const vertices: number[] = [];
     appendTexturedVertex(vertices, topLeft, u0, vTop, this.state.globalAlpha);
     appendTexturedVertex(vertices, bottomLeft, u0, vBottom, this.state.globalAlpha);
     appendTexturedVertex(vertices, bottomRight, u1, vBottom, this.state.globalAlpha);
@@ -810,15 +877,15 @@ export class NativeBattleContext {
     );
   }
 
-  fillText(text, x, y) {
+  fillText(text: string, x: number, y: number) {
     this.drawText("fill", text, x, y);
   }
 
-  strokeText(text, x, y) {
+  strokeText(text: string, x: number, y: number) {
     this.drawText("stroke", text, x, y);
   }
 
-  textureForImage(image) {
+  textureForImage(image: TextureImage) {
     let texture = this.imageTextures.get(image);
     if (texture) return texture;
     if (!image || !image.width || !image.height) return null;
@@ -828,7 +895,7 @@ export class NativeBattleContext {
     return texture;
   }
 
-  drawImage(image, ...args) {
+  drawImage(image: TextureImage, ...args: [number, number] | ImageRect | [...ImageRect, ...ImageRect]) {
     const texture = this.textureForImage(image);
     if (!texture) return;
     let sx = 0;
@@ -856,7 +923,7 @@ export class NativeBattleContext {
     const topRight = this.point(dx + dw, dy);
     const bottomRight = this.point(dx + dw, dy + dh);
     const bottomLeft = this.point(dx, dy + dh);
-    const vertices = [];
+    const vertices: number[] = [];
     appendTexturedVertex(vertices, topLeft, u0, v0, this.state.globalAlpha);
     appendTexturedVertex(vertices, bottomLeft, u0, v1, this.state.globalAlpha);
     appendTexturedVertex(vertices, bottomRight, u1, v1, this.state.globalAlpha);
@@ -874,7 +941,7 @@ export class NativeBattleContext {
 
   handleContextRestored() {
     this.textCache.clear({ deleteTextures: false });
-    this.imageTextures = new WeakMap();
+    this.imageTextures = new WeakMap<TextureImage, WebGLTexture>();
     this.liveImageTextures.clear();
     this.discTexture = this.driver.createTexture(createSoftDiscImage(), { flipY: false });
   }

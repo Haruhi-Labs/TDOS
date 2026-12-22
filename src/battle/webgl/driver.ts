@@ -1,4 +1,56 @@
-const CONTEXT_ATTRIBUTES = Object.freeze({
+import type { boundsForSubpaths } from "./geometry.js";
+
+export type BattleGL = WebGLRenderingContext | WebGL2RenderingContext;
+type AcquiredGL =
+  | { gl: WebGLRenderingContext; mode: "webgl1"; webgl2: false }
+  | { gl: WebGL2RenderingContext; mode: "webgl2"; webgl2: true };
+export type GLMode = AcquiredGL["mode"];
+
+export type ClipBounds = ReturnType<typeof boundsForSubpaths>;
+interface DrawOptions {
+  blend: GlobalCompositeOperation;
+  clip: ClipBounds;
+}
+interface RadarOptions extends DrawOptions {
+  length: number;
+  alpha: number;
+}
+interface HuntKillOptions extends DrawOptions {
+  progress: number;
+  seed: number;
+}
+interface BatchOptions extends DrawOptions {
+  _vertexOffset?: number;
+  _vertexCount?: number;
+}
+
+export type DrawCommand = { vertices: number[] } & (
+  | (BatchOptions & { kind: "color" })
+  | (BatchOptions & { kind: "texture"; texture: WebGLTexture })
+  | (RadarOptions & { kind: "radar" })
+  | (HuntKillOptions & { kind: "hunt-kill" })
+);
+
+type Pipeline = "color" | "texture" | "radar" | "huntKill";
+type StagingKey = `${Pipeline}Staging`;
+type CapacityKey = `${Pipeline}BufferCapacity`;
+type Uniform = WebGLUniformLocation | null;
+type DriverResources = Record<StagingKey, Float32Array> & Record<CapacityKey, number> & {
+  colorProgram: WebGLProgram;
+  textureProgram: WebGLProgram;
+  radarProgram: WebGLProgram;
+  huntKillProgram: WebGLProgram | null;
+  colorBuffer: WebGLBuffer;
+  textureBuffer: WebGLBuffer;
+  radarBuffer: WebGLBuffer;
+  huntKillBuffer: WebGLBuffer | null;
+  color: { position: number; color: number; resolution: Uniform };
+  texture: { position: number; uv: number; color: number; resolution: Uniform; sampler: Uniform };
+  radar: { position: number; coordinate: number; resolution: Uniform; length: Uniform; alpha: Uniform };
+  huntKill: { position: number; local: number; resolution: Uniform; progress: Uniform; seed: Uniform } | null;
+};
+
+const CONTEXT_ATTRIBUTES = Object.freeze<WebGLContextAttributes>({
   alpha: false,
   antialias: true,
   depth: false,
@@ -245,7 +297,7 @@ void main() {
   outColor = vec4(color * alpha, alpha);
 }`;
 
-function compileShader(gl, type, source) {
+function compileShader(gl: BattleGL, type: GLenum, source: string) {
   const shader = gl.createShader(type);
   if (!shader) throw new Error("无法创建原生战场着色器");
   gl.shaderSource(shader, source);
@@ -258,7 +310,7 @@ function compileShader(gl, type, source) {
   return shader;
 }
 
-function createProgram(gl, vertexSource, fragmentSource) {
+function createProgram(gl: BattleGL, vertexSource: string, fragmentSource: string) {
   const vertex = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
   const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
   const program = gl.createProgram();
@@ -275,7 +327,7 @@ function createProgram(gl, vertexSource, fragmentSource) {
   return program;
 }
 
-function sameClip(left, right) {
+function sameClip(left: ClipBounds, right: ClipBounds) {
   if (!left && !right) return true;
   return Boolean(left && right
     && left.left === right.left
@@ -284,7 +336,7 @@ function sameClip(left, right) {
     && left.bottom === right.bottom);
 }
 
-function appendAll(target, source) {
+function appendAll(target: number[], source: readonly number[]) {
   const base = target.length;
   const count = source.length;
   target.length = base + count;
@@ -293,7 +345,9 @@ function appendAll(target, source) {
   }
 }
 
-export function appendColorCommand(commands, vertices, blend, clip) {
+export function appendColorCommand(
+  commands: DrawCommand[], vertices: readonly number[], blend: GlobalCompositeOperation, clip: ClipBounds,
+) {
   if (!vertices.length) return;
   const previous = commands.at(-1);
   if (previous?.kind === "color" && previous.blend === blend && sameClip(previous.clip, clip)) {
@@ -303,7 +357,10 @@ export function appendColorCommand(commands, vertices, blend, clip) {
   commands.push({ kind: "color", vertices: vertices.slice(), blend, clip: clip ? { ...clip } : null });
 }
 
-export function appendTextureCommand(commands, texture, vertices, blend, clip) {
+export function appendTextureCommand(
+  commands: DrawCommand[], texture: WebGLTexture | null, vertices: readonly number[],
+  blend: GlobalCompositeOperation, clip: ClipBounds,
+) {
   if (!texture || !vertices.length) return;
   const previous = commands.at(-1);
   if (
@@ -318,7 +375,7 @@ export function appendTextureCommand(commands, texture, vertices, blend, clip) {
   commands.push({ kind: "texture", texture, vertices: vertices.slice(), blend, clip: clip ? { ...clip } : null });
 }
 
-export function appendRadarCommand(commands, vertices, options) {
+export function appendRadarCommand(commands: DrawCommand[], vertices: readonly number[], options: RadarOptions) {
   if (!vertices.length) return;
   commands.push({
     kind: "radar",
@@ -330,7 +387,7 @@ export function appendRadarCommand(commands, vertices, options) {
   });
 }
 
-export function appendHuntKillCommand(commands, vertices, options) {
+export function appendHuntKillCommand(commands: DrawCommand[], vertices: readonly number[], options: HuntKillOptions) {
   if (!vertices.length) return;
   commands.push({
     kind: "hunt-kill",
@@ -342,7 +399,10 @@ export function appendHuntKillCommand(commands, vertices, options) {
   });
 }
 
-export function acquireBattleGl(canvas, { preferWebGL1 = false, mode = "auto" } = {}) {
+export function acquireBattleGl(
+  canvas: HTMLCanvasElement,
+  { preferWebGL1 = false, mode = "auto" }: { preferWebGL1?: boolean; mode?: GLMode | "auto" } = {},
+): AcquiredGL | null {
   let gl = null;
   const requestedMode = preferWebGL1 ? "webgl1" : mode;
   if (requestedMode !== "webgl1") {
@@ -355,7 +415,15 @@ export function acquireBattleGl(canvas, { preferWebGL1 = false, mode = "auto" } 
 }
 
 export class NativeWebGLDriver {
-  constructor(gl, canvas, webgl2) {
+  declare readonly gl: BattleGL;
+  declare readonly canvas: HTMLCanvasElement;
+  declare readonly webgl2: boolean;
+  declare readonly maxTextureSize: number;
+  declare readonly maxCanvasDimension: number;
+  declare resources: DriverResources | null;
+  declare stats: { drawCalls: number; triangles: number; textureUploads: number; huntShaderEffects: number };
+
+  constructor(gl: BattleGL, canvas: HTMLCanvasElement, webgl2: boolean) {
     this.gl = gl;
     this.canvas = canvas;
     this.webgl2 = webgl2;
@@ -445,7 +513,7 @@ export class NativeWebGLDriver {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
-  applyBlend(mode) {
+  applyBlend(mode: GlobalCompositeOperation) {
     const gl = this.gl;
     if (mode === "lighter") {
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -456,7 +524,7 @@ export class NativeWebGLDriver {
     }
   }
 
-  applyClip(clip) {
+  applyClip(clip: ClipBounds) {
     const gl = this.gl;
     if (!clip) {
       gl.disable(gl.SCISSOR_TEST);
@@ -470,8 +538,8 @@ export class NativeWebGLDriver {
     gl.scissor(left, Math.max(0, this.canvas.height - bottom), Math.max(0, right - left), Math.max(0, bottom - top));
   }
 
-  ensureStaging(stagingKey, neededFloats) {
-    const res = this.resources;
+  ensureStaging(stagingKey: StagingKey, neededFloats: number) {
+    const res = this.resources!;
     let buf = res[stagingKey];
     if (buf.length < neededFloats) {
       let nextCap = Math.max(1024, buf.length);
@@ -482,9 +550,9 @@ export class NativeWebGLDriver {
     return buf;
   }
 
-  uploadBuffer(buffer, capacityKey, staging, floatCount) {
+  uploadBuffer(buffer: WebGLBuffer, capacityKey: CapacityKey, staging: Float32Array, floatCount: number) {
     const gl = this.gl;
-    const res = this.resources;
+    const res = this.resources!;
     const view = staging.subarray(0, floatCount);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     if (res[capacityKey] < floatCount) {
@@ -496,7 +564,7 @@ export class NativeWebGLDriver {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
   }
 
-  present(commands) {
+  present(commands: readonly DrawCommand[]) {
     const gl = this.gl;
     const res = this.resources;
     if (!res || !commands.length) return;
@@ -576,9 +644,9 @@ export class NativeWebGLDriver {
           }
           activeProgram = res.colorProgram;
         }
-        gl.drawArrays(gl.TRIANGLES, command._vertexOffset, command._vertexCount);
+        gl.drawArrays(gl.TRIANGLES, command._vertexOffset!, command._vertexCount!);
         this.stats.drawCalls += 1;
-        this.stats.triangles += command._vertexCount / 3;
+        this.stats.triangles += command._vertexCount! / 3;
       } else if (command.kind === "texture") {
         if (activeProgram !== res.textureProgram) {
           gl.useProgram(res.textureProgram);
@@ -602,9 +670,9 @@ export class NativeWebGLDriver {
           gl.bindTexture(gl.TEXTURE_2D, command.texture);
           activeTexture = command.texture;
         }
-        gl.drawArrays(gl.TRIANGLES, command._vertexOffset, command._vertexCount);
+        gl.drawArrays(gl.TRIANGLES, command._vertexOffset!, command._vertexCount!);
         this.stats.drawCalls += 1;
-        this.stats.triangles += command._vertexCount / 3;
+        this.stats.triangles += command._vertexCount! / 3;
       } else if (command.kind === "radar") {
         const count = command.vertices.length;
         const staging = this.ensureStaging("radarStaging", count);
@@ -652,7 +720,7 @@ export class NativeWebGLDriver {
     gl.disable(gl.SCISSOR_TEST);
   }
 
-  createTexture(source, { flipY = true } = {}) {
+  createTexture(source: TexImageSource, { flipY = true } = {}) {
     const gl = this.gl;
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -667,7 +735,7 @@ export class NativeWebGLDriver {
     return texture;
   }
 
-  createAtlasTexture(width, height) {
+  createAtlasTexture(width: number, height: number) {
     const gl = this.gl;
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -681,7 +749,7 @@ export class NativeWebGLDriver {
     return texture;
   }
 
-  uploadTextureRegion(texture, x, y, source) {
+  uploadTextureRegion(texture: WebGLTexture, x: number, y: number, source: TexImageSource) {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -690,7 +758,7 @@ export class NativeWebGLDriver {
     this.stats.textureUploads += 1;
   }
 
-  deleteTexture(texture) {
+  deleteTexture(texture: WebGLTexture | null) {
     if (texture) this.gl.deleteTexture(texture);
   }
 
