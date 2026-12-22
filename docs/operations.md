@@ -13,7 +13,7 @@
 | 发版 `release` | 必须递增 | 必须更新并展示对应版本 | 新版本独立统计 | 构建以 Git SHA 标识；规则语义变化更新规则版本 |
 | 热更新 `hotfix` | 保持不变 | 不新增或改写公开发布日志 | 继续归入同一公开版本 | 每次构建有独立 SHA；紧急平衡调整仍需更新规则版本 |
 
-公开版本与三语展示标签由 [shared/release.json](../shared/release.json) 提供，`previousVersions` 保留已发布历史以接收旧端结算；`package.json` 的工具包版本不是游戏版本。更新日志正文在 [src/changelog/entries.js](../src/changelog/entries.js)，沿用当前维护者确认正文的方式。
+公开版本与三语展示标签由 [shared/release.json](../shared/release.json) 提供，`previousVersions` 保留已发布历史以接收旧端结算；`package.json` 的工具包版本不是游戏版本。更新日志正文在 [src/changelog/entries.ts](../src/changelog/entries.ts)，沿用当前维护者确认正文的方式。
 
 ## 选择性晋级
 

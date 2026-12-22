@@ -29,6 +29,22 @@ function checkTypeErrors() {
     import { statisticsVersionGroup } from "../shared/statistics-version.js";
     import type { BattleState, BattleOutcome, LegacyBattleState } from "../shared/protocol/battle-state.types.js";
     import { createBattleView, teamBySeatStrict, validateBattleStateSchema } from "../src/battle/battle-view.js";
+    import { interpolateBattleState } from "../src/battle/state-interpolation.js";
+    import { fleetSlotLabel } from "../src/battle/hud.js";
+    import { canvasBackingSize } from "../src/battle/canvas-resolution.js";
+    import { transformPoint } from "../src/battle/webgl/matrix.js";
+    import type { NativeBattleContext } from "../src/battle/webgl/native-context.js";
+    import type { BattleFrame } from "../src/battle/render.types.js";
+    import { createShipDestructionEffects } from "../src/ship-destruction-effects.js";
+    import { setFaction } from "../src/profile.js";
+    import { skillDetailRows } from "../src/character-select/skill-presentation.js";
+    import { showConfirm } from "../src/confirm-dialog.js";
+    import { getChangelogEntries } from "../src/changelog/entries.js";
+    import { getGameIdentity } from "../src/identity.js";
+    import { requestWinrateStatistics, reportSoloMatchStatistics, type PublicLineup } from "../src/statistics-client.js";
+    declare const native: NativeBattleContext;
+    declare const frame: BattleFrame;
+    declare const row: PublicLineup;
     declare const projection: BattleState;
     declare const legacy: LegacyBattleState;
     declare const external: unknown;
@@ -66,6 +82,23 @@ function checkTypeErrors() {
     ['teamBySeatStrict(external, "A").ships;', 2571],
     ["createBattleView({ state: projection }).visibleEnemyIds.add(5);", 2339],
     ['createBattleView({ state: projection }).projectileColorBySeat.set("A", "red");', 2339],
+    ['interpolateBattleState(legacy, legacy, 0.5).elapsed = 2;', 2540],
+    ['legacy.teams.A.koizumiBarrier!.radius = 1;', 2540],
+    ['fleetSlotLabel("companion");', 2345],
+    ['canvasBackingSize("720px", 2);', 2345],
+    ['transformPoint({ a: 1, d: 1 }, 0, 0);', 2345],
+    ['native.getImageData(0, 0, 1, 1);', 2339],
+    ['frame.stars.push({ x: 0, y: 0 });', 2339],
+    ['createShipDestructionEffects().shipStates.set("A:1", { alive: 1 });', 2322],
+    ['setFaction("purple");', 2345],
+    ['skillDetailRows("haruhi", "main");', 2345],
+    ['showConfirm({ danger: "true" });', 2322],
+    ['getChangelogEntries("fr");', 2345],
+    ['getChangelogEntries()[0].groups.pop();', 2339],
+    ['getGameIdentity().user.nickname;', 2531],
+    ['requestWinrateStatistics("latest");', 2345],
+    ['reportSoloMatchStatistics({ eventId: "only" });', 2345],
+    ['row.clientId;', 2339],
   ];
   write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));

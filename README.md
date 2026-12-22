@@ -71,10 +71,10 @@ npm run test:ai:simulation # 16 局固定种子双 AI 模拟对战
 
 - **Vite 单页应用**:单一 `index.html` + History 路由(`src/router.js`),干净无 `.html` 后缀的 URL。每个路由是一个可挂载模块(`mount(root)` → 返回 `unmount()`),切换路由时统一停渲染循环 / 断 WebSocket / 移除监听。
 - **规则内核(单一事实来源)**:`shared/game-core.js` 保留稳定入口，角色、规则、推进能量、数学工具和 AI 分别位于 `shared/game/`。单人模式在浏览器本地运行这套权威模拟，多人模式在服务端运行同一套模拟；在线客户端只发送标准动作并显示权威快照，不维护第二份战斗规则。
-- **统一动作、时钟与显示插值**:`shared/protocol/match-actions.ts` 定义单人/多人共用动作，`src/battle/action-transport.ts` 只区分本地或远程传输；单人和服务端共用固定 30Hz 逻辑时钟，单人逻辑帧与多人 15Hz 快照都通过 `src/battle/state-interpolation.js` 生成平滑显示状态，且从不写回权威模拟。
+- **统一动作、时钟与显示插值**:`shared/protocol/match-actions.ts` 定义单人/多人共用动作，`src/battle/action-transport.ts` 只区分本地或远程传输；单人和服务端共用固定 30Hz 逻辑时钟，单人逻辑帧与多人 15Hz 快照都通过 `src/battle/state-interpolation.ts` 生成平滑显示状态，且从不写回权威模拟。
 - **规则版本保护**:`shared/protocol/ruleset-version.ts` 在客户端与服务端之间协商规则版本。显式版本冲突会阻止进入对局；未声明版本的旧端暂时走兼容模式。
 - **联机服务端**:`server/server.js`(基于 `ws`)只负责编排连接和消息；房间注册、生命周期、输入队列、比赛循环与快照流已拆到 `server/` 下的独立模块。
-- **可选身份链路**:`src/identity.js` 使用 Authorization Code + PKCE 建立游戏站独立 HttpOnly 会话；`server/game-identity.js` 只用 Ed25519 公钥校验 60 秒联机票据并防止 `jti` 重放。认证失败自动保留游客协议，当前不绑定排行榜、成就或统计。
+- **可选身份链路**:`src/identity.ts` 使用 Authorization Code + PKCE 建立游戏站独立 HttpOnly 会话；`server/game-identity.js` 只用 Ed25519 公钥校验 60 秒联机票据并防止 `jti` 重放。认证失败自动保留游客协议，当前不绑定排行榜、成就或统计。
 - **统计归档**:`server/statistics-store.js` 以按月 JSONL 追加日志作为事实来源，在内存中缓存公开阵容聚合；`shared/game/runtime/match-telemetry.js` 只维护常数级计数器，且统计字段不会进入 `serializeState()` 或网络快照。
 - **渲染**:战场由原生 WebGL2 直接绘制，使用批量弹体、GPU 三角形与有界字形/立绘纹理缓存；不支持 WebGL2 的设备使用同源 WebGL1 后端，仅在 WebGL 完全不可用时保留 Canvas 2D 可用性兜底。菜单与普通页面仍按各自现有 DOM/Canvas 实现。
 
@@ -87,18 +87,18 @@ index.html            SPA 外壳
 src/
   main.js             装载样式 + 注册路由 + 启动
   router.js           History 路由
-  menu.js             主菜单(首页)
-  changelog.js        公共更新日志页面（版本内容与元数据在 changelog/）
-  statistics.js       单人/多人阵容胜率榜页面
-  statistics-client.js 结算单次上报与榜单单次请求
+  menu.ts             主菜单(首页)
+  changelog.ts        公共更新日志页面（版本内容与元数据在 changelog/）
+  statistics.ts       单人/多人阵容胜率榜页面
+  statistics-client.ts 结算单次上报与榜单单次请求
   solo.js             单人对战
   online.js           在线对战页面编排（快照显示状态在 online/state-sync.js）
-  character-select.js 翻书式角色选择（立绘在 character-select/portraits.js）
+  character-select.ts 翻书式角色选择（立绘在 character-select/portraits.ts）
   battle/             单人/联机共用相机、输入、HUD、显示插值与渲染（专项效果位于 render/，原生 GPU 后端位于 webgl/）
   i18n/               日英词典与角色文本
   changelog/          当前版本元数据与多语言版本更新数据
-  tutorial.js         新手引导教程
-  guide.js / credits.js / profile.js …
+  tutorial.ts         新手引导教程
+  guide.ts / credits.ts / profile.ts …
 shared/
   game-core.js        游戏规则与模拟的稳定导出入口
   game/               角色、规则、推进能量、视野/雷达、固定时钟、数学工具与 AI

@@ -8,7 +8,7 @@
 
 ```text
 页面编排（solo.js / online.js / server.js）
-  ├─ 领域入口（game-core.js / i18n.js / character-select.js / battle/render.js）
+  ├─ 领域入口（game-core.js / i18n.ts / character-select.ts / battle/render.ts）
   │    └─ 单一职责模块（shared/game/*、src/i18n/*、src/character-select/*、src/battle/render/*、src/battle/webgl/*）
   └─ 基础设施（shared/protocol/*、battle/action-transport.ts、online/*、network-patch.js、server/*）
 ```
@@ -29,7 +29,7 @@
 - 角色数值、技能、AI、视野、碰撞、推进和能量规则只定义在 `shared/game/`；`shared/game-core.js` 仅保留稳定兼容导出。
 - 两条执行链都调用 `shared/game/runtime/action-dispatcher.js`，动作名称与载荷来自 `shared/protocol/match-actions.ts`。
 - 单人和服务端共用 `shared/game/runtime/fixed-step-clock.js`，以固定 30Hz 推进逻辑；联机客户端不自行推进权威战斗状态。
-- `src/battle/state-interpolation.js` 只在相邻权威状态之间生成显示副本；单人教程、技能、AI 与联机输入确认均不读取或写回这个显示副本。
+- `src/battle/state-interpolation.ts` 只在相邻权威状态之间生成显示副本；单人教程、技能、AI 与联机输入确认均不读取或写回这个显示副本。
 - `scripts/verify-authority-parity.mjs` 会把同一组动作分别经本地直连和服务端输入队列回放，并逐 tick 比较序列化状态。
 
 因此，规则或角色行为通常只修改一次；需要分别维护的是本地/远程传输和联机显示策略，而不是两套战斗权威。
@@ -60,7 +60,7 @@
 
 角色目录与定义是共享只读配置。舰队创建时取得独立且不可替换的阵容；舰船身份固定，基础机体通过只读视图消费，自定义机体入参必须复制。训练装配由舰体操作替换自己的基础配置，不修改共享角色定义或历史配置。换队、槽位和战斗形态属于运行状态，不能通过改角色身份或阵容字段实现。
 
-界面语言由 `src/character-presentation.js` 投影为只读角色文案和技能元数据，选角、编队、战场技能按钮及观战消费该投影。语言切换只更新界面语言与通知，不再调用原 `applyCoreLocale` 改写共享角色定义；这个旧写入接口已删除。规则数值继续来自共享定义，三种语言下的权威快照应一致。
+界面语言由 `src/character-presentation.ts` 投影为只读角色文案和技能元数据，选角、编队、战场技能按钮及观战消费该投影。语言切换只更新界面语言与通知，不再调用原 `applyCoreLocale` 改写共享角色定义；这个旧写入接口已删除。规则数值继续来自共享定义，三种语言下的权威快照应一致。
 
 `characters/abilities/character-rules.js` 解释角色状态并提供碰撞资格、承伤、控制、属性、目标偏好和广播能力；通用算法通过注入的契约读取能力，不枚举角色字段。`rules/contact-geometry.js` 只提供共享几何，表现层不导入接触结算实现。
 
@@ -116,9 +116,9 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 [战场公开投影](../shared/protocol/battle-state.types.ts)区分无显式协议的旧双席快照与多舰队快照。前者读取 `teams.A/B` 与 `winnerSeat`；后者按席位顺序读取阵营，终局 `outcome` 分胜利和平局。协议校验只证明拓扑和受检字段合法，不证明未知输入已经是完整的 `BattleState`。公开扫线不含回波，供受控席位使用的雷达另传给视图。
 
 - `src/battle/battle-view.ts` 提供单人、联机与观战共用的只读战场视图上下文 `BattleView`：统一解析 `seatOrder`、各席阵营归属（`sideId`）、友敌关系、受控席位与只读查看席位，并在显示边界完成多舰队色板映射，不回写权威快照或修改传统 A/B 双席顺序与配色。
-- `src/battle/state-interpolation.js` 与 `src/online/state-sync.js` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
-- `src/battle/render.js` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
-- 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.js` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
+- `src/battle/state-interpolation.ts` 与 `src/online/state-sync.js` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
+- `src/battle/render.ts` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
+- 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.ts` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
 - 大厅、等待室与比赛准备台由 `src/online/room-readiness.js`、`src/online/lobby-view.js`、`src/online/tournament-view.js` 与 `src/online/spectator-view.js` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式禁用旧 `mode: "ai"` 快捷建房，改为在 `mode: "pvp"` 准备房中通过 `bot_fill_v1` / `bot_difficulty_v1` 填充 AI 与切换房间统一 AI 难度）；创建、加入、换阵营及 `set_seat_bot` / `fill_bots` / `set_bot_difficulty` 请求只提交意图，席位/阵营归属、AI 难度、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
 - 多人模式 AI 填充遵循以下契约：
   - **信息权限**：多舰队 AI 消费 `multi-fleet-ai-v1` 非特权观测（`privileged: null`、`visibleHostiles`、按来源区分的 `hostileEffects` 与有限队友摘要），不读取隐藏敌舰、敌方出生点或全场血量/存活人数，动作经 `createActionPort` 与 `applyMatchAction` 限制在本席。
@@ -138,7 +138,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - 观战隐藏射界倍率圈，保留双方视野圈、完整航线与公开长门扫线，隐藏航线终点和曲度拖拽手柄；`radarSweep` 只含扫线几何与采样时刻，私有 `radar.contacts` 仍只发给施放方。短特效在插值区间按显示寿命自然结束，不因后一快照已清理而提前丢失；不保留已命中的弹体，不写回模拟。
 - 观战隐藏对战操作台与地图立绘，保留共享战场表现、全图/缩放、放大后的镜头拖动和退出；镜头不跟随房主，Tab 使用原生焦点导航，不发送战斗指令、不更改规则版本。
 
-观战镜头由 `src/battle/director-camera.js` 维护独立的显示中心、目标中心与视野宽度，通过 `src/battle/camera.js` 的观战模式注入共享渲染链。滚轮围绕鼠标锚点连续缩放（1至4倍），拖拽使用指针捕获和阻尼平移，刷新率不同仍按时间响应；相同阻尼同步推进视野宽度与中心，避免缩放锚点漂移和战场越界。退出、失焦和指针取消释放拖拽；减少动态效果偏好使用即时取景。镜头不写入战斗状态，不发送玩家输入，不自动跟随房主舰船。
+观战镜头由 `src/battle/director-camera.ts` 维护独立的显示中心、目标中心与视野宽度，通过 `src/battle/camera.ts` 的观战模式注入共享渲染链。滚轮围绕鼠标锚点连续缩放（1至4倍），拖拽使用指针捕获和阻尼平移，刷新率不同仍按时间响应；相同阻尼同步推进视野宽度与中心，避免缩放锚点漂移和战场越界。退出、失焦和指针取消释放拖拽；减少动态效果偏好使用即时取景。镜头不写入战斗状态，不发送玩家输入，不自动跟随房主舰船。
 
 ### 比赛房间
 
@@ -155,7 +155,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 急刹功能已移除：不提供按钮、B 键或动作构造器，旧 `emergency_brake` 请求由共享协议拒绝；模拟与快照不再持有对应减速、冷却及制动字段。P 档、正常换挡、转弯与碰撞减速仍沿用推进规则。
 
-选舰属于客户端操作焦点，动作权限由权威舰船的 `canControl` 决定。`src/battle/ship-selection.js` 区分两者：眩晕与冲击波短时禁控时保留当前选舰、镜头跟随和技能上下文，也允许主动选择该舰；移动、换挡、侦察和技能仍按权威状态禁止。联机发送动作前读取最新权威快照，插值中的旧可操作状态不得放行禁控指令或航线预测。击沉、未分离和光球自动归航继续沿用原来的选舰失效处理，单人、联机及双端操作台共用判断。
+选舰属于客户端操作焦点，动作权限由权威舰船的 `canControl` 决定。`src/battle/ship-selection.ts` 区分两者：眩晕与冲击波短时禁控时保留当前选舰、镜头跟随和技能上下文，也允许主动选择该舰；移动、换挡、侦察和技能仍按权威状态禁止。联机发送动作前读取最新权威快照，插值中的旧可操作状态不得放行禁控指令或航线预测。击沉、未分离和光球自动归航继续沿用原来的选舰失效处理，单人、联机及双端操作台共用判断。
 
 朝仓副舰「刀锋女王」的倍率、最低档位、接触伤害和结算间隔统一由 `characters/catalog.js` 技能元数据提供。航速下限取技能强化后三档满能量航速，忽略低档、能量耗尽、转弯和负面减速；禁控仍拒绝操作与转向，但沿当前朝向继续飞行，刀锋期间击退不替换前飞位移。接触伤害固定为目标最大生命的15%，首次接触立即结算，持续重叠每秒一次；穿舰、刀锋半径扩大25%与破古泉屏障保留。到期或被涤除后恢复普通推进与控制效果，地图边界仍正常约束位置。
 
@@ -176,7 +176,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `shared/game/characters/catalog.js`：角色静态数据、默认阵容和技能元数据。
 - `shared/game/characters/bunny-haruhi/config.js`、`characters/bunny-haruhi/rules.js`、`characters/bunny-haruhi/companion-rules.js`：独立配置与纯规则；`characters/bunny-haruhi/form-port.js` 适配变身与资源事务，`stage-port.js` 适配舞台，`projection.js` 生成公开摘要，`characters/bunny-haruhi/companion-runtime.js` 通过实体装配时注入的 Ship 工厂接入阿虚实体、独立编队、自动技能、临时策反与来源清理。阿虚排除胜负/玩家舰损/猎杀资格，旧额外舰船资格不变；跨队归还在两队更新前处理。兔女郎春日已进入公开选角目录，旧随机 AI 阵容池仍排除该角色。接口与阶段边界见[兔女郎春日规则](bunny-haruhi-rules.md)。
 - `shared/game/characters/haruhi/support.js`：支援状态、有限池抽取、节拍与来源几何；旧 `characters/haruhi/flagship.js` 保持兼容包装。`characters/bunny-haruhi/support.js` 提供显式副舰来源适配，新来源的调度、碰撞、破盾与吸弹只在包含新角色的模拟中执行，不改变旧旗舰身份与停用策略。
-- `shared/game/characters/bunny-haruhi/view-params.js` 仅派生展示数值；`src/battle/bunny-haruhi-view.js`、`render/bunny-haruhi.js` 让单人、联机和观战共用权威舰况、技能展示元数据和基础图元。状态/锁档/施放资格采用当前权威帧，显示插值不产生规则事件。原皮占位在图片资源层映射，展示层不注册角色或复制战斗规则。
+- `shared/game/characters/bunny-haruhi/view-params.js` 仅派生展示数值；`src/battle/bunny-haruhi-view.ts`、`render/bunny-haruhi.ts` 让单人、联机和观战共用权威舰况、技能展示元数据和基础图元。状态/锁档/施放资格采用当前权威帧，显示插值不产生规则事件。原皮占位在图片资源层映射，展示层不注册角色或复制战斗规则。
 - `shared/game/foundation/math.js`：无业务状态的几何与数值工具。
 - `shared/game/foundation/rng.js`：对局级随机源。`MatchSimulation` 传入整数 `seed` 时规则与各席 AI 使用互不干扰的种子随机流，实体 ID 也改为对局内计数，整局可复现；未传时每次取值读取调用时刻的 `Math.random`，取值顺序不变。对局内规则与 AI 不直接调用 `Math.random`；种子不进入快照。
 - `shared/game/ai/bridge/observation.js`：规则层到 AI 的唯一读取出口。`buildObservation(match, seat)` 把实时对局翻译成该席位有权知道的纯数据（己方完整状态、视野内敌方实体及其公开技能状态、长门雷达接触、猫爪标记、可感知弹体与公开波纹）；传统双席保留 `privileged` 四项读取，多舰队（`multi-fleet-ai-v1`）按来源归属 `visibleHostiles` 与 `hostileEffects`、仅公开有限队友摘要并将 `privileged` 置为 `null`。时间字段保留绝对时间戳，观测可 JSON 往返。
@@ -208,18 +208,18 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 角色卡状态由共享状态目录、权威序列化与通用 UI 组件组成，旧 `buffs` 名称也从结构化状态生成，不再维护另一套名称判断。单人、联机与观战共用正负图标、时间环、叠层和顶层说明，显示插值不写回规则。新增状态入口与当前正负状态列表见[角色卡状态](status-effects.md)。
 
-- `src/battle/camera.js`、`input.js`、`throttle.js`、`hud.js`、`template.js`：分别负责相机、命中与航线输入、推进控件、战斗 HUD 和公共 DOM 骨架。
-- `src/battle/canvas-resolution.js`：画布以内容区域的实际设备像素分配缓冲，保留原逻辑尺寸的最低采样，不截断 DPR 或固定为 2880；WebGL 仅按后端的渲染缓冲/视口上限约束。尺寸观察与 DPR 媒体查询覆盖布局变化、显示/隐藏和跨屏，卸载相机时一并解除，分辨率变化不改变逻辑世界或取景。
-- `src/battle/render.js`：单人、联机和观战共用的战场绘制语义入口；只描述绘制顺序和视觉参数，不管理 GPU 生命周期。
-- `src/battle/native-webgl-renderer.js`：生产战场渲染后端入口，优先创建原生 WebGL2，失败时使用同一套几何与批处理实现回退到原生 WebGL1；只有两者都不可用才启用 Canvas 2D 可用性兜底。禁止把完整 2D 战场逐帧上传为纹理。
-- `src/battle/webgl/driver.js`：WebGL1/2 着色器、动态缓冲、纹理、混合、裁剪、上下文释放与 GPU 绘制提交。
-- `src/battle/webgl/native-context.js`：把共享绘制语义转换为原生三角形、弹体批次和字形/立绘纹理命令；文字允许离屏生成小型字形纹理，但最终战场合成始终由 WebGL 完成。
-- `src/battle/webgl/geometry.js`、`matrix.js`、`color.js`：无 DOM 的路径三角化、虚线/曲线采样、二维矩阵和颜色/渐变计算；圆弧和曲线按物理像素误差取样，大实心圆直接绘制矢量几何，避免放大小圆盘纹理。`projectile-batch.js` 负责将普通弹体与猫爪弹合并为固定数量的 GPU 批次。
-- `src/battle/webgl/text-cache.js`：字形按最终变换的最大伸缩率分档采样，最低两倍，并沿用页面字体语言环境；320 条/32 MiB 缓存预算在提交后回收，不能删除本帧尚待提交的字形，避免战斗文字逐帧上传。字形测量保留合法的零边距，仅缺失度量时按 px 字号兜底，前置字重不参与边距计算。
-- `src/battle/state-interpolation.js`：单人逻辑帧与联机快照共用的纯显示插值，统一处理舰船、侦察机、僚机、弹体、光束和视觉效果。
-- `src/battle/render/radar.js`：长门雷达的扫线、远近回波和移动端小地图雷达表现。
-- `src/battle/render/vision-wave.js`：朝仓视野波与古泉撞击能量波在主战场和小地图上的共用波带表现；双方都能看到波纹，只有朝仓视野波提供真实视野。
-- `src/battle/render/koizumi-barrier.js`：古泉能量圈、局部受击弧光与三类冲撞对应的破盾动画。
+- `src/battle/camera.ts`、`input.ts`、`throttle.ts`、`hud.ts`、`template.ts`：分别负责相机、命中与航线输入、推进控件、战斗 HUD 和公共 DOM 骨架。
+- `src/battle/canvas-resolution.ts`：画布以内容区域的实际设备像素分配缓冲，保留原逻辑尺寸的最低采样，不截断 DPR 或固定为 2880；WebGL 仅按后端的渲染缓冲/视口上限约束。尺寸观察与 DPR 媒体查询覆盖布局变化、显示/隐藏和跨屏，卸载相机时一并解除，分辨率变化不改变逻辑世界或取景。
+- `src/battle/render.ts`：单人、联机和观战共用的战场绘制语义入口；只描述绘制顺序和视觉参数，不管理 GPU 生命周期。
+- `src/battle/native-webgl-renderer.ts`：生产战场渲染后端入口，优先创建原生 WebGL2，失败时使用同一套几何与批处理实现回退到原生 WebGL1；只有两者都不可用才启用 Canvas 2D 可用性兜底。禁止把完整 2D 战场逐帧上传为纹理。
+- `src/battle/webgl/driver.ts`：WebGL1/2 着色器、动态缓冲、纹理、混合、裁剪、上下文释放与 GPU 绘制提交。
+- `src/battle/webgl/native-context.ts`：把共享绘制语义转换为原生三角形、弹体批次和字形/立绘纹理命令；文字允许离屏生成小型字形纹理，但最终战场合成始终由 WebGL 完成。
+- `src/battle/webgl/geometry.ts`、`matrix.ts`、`color.ts`：无 DOM 的路径三角化、虚线/曲线采样、二维矩阵和颜色/渐变计算；圆弧和曲线按物理像素误差取样，大实心圆直接绘制矢量几何，避免放大小圆盘纹理。`projectile-batch.ts` 负责将普通弹体与猫爪弹合并为固定数量的 GPU 批次。
+- `src/battle/webgl/text-cache.ts`：字形按最终变换的最大伸缩率分档采样，最低两倍，并沿用页面字体语言环境；320 条/32 MiB 缓存预算在提交后回收，不能删除本帧尚待提交的字形，避免战斗文字逐帧上传。字形测量保留合法的零边距，仅缺失度量时按 px 字号兜底，前置字重不参与边距计算。
+- `src/battle/state-interpolation.ts`：单人逻辑帧与联机快照共用的纯显示插值，统一处理舰船、侦察机、僚机、弹体、光束和视觉效果。
+- `src/battle/render/radar.ts`：长门雷达的扫线、远近回波和移动端小地图雷达表现。
+- `src/battle/render/vision-wave.ts`：朝仓视野波与古泉撞击能量波在主战场和小地图上的共用波带表现；双方都能看到波纹，只有朝仓视野波提供真实视野。
+- `src/battle/render/koizumi-barrier.ts`：古泉能量圈、局部受击弧光与三类冲撞对应的破盾动画。
 - `src/solo.js`、`src/online.js`：只编排各模式生命周期、输入和数据来源，不复制公共战场表现。
 
 ### 联机链路
@@ -244,8 +244,8 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `server/server.js`：WebSocket 连接、消息路由和权威模拟进程编排。
 - `server/statistics-records.js`：把服务端权威对局或客户端单人结算归一为同一份对局档案，负责匿名玩家字段与终局摘要组装。
 - `server/statistics-store.js`：按月追加 JSONL、对局 ID 去重、私有玩家聚合和按公开版本划分的阵容榜缓存。磁盘写入只在结算发生，服务端比赛循环不等待写盘。
-- `src/statistics-client.js`：单人结算的一次性上报与榜单页按所选版本查询；独立短连接不会加入房间或订阅快照。
-- `src/statistics.js`：仅展示单人/多人阵容的出场场次与胜率，客户端排序不重复请求服务端，切换版本按需读取并缓存。
+- `src/statistics-client.ts`：单人结算的一次性上报与榜单页按所选版本查询；独立短连接不会加入房间或订阅快照。
+- `src/statistics.ts`：仅展示单人/多人阵容的出场场次与胜率，客户端排序不重复请求服务端，切换版本按需读取并缓存。
 
 ### 统计数据边界
 
@@ -263,20 +263,20 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 ### 内容与素材
 
-- `src/i18n.js`：语言状态、格式化和运行时翻译 API。
-- `src/i18n/catalog.js`、`character-text.js`、`messages-ja.js`、`messages-en.js`：只存放并汇总翻译数据。
-- `src/changelog.js`：公共更新日志页面编排，只负责按当前语言渲染版本数据。
-- `src/changelog/meta.js`：首页与日志页共用的轻量当前版本元数据，避免首页提前载入完整更新正文。
-- `src/changelog/entries.js`：更新日志的版本、分组和三语内容；新增版本时不修改页面结构。
-- `src/character-select.js`：角色选择交互与页面编排。
-- `src/character-select/portraits.js`：立绘加载、缓存、阵营着色和占位绘制。
+- `src/i18n.ts`：语言状态、格式化和运行时翻译 API。
+- `src/i18n/catalog.ts`、`character-text.ts`、`messages-ja.ts`、`messages-en.ts`：只存放并汇总翻译数据。
+- `src/changelog.ts`：公共更新日志页面编排，只负责按当前语言渲染版本数据。
+- `src/changelog/meta.ts`：首页与日志页共用的轻量当前版本元数据，避免首页提前载入完整更新正文。
+- `src/changelog/entries.ts`：更新日志的版本、分组和三语内容；新增版本时不修改页面结构。
+- `src/character-select.ts`：角色选择交互与页面编排。
+- `src/character-select/portraits.ts`：立绘加载、缓存、阵营着色和占位绘制。
 
 ## 修改定位表
 
 | 要修改的内容 | 首选文件 | 通常需要联查 |
 | --- | --- | --- |
-| 推进档位、速度与能量 | `shared/game/rules/throttle.js` | `src/battle/throttle.js`、核心测试 |
-| 角色数值或技能描述元数据 | `shared/game/characters/catalog.js` | `src/i18n/character-text.js` |
+| 推进档位、速度与能量 | `shared/game/rules/throttle.js` | `src/battle/throttle.ts`、核心测试 |
+| 角色数值或技能描述元数据 | `shared/game/characters/catalog.js` | `src/i18n/character-text.ts` |
 | 技能实际生效过程 | `shared/game/model/team.js`、对应角色运行时 | `shared/game/model/ship.js`、`shared/game/characters/abilities/character-rules.js`、核心测试 |
 | 朝仓主舰视野波规则 | `shared/game/characters/asakura/vision-wave.js` | `shared/game/adapters/visibility-port.js`、`shared/game/runtime/battle-runtime.js`、核心测试 |
 | 古泉主舰能量圈规则 | `shared/game/characters/koizumi/barrier.js` | `shared/game/model/team.js`、碰撞/射线规则、核心测试 |
@@ -287,12 +287,12 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | AI 角色识别与针对性反制 | `shared/game/ai/policy/tactics/character-counterplay.js` | `shared/game/ai/policy/heuristics/context.js`、`shared/game/ai/bridge/observation.js`、核心 AI 测试 |
 | 三味线猎杀攻守编队 | `shared/game/ai/policy/tactics/shamisen-hunt.js` | `shared/game/ai/policy/heuristics/movement.js`、`shared/game/characters/shamisen/hunt.js`、核心 AI 测试 |
 | 侦察战区规划与长门僚机编组 | `shared/game/ai/policy/tactics/yuki-scout.js` | `shared/game/ai/policy/heuristics/scout.js`、`shared/game/model/team.js` |
-| 通用战场视觉 | `src/battle/render.js` | 单人、联机、观战界面回归 |
-| WebGL 图元、批处理与着色器 | `src/battle/webgl/*` | `src/battle/native-webgl-renderer.js`、`npm run test:ui:webgl` |
-| 长门雷达视觉 | `src/battle/render/radar.js` | 雷达状态生成逻辑 |
-| 朝仓视野波视觉 | `src/battle/render/vision-wave.js` | 视野波规则与单人/联机/观战回归 |
-| 古泉能量圈视觉 | `src/battle/render/koizumi-barrier.js` | 弹体、射线、冲撞事件与单人/联机/观战回归 |
-| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.js` | `src/solo.js`、`src/online/state-sync.js`、`scripts/verify-online-state-sync.mjs` |
+| 通用战场视觉 | `src/battle/render.ts` | 单人、联机、观战界面回归 |
+| WebGL 图元、批处理与着色器 | `src/battle/webgl/*` | `src/battle/native-webgl-renderer.ts`、`npm run test:ui:webgl` |
+| 长门雷达视觉 | `src/battle/render/radar.ts` | 雷达状态生成逻辑 |
+| 朝仓视野波视觉 | `src/battle/render/vision-wave.ts` | 视野波规则与单人/联机/观战回归 |
+| 古泉能量圈视觉 | `src/battle/render/koizumi-barrier.ts` | 弹体、射线、冲撞事件与单人/联机/观战回归 |
+| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.ts` | `src/solo.js`、`src/online/state-sync.js`、`scripts/verify-online-state-sync.mjs` |
 | 联机快照时间轴、外推和预测 | `src/online/state-sync.js` | `src/online/snapshot-transport.js`、`scripts/verify-online-state-sync.mjs` |
 | 新增或修改战斗动作 | `shared/protocol/match-actions.ts` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
 | 规则版本与兼容门禁 | `shared/protocol/ruleset-version.ts` | `src/online/snapshot-transport.js`、`server/server.js` |
@@ -301,10 +301,10 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | 输入积压、合并与确认 | `server/input-queue.js` | `scripts/verify-server-runtime.mjs` |
 | 服务端逻辑帧与快照节拍 | `server/match-runtime.js` | 运行时与网络保护测试 |
 | 快照带宽和拥塞保护 | `server/snapshot-stream.js`、`server/config.js` | `shared/network-patch.js` |
-| 对局统计字段与公开榜单 | `server/statistics-store.js`、`statistics-records.js` | `shared/game/runtime/match-telemetry.js`、`src/statistics*.js`、统计测试 |
-| 日英翻译文本 | `src/i18n/messages-ja.js`、`messages-en.js` | `src/i18n/catalog.js` |
-| 版本号与公共更新日志 | `src/changelog/meta.js`、`entries.js` | `src/changelog.js`、`src/menu.js`、`scripts/verify-changelog.mjs` |
-| 角色立绘与阵营颜色 | `src/character-select/portraits.js` | 角色选择与地图侧边立绘 |
+| 对局统计字段与公开榜单 | `server/statistics-store.js`、`statistics-records.js` | `shared/game/runtime/match-telemetry.js`、`src/statistics*.ts`、统计测试 |
+| 日英翻译文本 | `src/i18n/messages-ja.ts`、`messages-en.ts` | `src/i18n/catalog.ts` |
+| 版本号与公共更新日志 | `src/changelog/meta.ts`、`entries.ts` | `src/changelog.ts`、`src/menu.ts`、`scripts/verify-changelog.mjs` |
+| 角色立绘与阵营颜色 | `src/character-select/portraits.ts` | 角色选择与地图侧边立绘 |
 
 ## 验证入口
 

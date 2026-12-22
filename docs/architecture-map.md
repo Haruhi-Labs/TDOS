@@ -48,11 +48,11 @@ flowchart TB
 ```mermaid
 flowchart TB
   subgraph client[浏览器入口与交互]
-    menu["src/main.js / router.js / menu.js"]
-    select["character-select.js<br/>character-presentation.js / i18n.js"]
+    menu["src/main.js / router.js / menu.ts"]
+    select["character-select.ts<br/>character-presentation.ts / i18n.ts"]
     solo["src/solo.js<br/>单人页面编排"]
     online["src/online.js<br/>玩家与观战页面编排"]
-    input["battle/input.js / scout-joystick.js<br/>ship-selection.js / throttle.js"]
+    input["battle/input.ts / scout-joystick.ts<br/>ship-selection.ts / throttle.ts"]
     actions["shared/protocol/match-actions.js<br/>标准动作数据"]
     local["battle/action-transport.js<br/>createLocalBattleActionTransport"]
     remote["battle/action-transport.js<br/>createRemoteBattleActionTransport"]
@@ -75,11 +75,11 @@ flowchart TB
     patch["shared/network-patch.js<br/>量化、差量、恢复"]
   end
   subgraph presentation[共用显示消费，不能写回模拟]
-    interpolation["battle/state-interpolation.js<br/>显示副本"]
-    hud["battle/hud.js / command-panel.js<br/>status-effects.js / cooldown-progress.ts"]
-    render["battle/render.js + render/*<br/>角色图层、场景绘制"]
-    gpu["native-webgl-renderer.js<br/>webgl/* / Canvas 回退"]
-    camera["camera.js / director-camera.js<br/>canvas-resolution.js"]
+    interpolation["battle/state-interpolation.ts<br/>显示副本"]
+    hud["battle/hud.ts / command-panel.ts<br/>status-effects.ts / cooldown-progress.ts"]
+    render["battle/render.ts + render/*<br/>角色图层、场景绘制"]
+    gpu["native-webgl-renderer.ts<br/>webgl/* / Canvas 回退"]
+    camera["camera.ts / director-camera.ts<br/>canvas-resolution.ts"]
     views["online/lobby-view.js / spectator-view.js<br/>tournament-view.js / result-view.js"]
   end
   menu --> select
