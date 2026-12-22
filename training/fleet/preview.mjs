@@ -1,5 +1,5 @@
 // 只在独立本地开发服务器中替换单人会话，正式客户端和服务端不导入实验代码。
-import { createServer } from "vite";
+import { createServer, normalizePath } from "vite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import "tsx/esm";
@@ -9,6 +9,9 @@ const { selectedModel } = await import("../../shared/game/ai/policy/fleet/select
 
 const local = import.meta.dirname;
 const root = resolve(local,"../..");
+const soloEntry = normalizePath(resolve(root,"src/solo.js"));
+const soloSetup = normalizePath(resolve(root,"src/solo-setup.js"));
+const previewSession = normalizePath(resolve(local,"preview-session.mjs"));
 const actor = "virtual:fleet-actor";
 
 export function loadActor(file, formationFile) {
@@ -38,8 +41,8 @@ export async function preview(file, formationFile) {
       },
       resolveId(id, importer) {
         if (id===actor) return "\0"+actor;
-        if (importer===resolve(root,"src/solo.js")) {
-          if (id==="./solo/session.js") return resolve(local,"preview-session.mjs");
+        if (importer===soloEntry) {
+          if (id==="./solo/session.js") return previewSession;
           if (id==="./statistics-client.js") return "\0local-statistics";
         }
       },
@@ -48,7 +51,7 @@ export async function preview(file, formationFile) {
         if (id==="\0local-statistics") return "export async function reportSoloMatchStatistics() {}";
       },
       transform(source,id) {
-        if (model && id===resolve(root,"src/solo-setup.js")) {
+        if (model && id===soloSetup) {
           return source.replace("强化学习版AI",model.formation ? "自选分舰模型" : "固定分离对照");
         }
       },

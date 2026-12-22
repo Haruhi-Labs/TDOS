@@ -29,6 +29,7 @@ try {
   assert.equal(await page.locator('.solo-flow-item[data-action^="difficulty:"]').count(),4);
   assert.match(await entry.innerText(),/极限/);
   if (!path) assert.match(await entry.innerText(),/敌方数值 ×1.0 · 强化学习版AI/);
+  else assert.match(await entry.innerText(),actor.formation ? /自选分舰模型/ : /固定分离对照/);
   await entry.click();
   for (let slot=0;slot<3;slot++) {
     await page.locator('.cs-book > .cs-page-right .cs-enlist-cta[data-action="select"]').click();
