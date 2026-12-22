@@ -14,6 +14,7 @@
     "test:typescript": "node scripts/verify-typescript.mjs",
     "test:typescript:runtime": "node scripts/verify-typescript-runtime.mjs",
     "test:node:package": "node scripts/verify-node-package.mjs",
+    "test:migration:parity": "node scripts/verify-migration-parity.mjs",
     "test:core": "node scripts/verify-core.mjs",
     "test:core:rules": "node scripts/verify-core.mjs rules",
     "test:core:ai": "node scripts/verify-core.mjs ai",
