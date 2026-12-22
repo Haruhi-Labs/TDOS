@@ -1,16 +1,18 @@
-import { runAiSuite } from "./core-tests/ai-suite.mjs";
-import { runRulesSuite } from "./core-tests/rules-suite.mjs";
-import { runTutorialSuite } from "./core-tests/tutorial-suite.mjs";
-import { runBunnyHaruhiSuite } from "./core-tests/bunny-haruhi-suite.mjs";
 import { runHaruhiSupportSuite } from "./core-tests/haruhi-support-suite.mjs";
-import { runBunnyHaruhiIntegrationSuite } from "./core-tests/bunny-haruhi-integration-suite.mjs";
-import { runBunnyCompanionSuite } from "./core-tests/bunny-companion-suite.mjs";
-import { runBunnyAiSuite } from "./core-tests/bunny-ai-suite.mjs";
-import { runRngSuite } from "./core-tests/rng-suite.mjs";
-import { runAiObservationSuite } from "./core-tests/ai-observation-suite.mjs";
-import { runAiActionsSuite } from "./core-tests/ai-actions-suite.mjs";
-import { runAiParamsSuite } from "./core-tests/ai-params-suite.mjs";
-import { runAiPolicySuite } from "./core-tests/ai-policy-suite.mjs";
+import "tsx/esm";
+
+const { runAiSuite } = await import("./core-tests/ai-suite.mjs");
+const { runRulesSuite } = await import("./core-tests/rules-suite.mjs");
+const { runTutorialSuite } = await import("./core-tests/tutorial-suite.mjs");
+const { runBunnyHaruhiSuite } = await import("./core-tests/bunny-haruhi-suite.mjs");
+const { runBunnyHaruhiIntegrationSuite } = await import("./core-tests/bunny-haruhi-integration-suite.mjs");
+const { runBunnyCompanionSuite } = await import("./core-tests/bunny-companion-suite.mjs");
+const { runBunnyAiSuite } = await import("./core-tests/bunny-ai-suite.mjs");
+const { runRngSuite } = await import("./core-tests/rng-suite.mjs");
+const { runAiObservationSuite } = await import("./core-tests/ai-observation-suite.mjs");
+const { runAiActionsSuite } = await import("./core-tests/ai-actions-suite.mjs");
+const { runAiParamsSuite } = await import("./core-tests/ai-params-suite.mjs");
+const { runAiPolicySuite } = await import("./core-tests/ai-policy-suite.mjs");
 
 const suites = new Map([
   ["rules", runRulesSuite],

@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { MatchSimulation } from "../shared/game-core.js";
-import { matchActions } from "../shared/protocol/match-actions.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import { isShipSelectable, resolveSelectedShipKey } from "../src/battle/ship-selection.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { matchActions } = await import("../shared/protocol/match-actions.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 const loadout = { main: "haruhi", sub1: "future1096", sub2: "yuki" };
 const simulation = new MatchSimulation({ mode: "pvp", teamLoadouts: { A: loadout } });

@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import {
-  DEFAULT_WORLD_SIZE,
-  MatchSimulation,
-  TICK_DT,
-  __resetEntityIds,
-} from "../shared/game-core.js";
 import { createFixedStepClock } from "../shared/game/runtime/fixed-step-clock.js";
-import { matchActions } from "../shared/protocol/match-actions.js";
 import { createInputQueue } from "../server/input-queue.js";
 import { applyHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero-power.js";
 
 import { LOADOUTS, authorityActions, applyFlightControlScenario } from "./fixtures/authority-scenario.mjs";
+import "tsx/esm";
+
+const {
+  DEFAULT_WORLD_SIZE,
+  MatchSimulation,
+  TICK_DT,
+  __resetEntityIds,
+} = await import("../shared/game-core.js");
+const { matchActions } = await import("../shared/protocol/match-actions.js");
 
 const ORIGINAL_RANDOM = Math.random;
 let randomSeed = 0;

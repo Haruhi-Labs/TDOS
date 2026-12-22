@@ -1,4 +1,3 @@
-import { HistoricalRuleSimulation } from "../core-tests/rule-simulation.mjs";
 import { setScenarioField } from '../core-tests/ship-fixture.mjs';
 import { observeEnemyEntity } from "../../shared/game/ai/bridge/observation.js";
 import { unlockSupport } from "../../shared/game/characters/haruhi/support.js";
@@ -18,12 +17,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
-import {
+import "tsx/esm";
+
+const { HistoricalRuleSimulation } = await import("../core-tests/rule-simulation.mjs");
+const {
   CHARACTER_ORDER,
   TICK_DT,
   __resetEntityIds,
-} from "../../shared/game-core.js";
-import { RULESET_VERSION } from "../../shared/protocol/ruleset-version.js";
+} = await import("../../shared/game-core.js");
+const { RULESET_VERSION } = await import("../../shared/protocol/ruleset-version.js");
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_BASELINE = resolve(ROOT, "node_modules/.cache/ai/golden/baseline.json");

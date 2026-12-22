@@ -1,6 +1,8 @@
 // 导出采用的快照，不改变训练存档。不能用精度损失换取体积。
 import { readFileSync, writeFileSync } from "node:fs";
-import { validateModel } from "./runtime.mjs";
+import "tsx/esm";
+
+const { validateModel } = await import("./runtime.mjs");
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const { weights, formation, ...meta } = validateModel({

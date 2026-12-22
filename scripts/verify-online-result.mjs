@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright";
-import { MatchSimulation, DEFAULT_TEAM_LOADOUT } from "../shared/game-core.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
+import "tsx/esm";
+
+const { MatchSimulation, DEFAULT_TEAM_LOADOUT } = await import("../shared/game-core.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 // 只启动回环前端，身份/统计/API 和 WebSocket 都由夹具接管。
 const vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 }, plugins: [{

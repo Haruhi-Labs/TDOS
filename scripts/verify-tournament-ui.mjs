@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createServer as createNetServer } from "node:net";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -53,8 +53,7 @@ try {
   await once(probe, "listening");
   const port = probe.address().port;
   await new Promise((done) => probe.close(done));
-  service = spawn(process.execPath, ["server/server.js"], {
-    cwd: resolve(import.meta.dirname, ".."),
+  service = spawnTestServer({
     env: { PATH: process.env.PATH, PORT: String(port), STATS_DATA_DIR: dataDir, NETWORK_METRICS_INTERVAL_MS: "60000", MAX_STREAM_CAPACITY_UNITS: "6" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -68,7 +67,7 @@ try {
     });
     service.once("exit", () => { clearTimeout(timer); reject(new Error(`比赛验收服务提前退出：${output}`)); });
   });
-  vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+  vite = await createServer({ root: testClientRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
   await vite.listen();
   browser = await chromium.launch({ headless: true });
   async function enter(name, mobile = false) {

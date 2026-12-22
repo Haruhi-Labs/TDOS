@@ -1,11 +1,13 @@
-import { Room } from "../server/room.js";
 import { beginRoomMatch, startRoomRunning, finishRoomMatch } from "../server/room-state.js";
 import assert from "node:assert/strict";
 import { createInputQueue } from "../server/input-queue.js";
 import { FINISHED_ROOM_CLOSE_DELAY_MS, UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "../server/config.js";
 import { createMatchRuntime } from "../server/match-runtime.js";
-import { DEFAULT_WORLD_SIZE, MatchSimulation } from "../shared/game-core.js";
 import { defaultFfaSpawns } from "../shared/game/runtime/match-topology.js";
+import "tsx/esm";
+
+const { Room } = await import("../server/room.js");
+const { DEFAULT_WORLD_SIZE, MatchSimulation } = await import("../shared/game-core.js");
 
 function createPlayer(id) {
   return { id };

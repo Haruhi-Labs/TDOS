@@ -3,14 +3,16 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { createBunnyViewFixture } from "./fixtures/bunny-haruhi-view.mjs";
-import { interpolateBattleState } from "../src/battle/state-interpolation.js";
-import { bunnyStagesForFrame } from "../src/battle/render/bunny-haruhi.js";
 import { isShipSelectable } from "../src/battle/ship-selection.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import { createStatePatch, applyStatePatch, quantizeNetworkState } from "../shared/network-patch.js";
 import { BUNNY_MESSAGES } from "../src/i18n/bunny-haruhi-text.js";
 import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-definitions.js";
+import "tsx/esm";
+
+const { createBunnyViewFixture } = await import("./fixtures/bunny-haruhi-view.mjs");
+const { interpolateBattleState } = await import("../src/battle/state-interpolation.js");
+const { bunnyStagesForFrame } = await import("../src/battle/render/bunny-haruhi.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 const { states } = createBunnyViewFixture();
 const saved = JSON.stringify(states);

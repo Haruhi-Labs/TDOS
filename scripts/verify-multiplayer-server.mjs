@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer } from "./fixtures/game-server.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { applyStatePatch } from "../shared/network-patch.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import {
+import { defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
+import { createMatchRuntime } from "../server/match-runtime.js";
+import { beginRoomMatch } from "../server/room-state.js";
+import "tsx/esm";
+
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const {
   MULTI_FLEET_STATE_SCHEMA,
   ROOM_FORMAT_IDS,
   SUPPORTED_STATE_SCHEMAS,
-} from "../shared/protocol/room-formats.js";
-import { DEFAULT_WORLD_SIZE, MatchSimulation, TICK_DT } from "../shared/game-core.js";
-import { defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
-import { createRoomRegistry } from "../server/room-registry.js";
-import { createMatchRuntime } from "../server/match-runtime.js";
-import { beginRoomMatch } from "../server/room-state.js";
-import { createStatisticsStore } from "../server/statistics-store.js";
-import { buildServerMatchStatisticsRecord } from "../server/statistics-records.js";
+} = await import("../shared/protocol/room-formats.js");
+const { DEFAULT_WORLD_SIZE, MatchSimulation, TICK_DT } = await import("../shared/game-core.js");
+const { createRoomRegistry } = await import("../server/room-registry.js");
+const { createStatisticsStore } = await import("../server/statistics-store.js");
+const { buildServerMatchStatisticsRecord } = await import("../server/statistics-records.js");
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -170,8 +172,7 @@ class WsClient {
 async function startIsolatedServer(envOverrides = {}) {
   const statsDir = await mkdtemp(join(tmpdir(), "haruhi-multiplayer-server-"));
   let output = "";
-  const child = spawn(process.execPath, ["server/server.js"], {
-    cwd: process.cwd(),
+  const child = spawnTestServer({
     env: {
       ...process.env,
       // 由内核原子分配空闲端口，避免同一进程内主服务与容量边界服务随机撞端口。

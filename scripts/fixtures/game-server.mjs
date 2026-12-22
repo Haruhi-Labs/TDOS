@@ -1,0 +1,18 @@
+import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "../..");
+export const testClientRoot = resolve(process.env.TDOS_TEST_CLIENT_ROOT || root);
+const serverRoot = resolve(process.env.TDOS_TEST_SERVER_ROOT || root);
+
+export function spawnTestServer(options) {
+  const mixed = ["server", "shared"].some(folder =>
+    readdirSync(join(serverRoot, folder), { recursive: true }).some(file => file.endsWith(".ts")));
+  const args = mixed ? ["--import", "tsx", "server/server.js"] : ["server/server.js"];
+  return spawn(process.execPath, args, {
+    ...options,
+    cwd: serverRoot,
+    env: { ...options.env, WS_HOST: "127.0.0.1", NODE_OPTIONS: "" },
+  });
+}

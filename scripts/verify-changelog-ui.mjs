@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { getChangelogEntries } from "../src/changelog/entries.js";
-import { CURRENT_RELEASE_ID } from "../src/changelog/meta.js";
+import "tsx/esm";
+
+const { CURRENT_RELEASE_ID } = await import("../src/changelog/meta.js");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const server = await createServer({

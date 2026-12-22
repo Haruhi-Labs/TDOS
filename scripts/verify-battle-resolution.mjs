@@ -3,10 +3,12 @@ import { join, resolve } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { MatchSimulation } from "../shared/game-core.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import { canvasBackingSize } from "../src/battle/canvas-resolution.js";
 import { sampleEllipse, sampleQuadratic } from "../src/battle/webgl/geometry.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 assert.equal(canvasBackingSize(1600, 2), 3200, "高分辨率不应再被限制为2880像素");
 assert.equal(canvasBackingSize(1600, 3.5), 5600, "屏幕密度不能再被限制为2.5倍");

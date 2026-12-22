@@ -29,7 +29,7 @@ class FleetNet(nn.Module):
         return logits, values
 
     def export(self, path):
-        rules = subprocess.check_output(["node", "--input-type=module", "-e",
+        rules = subprocess.check_output(["node", "--import", "tsx", "--input-type=module", "-e",
             'import {RULESET_VERSION} from "../../shared/protocol/ruleset-version.js"; console.log(RULESET_VERSION)'],
             cwd=BASE, text=True).strip()
         data = dict(version=1, width=self.width, rules=rules,

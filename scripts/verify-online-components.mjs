@@ -4,16 +4,18 @@ import {
   defaultServerUrl,
   isLocalHostname,
 } from "../src/online/connection-target.js";
-import {
-  createOnlineSnapshotTransport,
-  DEFAULT_INTERP_MS,
-} from "../src/online/snapshot-transport.js";
 import { createThrottleCommandState } from "../src/online/throttle-command-state.js";
 import { createStatePatch } from "../shared/network-patch.js";
-import { validateBattleStateSchema } from "../src/battle/battle-view.js";
 import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
-import { evaluateRoomFormatCapability } from "../shared/protocol/room-formats.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
+import "tsx/esm";
+
+const {
+  createOnlineSnapshotTransport,
+  DEFAULT_INTERP_MS,
+} = await import("../src/online/snapshot-transport.js");
+const { validateBattleStateSchema } = await import("../src/battle/battle-view.js");
+const { evaluateRoomFormatCapability } = await import("../shared/protocol/room-formats.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 assert.equal(isLocalHostname("localhost"), true);
 assert.equal(isLocalHostname("192.168.1.20"), true);

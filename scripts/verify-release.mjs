@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { validatePromotion } from "./release/promotion.mjs";
 import release from "../shared/release.json" with { type: "json" };
-import { GAME_VERSION } from "../shared/game-version.js";
+import "tsx/esm";
+
+const { GAME_VERSION } = await import("../shared/game-version.js");
 const plan = { kind: "hotfix", baseMain: "a".repeat(40), sourceDev: "b".repeat(40), commits: ["c".repeat(40)], scope: "full", evaluation: "隔离环境完成双端评估" };
 assert.equal(release.version, GAME_VERSION);
 validatePromotion(plan, release, release);

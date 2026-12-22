@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import WebSocket from "ws";
-import { MatchSimulation } from "../shared/game-core.js";
 import { freezePlainData } from "../shared/data/plain-data.js";
 import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
 import {
@@ -17,15 +15,17 @@ import {
   defaultTeamSpawns,
 } from "../shared/game/runtime/match-topology.js";
 import { createStatePatch } from "../shared/network-patch.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import {
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const {
   createBattleView,
   validateBattleStateSchema,
-} from "../src/battle/battle-view.js";
-import { interpolateBattleState } from "../src/battle/state-interpolation.js";
+} = await import("../src/battle/battle-view.js");
+const { interpolateBattleState } = await import("../src/battle/state-interpolation.js");
 
 // 自建回环 Vite 服务，API 与 WebSocket 均由本地夹具接管，不访问任何远程服务或真实身份/统计存储。
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const screenshotDir = process.env.MULTIFLEET_SCREENSHOT_DIR || "";
 
 function buildSimulationState(formatId, battleMode, fleets, tickCount = 6) {
@@ -142,7 +142,7 @@ if (screenshotDir) {
   await mkdir(screenshotDir, { recursive: true });
 }
 const vite = await createServer({
-  root,
+  root: testClientRoot,
   logLevel: "silent",
   server: { host: "127.0.0.1", port: 0 },
 });
@@ -1053,8 +1053,7 @@ try {
       const port = probe.address().port;
       await new Promise((done) => probe.close(done));
 
-      service = spawn(process.execPath, ["server/server.js"], {
-        cwd: root,
+      service = spawnTestServer({
         env: {
           PATH: process.env.PATH,
           PORT: String(port),

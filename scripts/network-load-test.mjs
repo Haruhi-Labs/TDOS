@@ -1,12 +1,15 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
+import { spawnTestServer } from "./fixtures/game-server.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { cpus, arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { applyStatePatch } from "../shared/network-patch.js";
-import { getRoomFormat, ROOM_FORMAT_IDS, SUPPORTED_STATE_SCHEMAS } from "../shared/protocol/room-formats.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
+import "tsx/esm";
+
+const { getRoomFormat, ROOM_FORMAT_IDS, SUPPORTED_STATE_SCHEMAS } = await import("../shared/protocol/room-formats.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 const execFileAsync = promisify(execFile);
 
@@ -478,8 +481,7 @@ async function runSingleScenario({
         delete serverEnv.GAME_AUTH_PUBLIC_KEY;
         delete serverEnv.STATS_HASH_SALT;
       }
-      localServer = spawn(process.execPath, ["server/server.js"], {
-        cwd: process.cwd(),
+      localServer = spawnTestServer({
         env: serverEnv,
         stdio: ["ignore", "pipe", "pipe"],
       });

@@ -56,7 +56,7 @@ def check(results, rejects):
 def digest_code(*, portable=False):
     digest = hashlib.sha256()
     paths = [BASE/f"{key}.mjs" for key in ("controller","arena","worker","orders","sensing","network","runtime","formation")]
-    paths.extend((BASE.parent.parent/"shared").rglob("*.js"))
+    paths.extend((BASE.parent.parent/"shared").rglob("*.[jt]s"))
     for path in sorted(paths):
         relative = path.relative_to(BASE.parent.parent).as_posix()
         # 原始赛程仍核对完整目录。可移植报告剔除仅本机存在且未导入的旧模拟器副本。

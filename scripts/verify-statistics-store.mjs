@@ -1,12 +1,14 @@
-import { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } from "../shared/statistics-version.js";
-import { GAME_VERSION } from "../shared/game-version.js";
-import { buildServerMatchStatisticsRecord, buildSoloStatisticsRecord } from "../server/statistics-records.js";
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStatisticsStore } from "../server/statistics-store.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } = await import("../shared/statistics-version.js");
+const { GAME_VERSION } = await import("../shared/game-version.js");
+const { buildServerMatchStatisticsRecord, buildSoloStatisticsRecord } = await import("../server/statistics-records.js");
+const { createStatisticsStore } = await import("../server/statistics-store.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const dataDir = await mkdtemp(join(tmpdir(), "haruhi-statistics-"));
 let time = Date.UTC(2026, 7, 13, 12, 0, 0);

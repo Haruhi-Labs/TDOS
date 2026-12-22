@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MatchSimulation } from "../shared/game/runtime/match-simulation.js";
 import { AI_DIFFICULTY_IDS, aiHandicapFor, isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
-import { selectedModel } from "../shared/game/ai/policy/fleet/selected.js";
-import { formats, scenario } from "../training/fleet/arena.mjs";
-import { createExperiment } from "../training/fleet/runtime.mjs";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game/runtime/match-simulation.js");
+const { selectedModel } = await import("../shared/game/ai/policy/fleet/selected.js");
+const { formats, scenario } = await import("../training/fleet/arena.mjs");
+const { createExperiment } = await import("../training/fleet/runtime.mjs");
 
 const read = name => JSON.parse(readFileSync(new URL("../training/fleet/" + name, import.meta.url), "utf8"));
 const actor = { ...read("actor.json"), formation: read("formation-neutral.json") };

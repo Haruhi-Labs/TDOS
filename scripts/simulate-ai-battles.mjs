@@ -1,13 +1,15 @@
-import { HistoricalRuleSimulation } from "./core-tests/rule-simulation.mjs";
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
 import { observeEnemyEntity } from "../shared/game/ai/bridge/observation.js";
 import { unlockSupport } from "../shared/game/characters/haruhi/support.js";
-import {
+import "tsx/esm";
+
+const { HistoricalRuleSimulation } = await import("./core-tests/rule-simulation.mjs");
+const {
   CHARACTER_ORDER,
   TICK_DT,
   __resetEntityIds,
   distance,
-} from "../shared/game-core.js";
+} = await import("../shared/game-core.js");
 
 const MATCH_LIMIT_SECONDS = 240;
 const MIRRORED_ROUNDS = 2;

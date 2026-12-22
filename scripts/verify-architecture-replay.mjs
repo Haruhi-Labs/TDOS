@@ -12,8 +12,9 @@ const script = fileURLToPath(import.meta.url);
 
 // 两个版本使用相同场景和随机序列，分别在独立进程中执行，避免全局状态相互影响。
 async function replay(corePath) {
-  const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
   const current = resolve(corePath) === resolve(root, "shared/game-core.js");
+  if (current) await import("tsx/esm");
+  const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
   const results = [];
   const roster = [...new Set([...CHARACTER_ORDER, "bunny_haruhi"])];
   const originalRandom = Math.random;

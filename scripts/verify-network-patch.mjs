@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import {
-  MatchSimulation,
-  TICK_DT,
-} from "../shared/game-core.js";
-import {
   applyStatePatch,
   createStatePatch,
   quantizeNetworkState,
 } from "../shared/network-patch.js";
+import "tsx/esm";
+
+const {
+  MatchSimulation,
+  TICK_DT,
+} = await import("../shared/game-core.js");
 
 function jsonRoundTrip(value) {
   return JSON.parse(JSON.stringify(value));

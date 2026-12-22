@@ -1,11 +1,13 @@
-import { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } from "../shared/statistics-version.js";
-import { GAME_VERSION } from "../shared/game-version.js";
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { WebSocketServer } from "ws";
+import "tsx/esm";
+
+const { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } = await import("../shared/statistics-version.js");
+const { GAME_VERSION } = await import("../shared/game-version.js");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [major, minor] = GAME_VERSION.slice(1).split(".").map(Number);

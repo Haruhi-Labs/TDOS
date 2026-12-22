@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "tsx/esm";
 
 const contracts = new Map([
   ["../shared/game/characters/haruhi/flagship.js", [

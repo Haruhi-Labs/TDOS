@@ -1,4 +1,3 @@
-import { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS } from "../shared/game-version.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -6,9 +5,12 @@ import { fileURLToPath } from "node:url";
 import {
   CHANGELOG_BY_LOCALE,
 } from "../src/changelog/entries.js";
-import { CURRENT_RELEASE_ID, CURRENT_VERSION_LABEL } from "../src/changelog/meta.js";
 import { EN_MESSAGES } from "../src/i18n/messages-en.js";
 import { JA_MESSAGES } from "../src/i18n/messages-ja.js";
+import "tsx/esm";
+
+const { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS } = await import("../shared/game-version.js");
+const { CURRENT_RELEASE_ID, CURRENT_VERSION_LABEL } = await import("../src/changelog/meta.js");
 
 const locales = ["zh", "ja", "en"];
 const referenceIds = CHANGELOG_BY_LOCALE.zh.map((release) => release.id);

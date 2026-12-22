@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { preview, loadActor } from "./preview.mjs";
-import { infer } from "./network.mjs";
-import { formationDecision } from "./formation.mjs";
-import { battle, formats } from "./arena.mjs";
+import "tsx/esm";
+
+const { preview, loadActor } = await import("./preview.mjs");
+const { infer } = await import("./network.mjs");
+const { formationDecision } = await import("./formation.mjs");
+const { battle, formats } = await import("./arena.mjs");
 
 const path = process.argv[2];
 const actor = loadActor(path,process.argv[3]);

@@ -1,11 +1,13 @@
-import { GAME_VERSION } from "../shared/game-version.js";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer } from "./fixtures/game-server.mjs";
 import WebSocket from "ws";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
+import "tsx/esm";
+
+const { GAME_VERSION } = await import("../shared/game-version.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,8 +102,7 @@ class GuardClient {
 
 async function startServer() {
   serverOutput = "";
-  server = spawn(process.execPath, ["server/server.js"], {
-    cwd: process.cwd(),
+  server = spawnTestServer({
     env: {
       ...process.env,
       PORT: "0",

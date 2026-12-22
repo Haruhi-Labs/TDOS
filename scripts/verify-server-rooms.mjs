@@ -1,21 +1,23 @@
-import { Room } from "../server/room.js";
 function beginFixture(room) {
   room.begin({ createMatch: () => ({ phase: "running", winnerSeat: null }), countdownMs: 3000, now: () => 0 });
 }
 function runFixture(room) { beginFixture(room); room.startRunning(3000); }
 import assert from "node:assert/strict";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import {
+import { MAX_ACTIVE_ROOMS, MAX_STREAM_CAPACITY_UNITS } from "../server/config.js";
+import "tsx/esm";
+
+const { Room } = await import("../server/room.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const {
   MULTI_FLEET_STATE_SCHEMA,
   ROOM_FORMATS,
   ROOM_FORMAT_IDS,
   evaluateRoomFormatCapability,
   resolveRequestedRoomFormat,
-} from "../shared/protocol/room-formats.js";
-import { DEFAULT_TEAM_LOADOUT, cloneLoadout } from "../shared/game-core.js";
-import { createRoomLifecycle } from "../server/room-lifecycle.js";
-import { MAX_ACTIVE_ROOMS, MAX_STREAM_CAPACITY_UNITS } from "../server/config.js";
-import { createRoomRegistry } from "../server/room-registry.js";
+} = await import("../shared/protocol/room-formats.js");
+const { DEFAULT_TEAM_LOADOUT, cloneLoadout } = await import("../shared/game-core.js");
+const { createRoomLifecycle } = await import("../server/room-lifecycle.js");
+const { createRoomRegistry } = await import("../server/room-registry.js");
 
 function createPlayer(id, name = id, options = {}) {
   return {

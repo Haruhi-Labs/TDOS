@@ -1,8 +1,10 @@
 // 以相同策略接管所有席位，在每种合法规模逐个启动全部编队，检查实际指令是否合法。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pool, formats, scenario, splits } from "./arena.mjs";
-import { createExperiment } from "./runtime.mjs";
+import "tsx/esm";
+
+const { pool, formats, scenario, splits } = await import("./arena.mjs");
+const { createExperiment } = await import("./runtime.mjs");
 
 const actor = JSON.parse(readFileSync(process.argv[2] || new URL("actor.json",import.meta.url),"utf8"));
 for (const format of formats) {

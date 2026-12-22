@@ -1,31 +1,33 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer } from "./fixtures/game-server.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import {
+import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
+import { createMatchRuntime } from "../server/match-runtime.js";
+import { beginRoomMatch } from "../server/room-state.js";
+import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "../server/config.js";
+import "tsx/esm";
+
+const {
   DEFAULT_TEAM_LOADOUT,
   DEFAULT_WORLD_SIZE,
   MatchSimulation,
-} from "../shared/game-core.js";
-import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
-import {
+} = await import("../shared/game-core.js");
+const {
   MULTI_FLEET_STATE_SCHEMA,
   ROOM_FORMAT_IDS,
   ROOM_FORMATS,
   SUPPORTED_STATE_SCHEMAS,
-} from "../shared/protocol/room-formats.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import { GAME_VERSION } from "../shared/game-version.js";
-import { Room } from "../server/room.js";
-import { createRoomRegistry } from "../server/room-registry.js";
-import { createRoomLifecycle } from "../server/room-lifecycle.js";
-import { createMatchRuntime } from "../server/match-runtime.js";
-import { beginRoomMatch } from "../server/room-state.js";
-import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "../server/config.js";
-import { buildServerMatchStatisticsRecord } from "../server/statistics-records.js";
-import { createStatisticsStore } from "../server/statistics-store.js";
+} = await import("../shared/protocol/room-formats.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const { GAME_VERSION } = await import("../shared/game-version.js");
+const { Room } = await import("../server/room.js");
+const { createRoomRegistry } = await import("../server/room-registry.js");
+const { createRoomLifecycle } = await import("../server/room-lifecycle.js");
+const { buildServerMatchStatisticsRecord } = await import("../server/statistics-records.js");
+const { createStatisticsStore } = await import("../server/statistics-store.js");
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -129,8 +131,7 @@ class WsClient {
 
 async function startLoopbackServer({ maxActiveAiSeats = 12, countdownMs = 150 } = {}) {
   const statsDir = await mkdtemp(join(tmpdir(), "haruhi-ai-fill-server-"));
-  const child = spawn(process.execPath, ["server/server.js"], {
-    cwd: process.cwd(),
+  const child = spawnTestServer({
     env: {
       ...process.env,
       PORT: "0",

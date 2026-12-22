@@ -1,8 +1,10 @@
-import { validateFormation } from "./formation.mjs";
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
-import { battle } from "./arena.mjs";
-import { validateModel } from "./runtime.mjs";
+import "tsx/esm";
+
+const { validateFormation } = await import("./formation.mjs");
+const { battle } = await import("./arena.mjs");
+const { validateModel } = await import("./runtime.mjs");
 const cache = new Map();
 function load(file, role) {
   if (!cache.has(file)) {

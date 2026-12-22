@@ -2,8 +2,10 @@
 import { createServer } from "vite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { validateModel } from "./runtime.mjs";
-import { selectedModel } from "../../shared/game/ai/policy/fleet/selected.js";
+import "tsx/esm";
+
+const { validateModel } = await import("./runtime.mjs");
+const { selectedModel } = await import("../../shared/game/ai/policy/fleet/selected.js");
 
 const local = import.meta.dirname;
 const root = resolve(local,"../..");

@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import {
+import { localThrottleForShip } from "../src/battle/throttle.js";
+import "tsx/esm";
+
+const {
   MATCH_ACTION_TYPES,
   isMatchAction,
   matchActions,
   validateMatchAction,
-} from "../shared/protocol/match-actions.js";
-import {
+} = await import("../shared/protocol/match-actions.js");
+const {
   createLocalBattleActionTransport,
   createRemoteBattleActionTransport,
-} from "../src/battle/action-transport.js";
-import { localThrottleForShip } from "../src/battle/throttle.js";
-import { MatchSimulation } from "../shared/game-core.js";
+} = await import("../src/battle/action-transport.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const actions = [
   matchActions.setRoute({ shipKey: "main", endX: 300, endY: 400, throttle: 1 }),

@@ -1,10 +1,12 @@
 // 固定对手、队友、出生席和种子，仅替换受测舰队阵容，直接读取第一帧三种动作的概率。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MatchSimulation } from "../../shared/game-core.js";
-import { formats, pool, scenario } from "./arena.mjs";
-import { adapter, validateModel } from "./runtime.mjs";
-import { controller } from "./controller.mjs";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../../shared/game-core.js");
+const { formats, pool, scenario } = await import("./arena.mjs");
+const { adapter, validateModel } = await import("./runtime.mjs");
+const { controller } = await import("./controller.mjs");
 
 const actor = JSON.parse(readFileSync(new URL("actor.json",import.meta.url)));
 const heads = process.argv.slice(2).map(file=>JSON.parse(readFileSync(file)));

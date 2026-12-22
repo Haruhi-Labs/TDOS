@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   evaluateRulesetCompatibility,
   RULESET_VERSION,
-} from "../shared/protocol/ruleset-version.js";
+} = await import("../shared/protocol/ruleset-version.js");
 
 assert.match(RULESET_VERSION, /^ruleset-\d{8}-\d{2}$/, "规则版本必须使用可审计的日期序号格式");
 

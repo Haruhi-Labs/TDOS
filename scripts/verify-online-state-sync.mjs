@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { createOnlineStateSync } from "../src/online/state-sync.js";
+import "tsx/esm";
+
+const { createOnlineStateSync } = await import("../src/online/state-sync.js");
 
 function ship(id, x, overrides = {}) {
   return {

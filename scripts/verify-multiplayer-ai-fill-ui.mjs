@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { WebSocketServer } from "ws";
-import { DEFAULT_WORLD_SIZE, MatchSimulation } from "../shared/game-core.js";
 import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
 import { defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import { SUPPORTED_STATE_SCHEMAS } from "../shared/protocol/room-formats.js";
+import "tsx/esm";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { DEFAULT_WORLD_SIZE, MatchSimulation } = await import("../shared/game-core.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const { SUPPORTED_STATE_SCHEMAS } = await import("../shared/protocol/room-formats.js");
+
 
 function delay(ms) {
   return new Promise((done) => setTimeout(done, ms));
@@ -43,8 +43,7 @@ async function startIsolatedServer(envOverrides = {}) {
   const port = await allocatePort();
   const dataDir = await mkdtemp(join(tmpdir(), "haruhi-ai-fill-ui-"));
   let output = "";
-  const service = spawn(process.execPath, ["server/server.js"], {
-    cwd: root,
+  const service = spawnTestServer({
     env: {
       PATH: process.env.PATH,
       PORT: String(port),
@@ -257,7 +256,7 @@ try {
   delete process.env.VITE_BASE;
   const vitePort = await allocatePort();
   vite = await createServer({
-    root,
+    root: testClientRoot,
     configFile: false,
     envFile: false,
     base: "/",

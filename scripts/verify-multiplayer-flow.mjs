@@ -1,23 +1,23 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import WebSocket from "ws";
-import { DEFAULT_WORLD_SIZE, MatchSimulation } from "../shared/game-core.js";
 import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
 import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
 import { applyStatePatch } from "../shared/network-patch.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import { ROOM_FORMAT_IDS, SUPPORTED_STATE_SCHEMAS } from "../shared/protocol/room-formats.js";
+import "tsx/esm";
+
+const { DEFAULT_WORLD_SIZE, MatchSimulation } = await import("../shared/game-core.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
+const { ROOM_FORMAT_IDS, SUPPORTED_STATE_SCHEMAS } = await import("../shared/protocol/room-formats.js");
 
 // 多人建房与页面消费校验：自启本地回环服务端与 Vite，使用临时统计目录与游客夹具。
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const screenshotDir = process.env.MULTIPLAYER_FLOW_SCREENSHOT_DIR || "";
 
 function delay(ms) {
@@ -46,8 +46,7 @@ async function startIsolatedServer(envOverrides = {}) {
   const port = await allocatePort();
   const dataDir = await mkdtemp(join(tmpdir(), "haruhi-multiplayer-flow-"));
   let output = "";
-  const service = spawn(process.execPath, ["server/server.js"], {
-    cwd: root,
+  const service = spawnTestServer({
     env: {
       PATH: process.env.PATH,
       PORT: String(port),
@@ -273,7 +272,7 @@ if (screenshotDir) {
 
 const server = await startIsolatedServer();
 const vite = await createServer({
-  root,
+  root: testClientRoot,
   logLevel: "silent",
   server: { host: "127.0.0.1", port: 0 },
 });

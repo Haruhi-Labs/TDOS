@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createServer as createNetServer } from "node:net";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import WebSocket from "ws";
-import { matchActions } from "../shared/protocol/match-actions.js";
-import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
+import "tsx/esm";
+
+const { matchActions } = await import("../shared/protocol/match-actions.js");
+const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
 // 自建回环服务和临时统计目录，身份接口使用游客夹具，不访问现有联机服务。
 const dataDir = await mkdtemp(join(tmpdir(), "haruhi-spectator-"));
@@ -105,8 +107,7 @@ try {
   await once(portProbe, "listening");
   const port = portProbe.address().port;
   await new Promise((done) => portProbe.close(done));
-  service = spawn(process.execPath, ["server/server.js"], {
-    cwd: resolve(import.meta.dirname, ".."),
+  service = spawnTestServer({
     env: { PATH: process.env.PATH, PORT: String(port), STATS_DATA_DIR: dataDir, NETWORK_METRICS_INTERVAL_MS: "60000" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -127,7 +128,7 @@ try {
   guest.send({ type: "join_room", roomId: waiting.room.roomId });
   await host.waitFor((message) => message.type === "room_state" && message.room?.status === "running");
 
-  vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+  vite = await createServer({ root: testClientRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
   await vite.listen();
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1440, height: 900 } } } : {}) });

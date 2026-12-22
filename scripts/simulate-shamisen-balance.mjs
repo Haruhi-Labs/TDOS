@@ -1,10 +1,12 @@
-import {
+import "tsx/esm";
+
+const {
   CHARACTER_DEFS,
   CHARACTER_ORDER,
   MatchSimulation,
   TICK_DT,
   __resetEntityIds,
-} from "../shared/game-core.js";
+} = await import("../shared/game-core.js");
 
 const MATCH_LIMIT_SECONDS = 210;
 const SCENARIOS_PER_CHARACTER = Math.max(4, Number(process.env.SHAMISEN_BALANCE_SCENARIOS) || 8);

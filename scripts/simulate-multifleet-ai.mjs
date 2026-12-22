@@ -1,10 +1,12 @@
-import { HistoricalRuleSimulation } from "./core-tests/rule-simulation.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { TICK_DT, __resetEntityIds } from "../shared/game-core.js";
 import { MULTI_FLEET_OBSERVATION_SCHEMA } from "../shared/game/ai/bridge/observation.js";
 import { isNonContactPrior } from "../shared/game/ai/policy/algorithms/evaluation.js";
-import { MAX_SIMULATION_SECONDS, SCENARIOS } from "./fixtures/multifleet-scenarios.mjs";
+import "tsx/esm";
+
+const { HistoricalRuleSimulation } = await import("./core-tests/rule-simulation.mjs");
+const { TICK_DT, __resetEntityIds } = await import("../shared/game-core.js");
+const { MAX_SIMULATION_SECONDS, SCENARIOS } = await import("./fixtures/multifleet-scenarios.mjs");
 
 function digestTick(simulation, aiSeats) {
   const hash = createHash("sha256");

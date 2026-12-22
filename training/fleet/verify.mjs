@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../../shared/game-core.js";
-import { battle, formats, splits, pool, scenario } from "./arena.mjs";
-import { adapter } from "./runtime.mjs";
 import { perceive, encode } from "./sensing.mjs";
 import { readFileSync } from "node:fs";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../../shared/game-core.js");
+const { battle, formats, splits, pool, scenario } = await import("./arena.mjs");
+const { adapter } = await import("./runtime.mjs");
 
 const models = process.argv[2] ? {actor:JSON.parse(readFileSync(process.argv[2],"utf8"))} : {};
 assert.equal(pool.length,504);

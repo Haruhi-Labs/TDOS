@@ -1,4 +1,3 @@
-import { installBalanceScenario, observeHullTransactions } from "./core-tests/balance-scenario-driver.mjs";
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
 // 离线验收：只在内存模拟和本地缓存目录输出，不连接游戏、身份或统计服务。
 import assert from "node:assert/strict";
@@ -9,9 +8,12 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { withSeededRandom } from "./core-tests/helpers.mjs";
 import { BUNNY_HARUHI_CONFIG as C } from "../shared/game/characters/bunny-haruhi/config.js";
 import { DAMAGE_KIND } from "../shared/game/rules/damage.js";
+import "tsx/esm";
+
+const { installBalanceScenario, observeHullTransactions } = await import("./core-tests/balance-scenario-driver.mjs");
+const { withSeededRandom } = await import("./core-tests/helpers.mjs");
 
 const root = resolve(import.meta.dirname, "..");
 // 可指定隔离的验收输出目录，避免局部复测覆盖已归档证据。

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Worker, isMainThread, workerData, parentPort } from "node:worker_threads";
-import { MatchSimulation } from "../../shared/game-core.js";
-import { scenario } from "./arena.mjs";
-import { createExperiment } from "./runtime.mjs";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../../shared/game-core.js");
+const { scenario } = await import("./arena.mjs");
+const { createExperiment } = await import("./runtime.mjs");
 
 if (isMainThread) {
   const [, , model, league] = process.argv;

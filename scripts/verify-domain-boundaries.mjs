@@ -1,13 +1,15 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
-import "./verify-attribute-facts.mjs";
-import "./verify-ship-state-ownership.mjs";
 import { setScenarioField, assignScenario } from './core-tests/ship-fixture.mjs';
-import "./verify-ai-search-ownership.mjs";
-import "./verify-ai-observation-ownership.mjs";
 import { convertZoneSupport } from "../shared/game/characters/interactions/support-conversion.js";
 import { sampleVisibility } from "./core-tests/visibility-fixture.mjs";
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+await import("./verify-attribute-facts.mjs");
+await import("./verify-ship-state-ownership.mjs");
+await import("./verify-ai-search-ownership.mjs");
+await import("./verify-ai-observation-ownership.mjs");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const match = new ScenarioSimulation({ mode: "pvp", seed: 741 });
 const left = match.teamA.ships.main;

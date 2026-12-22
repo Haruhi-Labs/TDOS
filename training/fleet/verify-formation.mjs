@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { battle, formats, scenario } from "./arena.mjs";
-import { adapter, createExperiment, validateModel } from "./runtime.mjs";
-import { chooseFormation, formationDecision } from "./formation.mjs";
 import { perceive } from "./sensing.mjs";
 import { createSeededRng } from "../../shared/game/foundation/rng.js";
+import "tsx/esm";
+
+const { battle, formats, scenario } = await import("./arena.mjs");
+const { adapter, createExperiment, validateModel } = await import("./runtime.mjs");
+const { chooseFormation, formationDecision } = await import("./formation.mjs");
 
 const actor = JSON.parse(readFileSync(new URL("actor.json",import.meta.url)));
 const formation = JSON.parse(readFileSync(process.argv[2] || new URL("formation-neutral.json",import.meta.url)));

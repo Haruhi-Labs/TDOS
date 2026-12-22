@@ -1,4 +1,3 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
 import { selectShamisenHuntTarget } from "../shared/game/characters/shamisen/hunt.js";
 import { unlockSupport } from "../shared/game/characters/haruhi/support.js";
@@ -14,7 +13,10 @@ import { applyHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero
 import { advanceStatusEffects, interpolateStatusEffects } from "../src/battle/status-effect-timing.js";
 import { EN_MESSAGES } from "../src/i18n/messages-en.js";
 import { JA_MESSAGES } from "../src/i18n/messages-ja.js";
-import { createBunnyViewFixture } from "./fixtures/bunny-haruhi-view.mjs";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+const { createBunnyViewFixture } = await import("./fixtures/bunny-haruhi-view.mjs");
 
 const examples = new Map();
 const collect = (ship) => { const effects = serializeShipStatusEffects(ship); for (const effect of effects) examples.set(effect.id, effect); return effects; };

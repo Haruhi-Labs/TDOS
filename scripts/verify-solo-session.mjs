@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { createSoloSession } from "../src/solo/session.js";
 import { TICK_DT } from "../shared/game/foundation/constants.js";
-import { matchActions } from "../shared/protocol/match-actions.js";
+import "tsx/esm";
+
+const { createSoloSession } = await import("../src/solo/session.js");
+const { matchActions } = await import("../shared/protocol/match-actions.js");
 
 const ticks = (state) => Math.round(state.elapsed / TICK_DT);
 const session = createSoloSession();

@@ -13,6 +13,7 @@ const options = { mode: "ai", seed: 714931, aiDifficulty: "master" };
 async function measure(moduleRoot, current) {
   let advance;
   if (current) {
+    await import("tsx/esm");
     const { createSoloSession } = await import(pathToFileURL(join(moduleRoot, "src/solo/session.js")));
     const session = createSoloSession();
     session.reset(options, 0);
