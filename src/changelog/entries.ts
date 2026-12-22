@@ -1,15 +1,31 @@
+import type { GameVersion } from "../../shared/game-version.js";
+import type { Locale } from "../i18n.js";
+
+type ChangeItem = Readonly<{ id: string; title?: string }> & (
+  | Readonly<{ text: string; body?: never }>
+  | Readonly<{ title: string; body: string; text?: never }>
+);
+export type ChangeGroup = Readonly<{ id: string; title?: string; items: readonly ChangeItem[] }>;
+export type ReleaseEntry = Readonly<{
+  id: GameVersion;
+  version: GameVersion;
+  date: string;
+  title: string;
+  groups: readonly ChangeGroup[];
+}>;
+
 // 更新日志内容与展示层分离：新增版本时按相同 id 同步补齐 zh / ja / en，页面无需改动。
 // 只有用户明确要求时才可新增日志；用户提供的中文正文必须逐字录入，不得润色、概括或补写。
 // 允许整理分类、小标题及必要的等义翻译，但翻译不得增删信息或引入尚未发布的内容。
 
-function deepFreeze(value) {
+function deepFreeze<Value>(value: Value): Value {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
   Object.freeze(value);
   for (const child of Object.values(value)) deepFreeze(child);
   return value;
 }
 
-export const CHANGELOG_BY_LOCALE = deepFreeze({
+export const CHANGELOG_BY_LOCALE = deepFreeze<Readonly<Record<Locale, readonly ReleaseEntry[]>>>({
   zh: [
     {
       "id": "v0.4",
@@ -843,6 +859,6 @@ export const CHANGELOG_BY_LOCALE = deepFreeze({
   ],
 });
 
-export function getChangelogEntries(locale = "zh") {
+export function getChangelogEntries(locale: Locale = "zh") {
   return CHANGELOG_BY_LOCALE[locale] || CHANGELOG_BY_LOCALE.zh;
 }

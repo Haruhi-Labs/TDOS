@@ -4,29 +4,40 @@
 // 传入 AbortSignal，abort 时自动停止 rAF 并移除 resize 监听。
 // ═══════════════════════════════════════════════════════════════
 
-export function startStarfield(canvas, signal, options = {}) {
+interface Star {
+  x: number;
+  y: number;
+  r: number;
+  drift: number;
+  tw: number;
+  gold: boolean;
+}
+
+export function startStarfield(
+  canvas: HTMLCanvasElement | null, signal?: AbortSignal, options: { density?: number } = {},
+) {
   if (!canvas) return;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d")!;
   const density = options.density || 26000; // 数值越小星越密
   let raf = 0;
   let w = 0;
   let h = 0;
-  let stars = [];
+  let stars: Star[] = [];
 
   function resize() {
-    const cw = canvas.clientWidth;
-    const ch = canvas.clientHeight;
+    const cw = canvas!.clientWidth;
+    const ch = canvas!.clientHeight;
     if (cw <= 0 || ch <= 0) {
       if (w > 1 || h > 1 || stars.length > 0) {
-        w = canvas.width = 1;
-        h = canvas.height = 1;
+        w = canvas!.width = 1;
+        h = canvas!.height = 1;
         stars = [];
       }
       return;
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    w = canvas.width = Math.max(1, Math.round(cw * dpr));
-    h = canvas.height = Math.max(1, Math.round(ch * dpr));
+    w = canvas!.width = Math.max(1, Math.round(cw * dpr));
+    h = canvas!.height = Math.max(1, Math.round(ch * dpr));
     const count = Math.round((cw * ch) / density);
     stars = Array.from({ length: count }, () => ({
       x: Math.random() * w,
@@ -42,11 +53,11 @@ export function startStarfield(canvas, signal, options = {}) {
 
   let t = 0;
   function frame() {
-    if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) {
+    if (canvas!.clientWidth <= 0 || canvas!.clientHeight <= 0) {
       // 大厅切入对战隐藏后释放离屏缓冲并跳过绘制，避免高分屏后台空转。
       if (w > 1 || h > 1 || stars.length > 0) {
-        w = canvas.width = 1;
-        h = canvas.height = 1;
+        w = canvas!.width = 1;
+        h = canvas!.height = 1;
         stars = [];
       }
       raf = requestAnimationFrame(frame);

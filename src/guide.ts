@@ -33,7 +33,7 @@ const SECTIONS = [
   },
 ];
 
-const KEYS_DESKTOP = [
+const KEYS_DESKTOP: [string, string][] = [
   ["右键单击战场", "设航线落点"],
   ["左键拖 控制点 / 端点", "调弯度 / 改落点"],
   ["左键单击空白", "选战区"],
@@ -42,7 +42,7 @@ const KEYS_DESKTOP = [
   ["X / Z", "侦察 / 自动侦察"],
   ["滚轮", "缩放镜头"],
 ];
-const KEYS_MOBILE = [
+const KEYS_MOBILE: [string, string][] = [
   ["点战场", "给选中舰下航线"],
   ["点己方舰船", "切换控制的舰"],
   ["点右上小地图", "选战区 / 移镜头"],
@@ -51,7 +51,7 @@ const KEYS_MOBILE = [
   ["分离1 / 分离2", "分离副一 / 副二"],
 ];
 
-function buildHTML(itemClass, keyClass) {
+function buildHTML(itemClass: string, keyClass: string) {
   const quickstart = QUICKSTART.map((s, i) => `<li><span class="qs-no">${i + 1}</span><span>${t(s)}</span></li>`).join("");
   const sections = SECTIONS.map((s) => `<div class="${itemClass}"><h3>${t(s.title)}</h3><p>${t(s.body)}</p></div>`).join("");
   const keys = (isMobile() ? KEYS_MOBILE : KEYS_DESKTOP)
@@ -114,9 +114,9 @@ function mobileTemplate() {
   `;
 }
 
-export function mount(root) {
+export function mount(root: HTMLElement) {
   root.innerHTML = isMobile() ? mobileTemplate() : template();
   const ac = new AbortController();
-  startStarfield(root.querySelector(".page-stars"), ac.signal);
+  startStarfield(root.querySelector<HTMLCanvasElement>(".page-stars"), ac.signal);
   return () => ac.abort();
 }

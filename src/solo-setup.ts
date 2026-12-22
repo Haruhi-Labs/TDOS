@@ -1,17 +1,26 @@
-import { getFaction, setDifficulty } from "./profile.js";
+import { getFaction, setDifficulty, type Difficulty } from "./profile.js";
 import { startStarfield } from "./starfield.js";
 import { startMenuHero } from "./menu-hero.js";
 import { isMobile } from "./mobile.js";
 import { t } from "./i18n.js";
+
+type MenuItem = { no: string; label: string; sub: string };
+type SetupStep = "campaign" | "difficulty";
+type Direction = "forward" | "back";
+type SetupOptions = {
+  onStandard: (difficulty: Difficulty) => void;
+  onTutorial: () => void;
+  onHome: () => void;
+};
 
 const DIFFICULTIES = [
   { key: "easy", no: "I", label: "简单", sub: "敌方数值 ×0.8 · 反应迟钝" },
   { key: "normal", no: "II", label: "普通", sub: "敌方数值 ×1.0 · 标准反应" },
   { key: "hard", no: "III", label: "困难", sub: "敌方数值 ×1.2 · 反应敏捷" },
   { key: "master", no: "IV", label: "极限", sub: "敌方数值 ×1.0 · 强化学习版AI" },
-];
+] satisfies (MenuItem & { key: Difficulty })[];
 
-function menuItem({ no, label, sub, action }) {
+function menuItem({ no, label, sub, action }: MenuItem & { action: "standard" | "tutorial" | `difficulty:${Difficulty}` }) {
   return `
     <button type="button" class="ts-item solo-flow-item" data-action="${action}">
       <span class="ts-item-no">${no}</span>
@@ -23,7 +32,7 @@ function menuItem({ no, label, sub, action }) {
     </button>`;
 }
 
-export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
+export function createSoloSetupFlow({ onStandard, onTutorial, onHome }: SetupOptions) {
   const controller = new AbortController();
   const faction = getFaction();
   const mobile = isMobile();
@@ -39,15 +48,15 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
   document.body.appendChild(screen);
   const battleView = document.getElementById("battleView");
   battleView?.setAttribute("inert", "");
-  startStarfield(screen.querySelector(".ts-bg"), controller.signal);
-  startMenuHero(screen.querySelector(".ts-hero-img"), {
+  startStarfield(screen.querySelector<HTMLCanvasElement>(".ts-bg")!, controller.signal);
+  startMenuHero(screen.querySelector<HTMLCanvasElement>(".ts-hero-img")!, {
     faction,
     signal: controller.signal,
     mobile,
   });
 
-  const panel = screen.querySelector(".solo-flow-panel");
-  let step = "campaign";
+  const panel = screen.querySelector<HTMLElement>(".solo-flow-panel")!;
+  let step: SetupStep = "campaign";
   let changing = false;
 
   function campaignHtml() {
@@ -79,7 +88,7 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
       <button type="button" class="solo-flow-back" data-action="campaign">‹ ${t("返回战役选择")}</button>`;
   }
 
-  function render(nextStep, direction = "forward", immediate = false, focusFirst = false) {
+  function render(nextStep: SetupStep, direction: Direction = "forward", immediate = false, focusFirst = false) {
     if (changing && !immediate) return;
     const update = () => {
       step = nextStep;
@@ -87,7 +96,7 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
       panel.className = `solo-flow-panel enter-${direction}`;
       requestAnimationFrame(() => panel.classList.add("ready"));
       if (focusFirst) {
-        panel.querySelector(".solo-flow-item")?.focus({ preventScroll: true });
+        panel.querySelector<HTMLElement>(".solo-flow-item")?.focus({ preventScroll: true });
       }
       changing = false;
     };
@@ -100,7 +109,7 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
     setTimeout(update, 230);
   }
 
-  function conceal(callback) {
+  function conceal(callback?: () => void) {
     screen.classList.add("concealed");
     battleView?.removeAttribute("inert");
     setTimeout(() => {
@@ -108,14 +117,14 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
     }, 320);
   }
 
-  function show(nextStep = step, direction = "back") {
+  function show(nextStep = step, direction: Direction = "back") {
     battleView?.setAttribute("inert", "");
     screen.classList.remove("concealed");
     render(nextStep, direction, step === nextStep && panel.childElementCount > 0);
   }
 
   screen.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-action]")?.dataset.action;
+    const action = (event.target as Element).closest<HTMLElement>("[data-action]")?.dataset.action;
     if (!action) return;
     const keyboardActivation = event.detail === 0;
     if (action === "standard") render("difficulty", "forward", false, keyboardActivation);
@@ -123,7 +132,7 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
     else if (action === "campaign") render("campaign", "back", false, keyboardActivation);
     else if (action === "home") onHome();
     else if (action.startsWith("difficulty:")) {
-      const difficulty = action.split(":")[1];
+      const difficulty = action.split(":")[1] as Difficulty;
       setDifficulty(difficulty);
       // 先同步挂载不透明的阵容选择层，再隐藏本层，避免两层切换间露出战场一帧。
       onStandard(difficulty);
@@ -135,8 +144,8 @@ export function createSoloSetupFlow({ onStandard, onTutorial, onHome }) {
     if (screen.classList.contains("concealed")) {
       return;
     }
-    const items = Array.from(panel.querySelectorAll(".solo-flow-item"));
-    const index = items.indexOf(document.activeElement);
+    const items = Array.from(panel.querySelectorAll<HTMLElement>(".solo-flow-item"));
+    const index = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const delta = event.key === "ArrowDown" ? 1 : -1;

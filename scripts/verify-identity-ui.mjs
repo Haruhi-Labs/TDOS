@@ -55,6 +55,29 @@ try {
   assert.equal(await accountPage.locator(".pv-account-copy").getAttribute("title"), null);
   await account.close();
 
+  const unavailable = await browser.newPage();
+  await unavailable.route("**/api/game/session", route => route.abort("internetdisconnected"));
+  await unavailable.goto(`${baseUrl}/profile`, { waitUntil: "networkidle" });
+  await unavailable.locator("#pvIdentityLogin").waitFor();
+  assert.equal(await unavailable.locator("#pvNickname").isEnabled(), true, "离线时仍能使用游客档案");
+  const timedOut = await unavailable.evaluate(async () => {
+    const { refreshGameIdentity, IDENTITY_CHANGE_EVENT } = await import("/src/identity.ts");
+    let requests = 0;
+    const changes = [];
+    window.addEventListener(IDENTITY_CHANGE_EVENT, event => changes.push(event.detail));
+    window.fetch = (_path, { signal }) => new Promise((_resolve, reject) => {
+      requests += 1;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    const pending = refreshGameIdentity({ force: true });
+    const merged = pending === refreshGameIdentity({ force: true });
+    const identity = await pending;
+    return { merged, identity, requests, changes };
+  });
+  const fallback = { ready: true, user: null };
+  assert.deepEqual(timedOut, { merged: true, identity: fallback, requests: 1, changes: [fallback] });
+  await unavailable.close();
+
   console.log("统一身份界面校验通过：游客可编辑、登录昵称锁定、移动布局与 32 字昵称均正常。");
 } finally {
   await browser.close();

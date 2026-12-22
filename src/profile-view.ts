@@ -1,3 +1,6 @@
+import type { PlayerProfile, Faction } from "./profile.js";
+import type { IdentityState } from "./identity.js";
+
 import { IS_TEST_BUILD } from "./deployment.js";
 // ═══════════════════════════════════════════════════════════════
 // 指挥官档案（路由 /profile）
@@ -16,7 +19,7 @@ import {
   refreshGameIdentity,
 } from "./identity.js";
 
-function accountPanel(identity) {
+function accountPanel(identity: IdentityState) {
   if (IS_TEST_BUILD) return `<section class="pv-identity"><p>${t("测试服使用游客身份")}</p></section>`;
   const user = identity.user;
   if (!user) {
@@ -48,7 +51,7 @@ function accountPanel(identity) {
 }
 
 // 移动端专属：满宽表单 + 大触控目标（复用同样的 #pvNickname / .pv-faction-btn 钩子，逻辑共享）
-function mobileTemplate(profile, identity) {
+function mobileTemplate(profile: PlayerProfile, identity: IdentityState) {
   const nickname = identity.user?.nickname || profile.nickname;
   const locked = identity.user ? " disabled aria-describedby=\"pvIdentityNote\"" : "";
   return `
@@ -79,7 +82,7 @@ function mobileTemplate(profile, identity) {
   `;
 }
 
-function template(profile, identity) {
+function template(profile: PlayerProfile, identity: IdentityState) {
   const nickname = identity.user?.nickname || profile.nickname;
   const locked = identity.user ? " disabled aria-describedby=\"pvIdentityNote\"" : "";
   return `
@@ -116,28 +119,28 @@ function template(profile, identity) {
   `;
 }
 
-function escapeAttr(value) {
+function escapeAttr(value: unknown) {
   return String(value || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-function escapeHtml(value) {
+function escapeHtml(value: unknown) {
   return escapeAttr(value).replace(/>/g, "&gt;");
 }
 
-function safeAvatar(value) {
+function safeAvatar(value: unknown) {
   return typeof value === "string" && /^\/uploads\/avatars\/[A-Za-z0-9._-]+\.webp$/.test(value);
 }
 
-export async function mount(root) {
+export async function mount(root: HTMLElement) {
   await refreshGameIdentity();
   const identity = getGameIdentity();
   root.innerHTML = (isMobile() ? mobileTemplate : template)(getProfile(), identity);
   const ac = new AbortController();
   const { signal } = ac;
-  startStarfield(root.querySelector(".page-stars"), signal);
+  startStarfield(root.querySelector<HTMLCanvasElement>(".page-stars")!, signal);
 
-  const input = root.querySelector("#pvNickname");
-  const factionBtns = Array.from(root.querySelectorAll(".pv-faction-btn"));
+  const input = root.querySelector<HTMLInputElement>("#pvNickname")!;
+  const factionBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".pv-faction-btn"));
 
   function renderFaction() {
     const faction = getFaction();
@@ -159,10 +162,10 @@ export async function mount(root) {
   root.querySelector("#pvIdentityLogin")?.addEventListener(
     "click",
     (event) => {
-      event.currentTarget.disabled = true;
+      (event.currentTarget as HTMLButtonElement).disabled = true;
       beginGameIdentityLogin().catch((error) => {
-        event.currentTarget.disabled = false;
-        event.currentTarget.textContent = error?.message || t("无法发起登录");
+        (event.currentTarget as HTMLButtonElement).disabled = false;
+        (event.currentTarget as HTMLButtonElement).textContent = error?.message || t("无法发起登录");
       });
     },
     { signal },
@@ -170,7 +173,7 @@ export async function mount(root) {
   root.querySelector("#pvIdentityLogout")?.addEventListener(
     "click",
     async (event) => {
-      event.currentTarget.disabled = true;
+      (event.currentTarget as HTMLButtonElement).disabled = true;
       await logoutGameIdentity().catch(() => {});
       window.location.reload();
     },
@@ -181,7 +184,7 @@ export async function mount(root) {
     btn.addEventListener(
       "click",
       () => {
-        setFaction(btn.dataset.color);
+        setFaction(btn.dataset.color as Faction);
         renderFaction();
       },
       { signal },

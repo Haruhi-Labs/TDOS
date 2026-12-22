@@ -18,7 +18,7 @@ try {
   assert.equal(await page.locator('#pvIdentityLogin').count(), 0);
   assert.notEqual(await page.locator('#pvNickname').inputValue(), '正式身份不应被读取');
   const results = await page.evaluate(async () => {
-    const identity = await import('/test-game/src/identity.js');
+    const identity = await import('/test-game/src/identity.ts');
     const connections = await import('/test-game/src/online/connection-target.js');
     await identity.refreshGameIdentity({ force: true });
     await identity.logoutGameIdentity();

@@ -19,21 +19,23 @@ function template() {
   `;
 }
 
-export async function mount(root, { navigate }) {
+export async function mount(root: HTMLElement, { navigate }: {
+  navigate(path: string, options: { replace: boolean }): void;
+}) {
   root.innerHTML = template();
-  const status = root.querySelector("#authCallbackStatus");
-  const actions = root.querySelector("#authCallbackActions");
-  const retry = root.querySelector("#authCallbackRetry");
+  const status = root.querySelector<HTMLElement>("#authCallbackStatus")!;
+  const actions = root.querySelector<HTMLElement>("#authCallbackActions")!;
+  const retry = root.querySelector<HTMLButtonElement>("#authCallbackRetry")!;
   try {
     await completeGameIdentityLogin();
     status.textContent = "登录成功，正在返回指挥官档案…";
     navigate("/profile", { replace: true });
   } catch (error) {
-    status.textContent = error?.message || "登录失败，请重试。";
+    status.textContent = (error as Error | null)?.message || "登录失败，请重试。";
     actions.hidden = false;
     retry.addEventListener("click", () => {
       retry.disabled = true;
-      beginGameIdentityLogin().catch((loginError) => {
+      beginGameIdentityLogin().catch((loginError: Error) => {
         retry.disabled = false;
         status.textContent = loginError?.message || "无法发起登录";
       });

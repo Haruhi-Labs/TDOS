@@ -1,3 +1,52 @@
+import type { GameVersion } from "../shared/game-version.js";
+import type { StatisticsVersion, StatisticsVersionGroup } from "../shared/statistics-version.js";
+import type { LegacySeat } from "../shared/protocol/battle-state.types.js";
+import type { Difficulty, Loadout } from "./profile.js";
+
+export type PublicLineup = Readonly<{ lineup: Readonly<Loadout>; games: number; winRate: number }>;
+export type StatisticsMode = "solo" | "multiplayer";
+export type ModeStatistics = Readonly<{
+  matches: number;
+  totalMatches: number;
+  currentVersionMatches: number;
+  lineups: readonly PublicLineup[];
+}>;
+export type WinrateStatistics = Readonly<{
+  schemaVersion: 2;
+  gameVersion: StatisticsVersion;
+  currentVersion: GameVersion;
+  currentVersionGroup: StatisticsVersionGroup;
+  versions: readonly StatisticsVersion[];
+  generatedAt: number;
+  modes: Readonly<Record<StatisticsMode, ModeStatistics>>;
+}>;
+
+type Renderer = "webgl1" | "webgl2" | "canvas2d" | "unknown";
+type SoloReport = Readonly<{
+  eventId: string;
+  startedAt: number;
+  difficulty: Difficulty;
+  renderer: Renderer;
+  summary: Readonly<{
+    tick: number;
+    durationSeconds: number;
+    winnerSeat: LegacySeat | null;
+    worldSize: number;
+    teams: Readonly<Record<LegacySeat, { readonly loadout: Readonly<Loadout>; readonly hullRatio: number }>>;
+  }>;
+}>;
+type StatsQuery = { type: "get_winrate_stats"; gameVersion: StatisticsVersion };
+type ReportRequest = Omit<SoloReport, "renderer"> & {
+  type: "report_solo_match";
+  gameVersion: GameVersion;
+  buildId: string;
+  rulesetVersion: typeof RULESET_VERSION;
+  profile: ReturnType<typeof statisticsProfile>;
+  environment: ReturnType<typeof statisticsEnvironment>;
+};
+type StatsResponse = { type: "winrate_stats"; stats: WinrateStatistics };
+type ReportResult = { type: "statistics_report_result"; accepted: boolean; reason?: string };
+
 import { GAME_VERSION } from "../shared/game-version.js";
 import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
 import { getLocale } from "./i18n.js";
@@ -16,7 +65,7 @@ export function statisticsProfile() {
   };
 }
 
-export function statisticsEnvironment(renderer = "unknown") {
+export function statisticsEnvironment(renderer: Renderer = "unknown") {
   const width = Math.max(0, Number(window.innerWidth) || 0);
   const formFactor = width <= 720 ? "compact" : width <= 1180 ? "standard" : "wide";
   const pixelRatio = Math.max(1, Number(window.devicePixelRatio) || 1);
@@ -29,12 +78,14 @@ export function statisticsEnvironment(renderer = "unknown") {
   };
 }
 
-function performStatisticsRequest(message, expectedType) {
+function performStatisticsRequest(message: StatsQuery, expectedType: StatsResponse["type"]): Promise<StatsResponse>;
+function performStatisticsRequest(message: ReportRequest, expectedType: ReportResult["type"]): Promise<ReportResult>;
+function performStatisticsRequest(message: StatsQuery | ReportRequest, expectedType: StatsResponse["type"] | ReportResult["type"]) {
   const candidates = buildServerUrlCandidates();
   return new Promise((resolve, reject) => {
     let settled = false;
     let attempt = 0;
-    let socket = null;
+    let socket: WebSocket | null = null;
     const timer = window.setTimeout(() => finish(null, new Error("统计服务响应超时")), REQUEST_TIMEOUT_MS);
 
     function cleanup() {
@@ -48,7 +99,7 @@ function performStatisticsRequest(message, expectedType) {
       }
     }
 
-    function finish(value, error = null) {
+    function finish(value: unknown, error: Error | null = null) {
       if (settled) return;
       settled = true;
       cleanup();
@@ -67,22 +118,22 @@ function performStatisticsRequest(message, expectedType) {
       let opened = false;
       socket.onopen = () => {
         opened = true;
-        socket.send(JSON.stringify({
+        socket!.send(JSON.stringify({
           type: "protocol_hello",
           protocolVersion: 2,
           rulesetVersion: RULESET_VERSION,
         }));
-        socket.send(JSON.stringify({ type: "set_statistics_profile", profile: statisticsProfile() }));
-        socket.send(JSON.stringify(message));
+        socket!.send(JSON.stringify({ type: "set_statistics_profile", profile: statisticsProfile() }));
+        socket!.send(JSON.stringify(message));
       };
       socket.onmessage = (event) => {
-        let payload = null;
+        let payload: unknown = null;
         try { payload = JSON.parse(String(event.data)); } catch (_error) { return; }
-        if (payload?.type === expectedType) finish(payload);
+        if ((payload as { type?: unknown } | null)?.type === expectedType) finish(payload);
       };
       socket.onerror = () => {
         if (!opened) {
-          try { socket.close(); } catch (_error) { /* 忽略 */ }
+          try { socket!.close(); } catch (_error) { /* 忽略 */ }
         }
       };
       socket.onclose = () => {
@@ -94,7 +145,7 @@ function performStatisticsRequest(message, expectedType) {
   });
 }
 
-export async function requestWinrateStatistics(gameVersion = GAME_VERSION) {
+export async function requestWinrateStatistics(gameVersion: StatisticsVersion = GAME_VERSION) {
   const response = await performStatisticsRequest(
     { type: "get_winrate_stats", gameVersion },
     "winrate_stats",
@@ -102,7 +153,7 @@ export async function requestWinrateStatistics(gameVersion = GAME_VERSION) {
   return response.stats;
 }
 
-export async function reportSoloMatchStatistics({ eventId, startedAt, difficulty, summary, renderer }) {
+export async function reportSoloMatchStatistics({ eventId, startedAt, difficulty, summary, renderer }: SoloReport) {
   const response = await performStatisticsRequest({
     type: "report_solo_match",
     eventId,

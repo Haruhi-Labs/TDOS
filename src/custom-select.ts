@@ -1,6 +1,16 @@
 // 通用自定义下拉选择器：保留原生 <select> 负责收起态外观与状态同步，
 // 叠加透明触发层与沿用主菜单视觉的弹出列表，避免展开时退回系统原生菜单样式。
-export function enhanceCustomSelect(dropdown, {
+interface CustomSelectOptions {
+  signal?: AbortSignal;
+  listId?: string;
+  optionIdPrefix?: string;
+  triggerClassName?: string;
+  listClassName?: string;
+  optionClassName?: string;
+  onChoose?: ((choice: { changed: boolean; restoreFocus: boolean; value: string; index: number }) => void) | null;
+}
+
+export function enhanceCustomSelect(dropdown: HTMLElement | null, {
   signal,
   listId,
   optionIdPrefix,
@@ -8,9 +18,9 @@ export function enhanceCustomSelect(dropdown, {
   listClassName = "",
   optionClassName = "",
   onChoose = null,
-} = {}) {
+}: CustomSelectOptions = {}) {
   if (!dropdown) return null;
-  const select = dropdown.querySelector("select");
+  const select = dropdown.querySelector("select")!;
   if (!select) return null;
 
   const baseId = listId || `${select.id || "custom-select"}-options`;
@@ -35,7 +45,7 @@ export function enhanceCustomSelect(dropdown, {
   select.setAttribute("aria-hidden", "true");
   dropdown.classList.add("ui-select-dropdown", "is-enhanced");
 
-  let rows = [];
+  let rows: HTMLDivElement[] = [];
   let activeIndex = -1;
   let lastOptionSignature = "";
 
@@ -43,7 +53,7 @@ export function enhanceCustomSelect(dropdown, {
     return !select.disabled && rows.length > 0;
   }
 
-  function enabledIndexNear(start, step) {
+  function enabledIndexNear(start: number, step: 1 | -1) {
     if (!rows.length) return -1;
     const total = rows.length;
     for (let offset = 0; offset < total; offset += 1) {
@@ -53,7 +63,7 @@ export function enhanceCustomSelect(dropdown, {
     return -1;
   }
 
-  function activate(index) {
+  function activate(index: number) {
     if (!rows.length) {
       activeIndex = -1;
       trigger.removeAttribute("aria-activedescendant");
@@ -68,7 +78,7 @@ export function enhanceCustomSelect(dropdown, {
 
   function close() {
     list.hidden = true;
-    dropdown.classList.remove("is-open");
+    dropdown!.classList.remove("is-open");
     trigger.setAttribute("aria-expanded", "false");
     trigger.removeAttribute("aria-activedescendant");
   }
@@ -77,12 +87,12 @@ export function enhanceCustomSelect(dropdown, {
     sync();
     if (!isInteractive()) return;
     list.hidden = false;
-    dropdown.classList.add("is-open");
+    dropdown!.classList.add("is-open");
     trigger.setAttribute("aria-expanded", "true");
     activate(select.selectedIndex >= 0 ? select.selectedIndex : 0);
   }
 
-  function choose(index, restoreFocus) {
+  function choose(index: number, restoreFocus: boolean) {
     const option = select.options[index];
     if (!option || option.disabled) return;
     const changed = select.selectedIndex !== index;
@@ -145,7 +155,7 @@ export function enhanceCustomSelect(dropdown, {
     });
 
     const disabled = !isInteractive();
-    dropdown.classList.toggle("is-disabled", disabled);
+    dropdown!.classList.toggle("is-disabled", disabled);
     trigger.setAttribute("aria-disabled", String(disabled));
     trigger.tabIndex = disabled ? -1 : 0;
     if (disabled && !list.hidden) {
@@ -155,7 +165,7 @@ export function enhanceCustomSelect(dropdown, {
 
   list.addEventListener("pointerdown", (event) => event.preventDefault(), { signal });
   list.addEventListener("pointerover", (event) => {
-    const row = event.target instanceof Element ? event.target.closest("[data-option-index]") : null;
+    const row = event.target instanceof Element ? event.target.closest<HTMLDivElement>("[data-option-index]") : null;
     if (!row || !list.contains(row)) return;
     const index = Number(row.dataset.optionIndex);
     if (!Number.isNaN(index) && !select.options[index]?.disabled) {
@@ -163,7 +173,7 @@ export function enhanceCustomSelect(dropdown, {
     }
   }, { signal });
   list.addEventListener("click", (event) => {
-    const row = event.target instanceof Element ? event.target.closest("[data-option-index]") : null;
+    const row = event.target instanceof Element ? event.target.closest<HTMLDivElement>("[data-option-index]") : null;
     if (!row || !list.contains(row)) return;
     const index = Number(row.dataset.optionIndex);
     if (!Number.isNaN(index)) {
@@ -219,10 +229,10 @@ export function enhanceCustomSelect(dropdown, {
 
   select.addEventListener("change", sync, { signal });
   dropdown.addEventListener("focusout", (event) => {
-    if (!dropdown.contains(event.relatedTarget)) close();
+    if (!dropdown.contains(event.relatedTarget as Node | null)) close();
   }, { signal });
   document.addEventListener("pointerdown", (event) => {
-    if (!dropdown.contains(event.target)) close();
+    if (!dropdown.contains(event.target as Node | null)) close();
   }, { signal });
   window.addEventListener("blur", close, { signal });
 

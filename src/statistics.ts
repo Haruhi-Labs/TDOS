@@ -1,3 +1,6 @@
+import type { StatisticsVersion } from "../shared/statistics-version.js";
+import type { ModeStatistics, PublicLineup, StatisticsMode, WinrateStatistics } from "./statistics-client.js";
+
 import { LEGACY_STATISTICS_VERSION, statisticsVersionGroup, isStatisticsVersion } from "../shared/statistics-version.js";
 import { GAME_VERSION } from "../shared/game-version.js";
 import { characterShortName, t } from "./i18n.js";
@@ -5,7 +8,19 @@ import { isMobile } from "./mobile.js";
 import { startStarfield } from "./starfield.js";
 import { requestWinrateStatistics } from "./statistics-client.js";
 
-const state = {
+interface StatisticsState {
+  version: StatisticsVersion;
+  versions: StatisticsVersion[];
+  requestId: number;
+  cache: Map<StatisticsVersion, WinrateStatistics>;
+  mode: StatisticsMode;
+  sort: "games" | "winRate";
+  stats: WinrateStatistics | null;
+  loading: boolean;
+  error: boolean;
+}
+
+const state: StatisticsState = {
   version: statisticsVersionGroup(GAME_VERSION),
   versions: [statisticsVersionGroup(GAME_VERSION)],
   requestId: 0,
@@ -70,8 +85,8 @@ function mobileTemplate() {
     </section>`;
 }
 
-function lineupHTML(loadout) {
-  const roles = [
+function lineupHTML(loadout: PublicLineup["lineup"]) {
+  const roles: [keyof PublicLineup["lineup"], string][] = [
     ["main", t("主舰")],
     ["sub1", t("副一")],
     ["sub2", t("副二")],
@@ -95,7 +110,7 @@ function sortedRows() {
   return rows;
 }
 
-function rowHTML(row, index) {
+function rowHTML(row: PublicLineup, index: number) {
   const rate = Number(row.winRate || 0).toLocaleString(undefined, {
     minimumFractionDigits: row.winRate > 0 && row.winRate < 100 && !Number.isInteger(row.winRate) ? 1 : 0,
     maximumFractionDigits: 1,
@@ -109,20 +124,20 @@ function rowHTML(row, index) {
     </article>`;
 }
 
-function render(root) {
+function render(root: HTMLElement) {
   const board = root.querySelector("#statsBoard");
   const meta = root.querySelector("#statsMeta");
   if (!board || !meta) return;
 
-  for (const button of root.querySelectorAll("[data-stats-mode]")) {
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-stats-mode]")) {
     const active = button.dataset.statsMode === state.mode;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
   }
-  const select = root.querySelector(".stats-sort:not(.stats-version)");
+  const select = root.querySelector<HTMLSelectElement>(".stats-sort:not(.stats-version)");
   if (select) select.value = state.sort;
 
-  const versionSelect = root.querySelector(".stats-version");
+  const versionSelect = root.querySelector<HTMLSelectElement>(".stats-version");
   if (versionSelect) {
     versionSelect.replaceChildren(...state.versions.map((version) => {
       const option = document.createElement("option");
@@ -144,12 +159,12 @@ function render(root) {
     return;
   }
 
-  const modeStats = state.stats?.modes?.[state.mode] || { matches: 0, lineups: [] };
+  const modeStats: Partial<ModeStatistics> = state.stats?.modes?.[state.mode] || { matches: 0, lineups: [] };
   const labels = [
     t("全部版本对局 {count} 场", { count: Number(modeStats.totalMatches).toLocaleString() }),
     t("当前版本对局 {count} 场", { count: Number(modeStats.currentVersionMatches).toLocaleString() }),
   ];
-  if (state.version !== state.stats.currentVersionGroup) {
+  if (state.version !== state.stats!.currentVersionGroup) {
     labels.push(t("所选版本对局 {count} 场", { count: Number(modeStats.matches).toLocaleString() }));
   }
   meta.replaceChildren(...labels.map((label) => {
@@ -163,7 +178,7 @@ function render(root) {
     : `<div class="stats-status">${t("暂无已完成对局")}</div>`;
 }
 
-async function load(root) {
+async function load(root: HTMLElement) {
   const requestId = ++state.requestId;
   const version = state.version;
   state.loading = true;
@@ -173,7 +188,7 @@ async function load(root) {
     const stats = state.cache.get(version) || await requestWinrateStatistics(version);
     if (requestId !== state.requestId) return;
     if (stats?.schemaVersion !== 2 || stats.gameVersion !== version) throw new Error("统计服务不支持所选版本");
-    if (!stats.currentVersionGroup || ["solo", "multiplayer"].some((mode) =>
+    if (!stats.currentVersionGroup || (["solo", "multiplayer"] as const).some((mode) =>
       !Number.isInteger(stats.modes?.[mode]?.totalMatches) || !Number.isInteger(stats.modes?.[mode]?.currentVersionMatches))) {
       throw new Error("统计服务尚未提供跨版本汇总");
     }
@@ -191,7 +206,7 @@ async function load(root) {
   }
 }
 
-export function mount(root) {
+export function mount(root: HTMLElement) {
   state.version = statisticsVersionGroup(GAME_VERSION);
   state.versions = [statisticsVersionGroup(GAME_VERSION)];
   state.cache = new Map();
@@ -203,23 +218,23 @@ export function mount(root) {
   root.innerHTML = isMobile() ? mobileTemplate() : desktopTemplate();
 
   const ac = new AbortController();
-  startStarfield(root.querySelector(".page-stars"), ac.signal);
+  startStarfield(root.querySelector<HTMLCanvasElement>(".page-stars")!, ac.signal);
   root.addEventListener("click", (event) => {
-    const modeButton = event.target.closest("[data-stats-mode]");
+    const modeButton = (event.target as Element).closest<HTMLButtonElement>("[data-stats-mode]");
     if (modeButton) {
       state.mode = modeButton.dataset.statsMode === "multiplayer" ? "multiplayer" : "solo";
       render(root);
       return;
     }
-    if (event.target.closest(".stats-retry")) load(root);
+    if ((event.target as Element).closest<HTMLButtonElement>(".stats-retry")) load(root);
   }, { signal: ac.signal });
-  root.querySelector(".stats-sort:not(.stats-version)")?.addEventListener("change", (event) => {
-    state.sort = event.target.value === "winRate" ? "winRate" : "games";
+  root.querySelector<HTMLSelectElement>(".stats-sort:not(.stats-version)")?.addEventListener("change", (event) => {
+    state.sort = (event.target as HTMLSelectElement).value === "winRate" ? "winRate" : "games";
     render(root);
   }, { signal: ac.signal });
 
-  root.querySelector(".stats-version")?.addEventListener("change", (event) => {
-    state.version = event.target.value;
+  root.querySelector<HTMLSelectElement>(".stats-version")?.addEventListener("change", (event) => {
+    state.version = (event.target as HTMLSelectElement).value as StatisticsVersion;
     void load(root);
   }, { signal: ac.signal });
   void load(root);

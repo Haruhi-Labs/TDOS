@@ -1,9 +1,23 @@
 import { distance } from "../shared/game/foundation/math.js";
+import type { MatchAction, ShipKey } from "../shared/protocol/match-actions.js";
+import type { BattleShip, LegacyBattleState } from "../shared/protocol/battle-state.types.js";
 import { t } from "./i18n.js";
 
-export const TUTORIAL_LOADOUT = Object.freeze({ main: "haruhi", sub1: "yuki", sub2: "kyon" });
+export const TUTORIAL_LOADOUT = Object.freeze({ main: "haruhi", sub1: "yuki", sub2: "kyon" } satisfies Record<ShipKey, string>);
 export const TUTORIAL_MOVE_TARGET = Object.freeze({ x: 720, y: 240, radius: 72, zoneId: 2 });
 export const TUTORIAL_ATTACK_TARGET = Object.freeze({ x: 1110, y: 395, radius: 125, zoneId: 3 });
+
+type TutorialStep = {
+  id: string;
+  phase: number;
+  title: string;
+  body: string | ((mobile: boolean) => string);
+  callout?: string;
+  wait?: string;
+  button?: string;
+  illustration?: string;
+  highlight?: readonly string[];
+};
 
 const STEPS = [
   {
@@ -126,23 +140,55 @@ const STEPS = [
     button: "开始实战",
     illustration: "enemyRegion",
   },
-];
+] as const satisfies readonly TutorialStep[];
+
+type StepId = typeof STEPS[number]["id"];
+type TutorialContext = {
+  isMobile?: () => boolean;
+  getSelectedShipKey?: () => ShipKey;
+  onStageChange?: (id: StepId, phase: number) => void;
+};
+type TutorialControl = "mainMenu" | "fleetRoster" | "energy" | "scout" | "split1" | "split2"
+  | "flagshipSkill" | "subSkill" | "shipSelection" | "throttle" | "zoneSelection";
+type BattleSkill = "flagship" | "kyon";
+type TutorialProgress = {
+  selectedShips?: Set<string> | readonly ShipKey[];
+  usedBattleSkills?: Set<BattleSkill> | readonly BattleSkill[];
+  scoutLaunched?: boolean;
+  splitLevelReached?: number;
+  yukiSkillCast?: boolean;
+};
+type TutorialAction = MatchAction
+  & Partial<Pick<Extract<MatchAction, { type: "set_route" }>, "shipKey" | "endX" | "endY">>
+  & Partial<Pick<Extract<MatchAction, { type: "split" }>, "level">>;
+type TutorialState = Pick<LegacyBattleState, "teams"> & {
+  projectiles?: readonly { teamSeat?: string; team?: string }[];
+};
+type Point = Pick<BattleShip, "x" | "y">;
+type Target = Point & { radius: number; zoneId?: number };
+type DockRow = { top: number; bottom: number };
+type DockLayout = {
+  buttonRects?: readonly DockRow[];
+  hudRect?: Pick<DOMRect, "top" | "bottom" | "left" | "right"> | null;
+  viewportWidth?: number;
+  viewportHeight?: number;
+};
 
 let activeIndex = -1;
-let ctx = null;
-let overlayEl = null;
-let cardEl = null;
-let highlighted = [];
+let ctx: TutorialContext | null = null;
+let overlayEl: HTMLDivElement | null = null;
+let cardEl: HTMLDivElement | null = null;
+let highlighted: HTMLElement[] = [];
 let briefingClosed = false;
-let usedBattleSkills = new Set();
-let selectedShips = new Set();
+let usedBattleSkills = new Set<BattleSkill>();
+let selectedShips = new Set<string>();
 let scoutLaunched = false;
 let splitLevelReached = 0;
 let yukiSkillCast = false;
-let mobileLayoutObserver = null;
-let removeMobileLayoutListeners = null;
+let mobileLayoutObserver: ResizeObserver | null = null;
+let removeMobileLayoutListeners: (() => void) | null = null;
 
-function step() {
+function step(): (TutorialStep & { id: StepId }) | null {
   return STEPS[activeIndex] || null;
 }
 
@@ -159,7 +205,7 @@ function clearHighlights() {
   highlighted = [];
 }
 
-function applyHighlights(ids = []) {
+function applyHighlights(ids: readonly string[] = []) {
   clearHighlights();
   for (const id of ids) {
     const el = document.getElementById(id);
@@ -198,9 +244,9 @@ function renderCard() {
   applyHighlights(current.highlight);
 }
 
-function goto(index) {
+function goto(index: number) {
   activeIndex = Math.max(0, Math.min(index, STEPS.length - 1));
-  const current = step();
+  const current = step()!;
   ctx?.onStageChange?.(current.id, current.phase);
   renderCard();
 }
@@ -232,7 +278,7 @@ export function tutorialMobileDockLayout({
   hudRect = null,
   viewportWidth = 0,
   viewportHeight = 0,
-} = {}) {
+}: DockLayout = {}) {
   const width = Math.max(0, Number(viewportWidth) || 0);
   const height = Math.max(0, Number(viewportHeight) || 0);
   const visibleButtons = buttonRects
@@ -243,7 +289,7 @@ export function tutorialMobileDockLayout({
     .filter((rect) => Number.isFinite(rect.top) && Number.isFinite(rect.bottom) && rect.bottom > rect.top)
     .sort((a, b) => a.top - b.top);
 
-  const rows = [];
+  const rows: DockRow[] = [];
   for (const rect of visibleButtons) {
     const row = rows.find((candidate) => Math.abs(candidate.top - rect.top) <= 2);
     if (row) {
@@ -254,8 +300,8 @@ export function tutorialMobileDockLayout({
   }
 
   const secondLastRow = rows[Math.max(0, rows.length - 2)] || null;
-  const hudTop = Number.isFinite(Number(hudRect?.top)) ? Number(hudRect.top) : height;
-  const hudBottom = Number.isFinite(Number(hudRect?.bottom)) ? Number(hudRect.bottom) : height;
+  const hudTop = Number.isFinite(Number(hudRect?.top)) ? Number(hudRect!.top) : height;
+  const hudBottom = Number.isFinite(Number(hudRect?.bottom)) ? Number(hudRect!.bottom) : height;
   const topBoundary = Math.min(height, Math.max(0, (secondLastRow?.bottom ?? hudTop) + 6));
   const bottomInset = Math.max(8, height - Math.min(height, hudBottom) + 8);
   const leftInset = Math.max(8, (Number(hudRect?.left) || 0) + 8);
@@ -324,7 +370,7 @@ function observeMobileLayout() {
   document.fonts?.ready?.then(layoutMobile).catch(() => {});
 }
 
-export function tutorialTargetContainsPoint(point, target) {
+export function tutorialTargetContainsPoint(point: Point | null | undefined, target: Target | null | undefined) {
   const x = Number(point?.x);
   const y = Number(point?.y);
   const targetX = Number(target?.x);
@@ -338,11 +384,11 @@ export function tutorialTargetContainsPoint(point, target) {
     && distance(x, y, targetX, targetY) <= radius;
 }
 
-function endpointInTarget(action, target) {
-  return tutorialTargetContainsPoint({ x: action.endX, y: action.endY }, target);
+function endpointInTarget(action: TutorialAction, target: Target) {
+  return tutorialTargetContainsPoint({ x: action.endX!, y: action.endY! }, target);
 }
 
-export function tutorialEventStepSatisfied(stepId, progress = {}) {
+export function tutorialEventStepSatisfied(stepId: StepId, progress: TutorialProgress = {}) {
   const selections = progress.selectedShips instanceof Set
     ? progress.selectedShips
     : new Set(progress.selectedShips || []);
@@ -357,7 +403,7 @@ export function tutorialEventStepSatisfied(stepId, progress = {}) {
   return false;
 }
 
-function currentProgress() {
+function currentProgress(): TutorialProgress {
   return {
     selectedShips,
     usedBattleSkills,
@@ -374,9 +420,9 @@ function advanceFromRecordedEvents() {
   return true;
 }
 
-function allowsAction(action) {
+function allowsAction(action: TutorialAction | null | undefined) {
   if (!isActive() || !action) return true;
-  const id = step().id;
+  const id = step()!.id;
   const type = String(action.type || "");
   if (id === "move") {
     return action.shipKey === "main" && type === "set_route" && endpointInTarget(action, TUTORIAL_MOVE_TARGET);
@@ -401,7 +447,7 @@ function allowsAction(action) {
   return false;
 }
 
-function allowsShipSelection(shipKey) {
+function allowsShipSelection(shipKey: ShipKey) {
   if (!isActive()) return true;
   const index = activeIndex;
   if (shipKey === "main") return true;
@@ -410,9 +456,9 @@ function allowsShipSelection(shipKey) {
   return false;
 }
 
-function allowsControl(control) {
+function allowsControl(control: TutorialControl) {
   if (!isActive()) return true;
-  const id = step().id;
+  const id = step()!.id;
   if (control === "mainMenu") return true;
   if (control === "fleetRoster" || control === "energy") return activeIndex >= STEPS.findIndex((item) => item.id === "energy");
   if (control === "scout") return ["scout", "free"].includes(id);
@@ -424,7 +470,7 @@ function allowsControl(control) {
   return false;
 }
 
-function onAction(action) {
+function onAction(action: TutorialAction | null | undefined) {
   if (!isActive() || !action) return;
   const type = String(action.type || "");
   if (type === "launch_scout") scoutLaunched = true;
@@ -435,24 +481,24 @@ function onAction(action) {
   advanceFromRecordedEvents();
 }
 
-function onShipSelection(shipKey) {
+function onShipSelection(shipKey: ShipKey) {
   if (!isActive() || !shipKey) return;
   selectedShips.add(String(shipKey));
   advanceFromRecordedEvents();
 }
 
-function update(state) {
+function update(state: TutorialState | null | undefined) {
   if (!isActive() || !state) return;
   const own = state.teams?.A;
   if (!own?.ships) return;
   splitLevelReached = Math.max(splitLevelReached, Number(own.splitLevel) || 0);
   if (advanceFromRecordedEvents()) return;
-  const id = step().id;
+  const id = step()!.id;
   if (id === "move") {
     const main = own.ships.main;
     if (main && tutorialTargetContainsPoint(main, TUTORIAL_MOVE_TARGET)) goto(activeIndex + 1);
   } else if (id === "regroup") {
-    const arrived = ["main", "sub1", "sub2"].every((key) => {
+    const arrived = (["main", "sub1", "sub2"] as const).every((key) => {
       const ship = own.ships[key];
       return ship && tutorialTargetContainsPoint(ship, TUTORIAL_ATTACK_TARGET);
     });
@@ -465,10 +511,10 @@ function update(state) {
 }
 
 function getIllustration() {
-  return isActive() ? step().illustration || null : null;
+  return isActive() ? step()!.illustration || null : null;
 }
 
-function start(context = {}) {
+function start(context: TutorialContext = {}) {
   stop();
   ctx = context;
   activeIndex = 0;

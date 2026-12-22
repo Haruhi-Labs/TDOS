@@ -1,3 +1,4 @@
+import type { Faction, Loadout } from "./profile.js";
 import { characterPresentation } from "./character-presentation.js";
 import { createSkillDetails, skillPreviewHTML } from "./character-select/skill-details.js";
 import { CHARACTER_ORDER, CHARACTER_DEFS, cloneLoadout, DEFAULT_TEAM_LOADOUT } from "../shared/game/characters/catalog.js";
@@ -26,13 +27,28 @@ export {
 // 角色主题色 — 取自立绘的复古太空军装
 // 共用骨架：深海军蓝底 + 金穗描边；primary 是该角色的标志色
 // ═══════════════════════════════════════════════════
+type Slot = keyof Loadout;
+type Draft = Record<Slot, string | null>;
+type Selection = { loadout: Draft; color: Faction };
+type DesktopSelection = Selection & {
+  currentChar: string;
+  flipping: boolean;
+  flipTimer: ReturnType<typeof setTimeout> | null;
+  flipComplete: (() => void) | null;
+};
+type Launch = (loadout: Loadout, color: Faction) => void;
+type SelectOptions = { launchLabel?: string; backLabel?: string; onBack?: () => void };
+type FleetSlot = { el: HTMLElement; icon: HTMLElement };
+type Star = { x: number; y: number; r: number; base: number; tw: number; phase: number; spike: boolean; hue: number };
+type Motion = { x: number; y: number; vx: number; vy: number };
+
 const SLOT_INFO = [
   { key: "main", label: "主舰", short: "主" },
   { key: "sub1", label: "副舰一", short: "副一" },
   { key: "sub2", label: "副舰二", short: "副二" },
-];
+] as const;
 
-function pad2(n) {
+function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
@@ -45,8 +61,8 @@ const HAS_PORTRAIT = new Set([
 ]);
 
 // 把单页内容渲染为 HTML 字符串（base 与 flipper 共享同一份模板）
-function renderLeftPageHTML(charId, loadout) {
-  const def = characterPresentation(charId);
+function renderLeftPageHTML(charId: string, loadout: Draft) {
+  const def = characterPresentation(charId)!;
   const idx = CHARACTER_ORDER.indexOf(charId);
 
   return `
@@ -72,7 +88,7 @@ function renderLeftPageHTML(charId, loadout) {
 }
 
 // 火漆封印：编入时盖在立绘插画板上
-function renderSealHTML(charId, loadout) {
+function renderSealHTML(charId: string, loadout: Draft) {
   const assignedSlot = SLOT_INFO.find((s) => loadout[s.key] === charId);
   const sealClass = assignedSlot ? "cs-page-seal shown" : "cs-page-seal";
   const sealHTML = assignedSlot
@@ -81,8 +97,8 @@ function renderSealHTML(charId, loadout) {
   return `<div class="${sealClass}">${sealHTML}</div>`;
 }
 
-function renderRightPageHTML(charId, loadout) {
-  const def = characterPresentation(charId);
+function renderRightPageHTML(charId: string, loadout: Draft) {
+  const def = characterPresentation(charId)!;
   const idx = CHARACTER_ORDER.indexOf(charId);
   const stats = def.stats;
 
@@ -167,10 +183,10 @@ function renderRightPageHTML(charId, loadout) {
 // 创建角色选择屏（皮装名鉴 + 3D 翻页）
 // ═══════════════════════════════════════════════════
 // 桌面版：皮装对开书 + 3D 翻页（保持原样，仅在非移动端使用）
-function createDesktopCharacterSelect(onLaunch, opts = {}) {
+function createDesktopCharacterSelect(onLaunch: Launch, opts: SelectOptions = {}) {
   const FLIP_MS = 840;
 
-  const state = {
+  const state: DesktopSelection = {
     currentChar: CHARACTER_ORDER[0],
     loadout: { main: null, sub1: null, sub2: null },
     flipping: false,
@@ -213,8 +229,8 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   `;
   content.appendChild(header);
   const factionBtns = {
-    blue: header.querySelector('.cs-faction-btn.blue'),
-    red: header.querySelector('.cs-faction-btn.red'),
+    blue: header.querySelector<HTMLElement>('.cs-faction-btn.blue')!,
+    red: header.querySelector<HTMLElement>('.cs-faction-btn.red')!,
   };
   factionBtns.blue.addEventListener("click", () => setColor("blue"));
   factionBtns.red.addEventListener("click", () => setColor("red"));
@@ -270,9 +286,9 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   tabsEl.className = "cs-tabs";
   footer.appendChild(tabsEl);
 
-  const tabBtns = {};
+  const tabBtns: Record<string, HTMLButtonElement> = {};
   CHARACTER_ORDER.forEach((charId, idx) => {
-    const def = characterPresentation(charId);
+    const def = characterPresentation(charId)!;
     const tab = document.createElement("button");
     tab.type = "button";
     tab.className = "cs-tab";
@@ -292,7 +308,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   fleetBar.className = "cs-fleet-bar";
   footer.appendChild(fleetBar);
 
-  const fleetSlots = {};
+  const fleetSlots = {} as Record<Slot, FleetSlot & { name: HTMLElement }>;
   for (const slot of SLOT_INFO) {
     const slotEl = document.createElement("div");
     slotEl.className = "cs-fleet-slot";
@@ -307,8 +323,8 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     fleetBar.appendChild(slotEl);
     fleetSlots[slot.key] = {
       el: slotEl,
-      icon: slotEl.querySelector(".cs-fleet-slot-icon"),
-      name: slotEl.querySelector(".cs-fleet-slot-name"),
+      icon: slotEl.querySelector<HTMLElement>(".cs-fleet-slot-icon")!,
+      name: slotEl.querySelector<HTMLElement>(".cs-fleet-slot-name")!,
     };
   }
 
@@ -328,14 +344,14 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
       ? `<button type="button" class="cs-mode-link" data-action="flow-back">${t(opts.backLabel || "返回上一步")}</button>`
       : `<a href="/" class="cs-mode-link">${t("主菜单")}</a>`}
   `;
-  modeLinks.querySelector('[data-action="random"]').addEventListener("click", randomFill);
+  modeLinks.querySelector('[data-action="random"]')!.addEventListener("click", randomFill);
   modeLinks.querySelector('[data-action="flow-back"]')?.addEventListener("click", () => {
-    hide(() => opts.onBack());
+    hide(() => opts.onBack!());
   });
   content.appendChild(modeLinks);
 
   // ── 预加载某阵营的全部立绘 ──
-  function preloadColor(color) {
+  function preloadColor(color: Faction) {
     for (const charId of CHARACTER_ORDER) {
       loadPortraitImage(charId, color).then(() => {
         if (state.color !== color) return; // 加载完成时已切换阵营，忽略
@@ -350,7 +366,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   }
 
   // ── 切换阵营（整体红/蓝立绘） ──
-  function setColor(color) {
+  function setColor(color: Faction) {
     if (color === state.color || !TEAM_COLORS.includes(color)) return;
     state.color = color;
     factionBtns.blue.classList.toggle("active", color === "blue");
@@ -365,8 +381,8 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   // 页面立绘降采样缓存：原图 3000×4000，页面只显示约 380px。
   // 直接拿原图当背景，翻页 3D 旋转时浏览器要逐帧把超大纹理重采样 → 掉帧（尤其翻到中段背面首绘）。
   // 预先把它降到 ~760 宽缓存起来，翻页时纹理小一个量级，旋转顺滑很多。
-  const pagePortraitCache = {};
-  function buildSmallUrl(charId, color) {
+  const pagePortraitCache: Record<string, string> = {};
+  function buildSmallUrl(charId: string, color: Faction) {
     const key = `${color}/${charId}`;
     if (pagePortraitCache[key]) return pagePortraitCache[key];
     const img = HAS_PORTRAIT.has(charId) ? getLoadedPortraitImage(charId, color) : null;
@@ -376,7 +392,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     const cv = document.createElement("canvas");
     cv.width = w;
     cv.height = h;
-    const cx = cv.getContext("2d");
+    const cx = cv.getContext("2d")!;
     cx.imageSmoothingEnabled = true;
     cx.imageSmoothingQuality = "high";
     cx.drawImage(img, 0, 0, w, h);
@@ -385,7 +401,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     return url;
   }
 
-  function portraitUrl(charId) {
+  function portraitUrl(charId: string) {
     const small = buildSmallUrl(charId, state.color);
     if (small) return small;
     // 真图未就绪：先用生成占位，加载完成后 preloadColor 会替换为降采样图
@@ -393,8 +409,8 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     return `url(${canvas.toDataURL()})`;
   }
 
-  function applyPortrait(pageEl, charId) {
-    const portraitEl = pageEl.querySelector(".cs-portrait");
+  function applyPortrait(pageEl: HTMLElement, charId: string) {
+    const portraitEl = pageEl.querySelector<HTMLElement>(".cs-portrait");
     if (portraitEl) portraitEl.style.backgroundImage = portraitUrl(charId);
   }
 
@@ -402,8 +418,8 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   // 矮视口自适应:把右页档案(.cs-page-fit)整体等比缩放到正好铺满书页,内容免滚完整显示;
   // 内容本就放得下(正常/高视口)时不缩放(transform 清空),显示与原来完全一致。
   let _fitRaf = 0;
-  function fitRight(el) {
-    const fit = el && el.querySelector(".cs-page-fit");
+  function fitRight(el: HTMLElement | null) {
+    const fit = el && el.querySelector<HTMLElement>(".cs-page-fit");
     if (!fit) return;
     fit.style.transform = "";
     const cs = getComputedStyle(el);
@@ -417,16 +433,16 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     if (_fitRaf) cancelAnimationFrame(_fitRaf);
     _fitRaf = requestAnimationFrame(() => {
       fitRight(pageRight);
-      fitRight(book.querySelector(".cs-page-flipper .cs-page-right"));
+      fitRight(book.querySelector<HTMLElement>(".cs-page-flipper .cs-page-right"));
     });
   }
 
-  function renderLeftInto(el, charId) {
+  function renderLeftInto(el: HTMLElement, charId: string) {
     el.innerHTML = renderLeftPageHTML(charId, state.loadout);
     applyPortrait(el, charId);
   }
 
-  function renderRightInto(el, charId) {
+  function renderRightInto(el: HTMLElement, charId: string) {
     el.innerHTML = renderRightPageHTML(charId, state.loadout);
     fitRight(el);
     const selectBtn = el.querySelector(".cs-enlist-cta[data-action='select']");
@@ -459,11 +475,11 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     }
   }
 
-  function findAssignedSlot(charId) {
+  function findAssignedSlot(charId: string) {
     return SLOT_INFO.find((s) => state.loadout[s.key] === charId)?.key || null;
   }
 
-  function getCharIndex(charId) {
+  function getCharIndex(charId: string) {
     return CHARACTER_ORDER.indexOf(charId);
   }
 
@@ -474,7 +490,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   // ── 标签切换：按「书页」逻辑——翻到右边(后面)的角色，页从右往左翻(= "next"/往左)；
   //    翻到左边(前面)的角色，页从左往右翻(= "prev"/往右)。 ──
   // 视觉：往右翻 = "prev" 动画；往左翻 = "next" 动画
-  function switchTo(charId) {
+  function switchTo(charId: string) {
     finishFlip(); // 翻页途中点别的角色：先把当前页收尾，再从落定的当前角色翻过去
     if (!CHARACTER_DEFS[charId]) return;
     if (charId === state.currentChar) return;
@@ -487,7 +503,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   // ── 箭头翻页：书页逻辑，但方向按「移动方向」而非目标位置，使连续翻动方向一致。
   //    前进(›,delta>0)恒从右往左翻(next)；后退(‹,delta<0)恒从左往右翻(prev)。
   //    首/末页循环回绕时，会刻意保持同向（与目标相对位置相反一次），避免动画方向突变。
-  function stepArrow(delta) {
+  function stepArrow(delta: number) {
     finishFlip(); // 连续翻页更跟手：先收尾再从落定角色继续翻
     const fromIdx = getCharIndex(state.currentChar);
     const toIdx = (fromIdx + delta + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
@@ -503,7 +519,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     if (state.flipComplete) state.flipComplete();
   }
 
-  function flipTo(nextChar, direction) {
+  function flipTo(nextChar: string, direction: "next" | "prev") {
     finishFlip(); // 上一次翻页若未结束，先瞬间收尾，避免叠加
     // 窄屏（上下堆叠）：跳过 3D 翻页，直接换页
     if (isNarrow()) {
@@ -542,7 +558,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     book.appendChild(flipper);
     // 翻页右面此前在离屏状态渲染，clientHeight 为 0，无法得到与底页一致的自适应比例。
     // 挂载后、浏览器绘制前重新测量，避免高内容页面在翻页首尾突然缩放。
-    fitRight(flipper.querySelector(".cs-page-right"));
+    fitRight(flipper.querySelector<HTMLElement>(".cs-page-right"));
 
     // 立刻更新被遮挡的另一半（翻页过程中露出新内容）
     if (direction === "next") {
@@ -605,7 +621,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     finishFlip();
     const curStep = getStep();
     if (curStep <= 0) {
-      if (opts.onBack) hide(() => opts.onBack());
+      if (opts.onBack) hide(() => opts.onBack!());
       return;
     }
     state.loadout[SLOT_INFO[curStep - 1].key] = null;
@@ -646,11 +662,11 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     });
   }
 
-  function updateFleetSlot(slotKey) {
+  function updateFleetSlot(slotKey: Slot) {
     const charId = state.loadout[slotKey];
     const els = fleetSlots[slotKey];
     if (charId) {
-      const def = characterPresentation(charId);
+      const def = characterPresentation(charId)!;
       els.el.classList.add("filled");
       els.name.textContent = def.shortName;
       els.icon.style.backgroundSize = "cover";
@@ -681,13 +697,13 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     finishFlip();
     if (state.loadout.main && state.loadout.sub1 && state.loadout.sub2) {
       const color = state.color;
-      hide(() => onLaunch(cloneLoadout(state.loadout), color));
+      hide(() => onLaunch((cloneLoadout as (loadout: Draft) => Loadout)(state.loadout), color));
     }
   }
 
-  function onKey(e) {
+  function onKey(e: KeyboardEvent) {
     if (!screen.isConnected || skillDetails.isOpen()) return;
-    if (e.target.closest?.(".cs-skill-trigger") && ["Enter", " "].includes(e.key)) return;
+    if ((e.target as Element).closest?.(".cs-skill-trigger") && ["Enter", " "].includes(e.key)) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       stepArrow(-1);
@@ -707,7 +723,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   // ── 背景动画（烛光书桌浮于星历之海：星空 + 星云 + 流星 + 烛火金尘） ──
   const STAR_CX = 0.5, STAR_CY = 0.46;
   // 星点：外围更亮，让空旷处布满星光；书本所在的中心偏暗不抢戏
-  const stars = [];
+  const stars: Star[] = [];
   for (let i = 0; i < 240; i++) {
     const x = Math.random();
     const y = Math.random();
@@ -733,11 +749,11 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
   ];
 
   // 流星
-  const shooting = [];
+  const shooting: (Motion & { life: number; max: number })[] = [];
   let nextShoot = 1.4;
 
   // 烛火金尘
-  const particles = [];
+  const particles: (Motion & { r: number; alpha: number; phase: number })[] = [];
   for (let i = 0; i < 56; i++) {
     particles.push({
       x: Math.random() * 1920,
@@ -750,15 +766,15 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     });
   }
 
-  function starColor(hue) {
+  function starColor(hue: number) {
     if (hue < 0.55) return "207,224,255"; // 冷白
     if (hue < 0.85) return "255,247,214"; // 暖白/淡金
     return "170,196,255";                  // 蓝
   }
 
-  let bgAnimId = null;
-  function animateBg(time) {
-    const bCtx = bgCanvas.getContext("2d");
+  let bgAnimId: number | null = null;
+  function animateBg(time: number) {
+    const bCtx = bgCanvas.getContext("2d")!;
     const w = bgCanvas.width;
     const h = bgCanvas.height;
     const t = time * 0.001;
@@ -918,7 +934,7 @@ function createDesktopCharacterSelect(onLaunch, opts = {}) {
     setTimeout(reveal, 300);
   }
 
-  function hide(callback) {
+  function hide(callback?: () => void) {
     skillDetails.close();
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("resize", scheduleFit);
@@ -957,10 +973,10 @@ const MOBILE_STATS = [
   ["视野", "vision"],
   ["伤害", "damage"],
   ["射速", "fireRate"],
-];
+] as const;
 
-function createMobileCharacterSelect(onLaunch, opts = {}) {
-  const state = {
+function createMobileCharacterSelect(onLaunch: Launch, opts: SelectOptions = {}) {
+  const state: Selection & { idx: number } = {
     idx: 0,
     loadout: { main: null, sub1: null, sub2: null },
     color: "blue",
@@ -997,26 +1013,26 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
     </div>
   `;
   const els = {
-    stage: screen.querySelector(".csm-stage"),
-    track: screen.querySelector(".csm-track"),
-    dots: screen.querySelector(".csm-dots"),
-    flavor: screen.querySelector(".csm-flavor"),
-    stats: screen.querySelector(".csm-stats"),
-    skills: screen.querySelector(".csm-skills"),
-    fleet: screen.querySelector(".csm-fleet"),
-    cta: screen.querySelector(".csm-cta"),
-    prev: screen.querySelector(".csm-prev"),
-    next: screen.querySelector(".csm-next"),
-    random: screen.querySelector(".csm-random"),
-    factionBlue: screen.querySelector(".csm-faction-btn.blue"),
-    factionRed: screen.querySelector(".csm-faction-btn.red"),
+    stage: screen.querySelector<HTMLElement>(".csm-stage")!,
+    track: screen.querySelector<HTMLElement>(".csm-track")!,
+    dots: screen.querySelector<HTMLElement>(".csm-dots")!,
+    flavor: screen.querySelector<HTMLElement>(".csm-flavor"),
+    stats: screen.querySelector<HTMLElement>(".csm-stats")!,
+    skills: screen.querySelector<HTMLElement>(".csm-skills")!,
+    fleet: screen.querySelector<HTMLElement>(".csm-fleet")!,
+    cta: screen.querySelector<HTMLButtonElement>(".csm-cta")!,
+    prev: screen.querySelector<HTMLElement>(".csm-prev")!,
+    next: screen.querySelector<HTMLElement>(".csm-next")!,
+    random: screen.querySelector<HTMLElement>(".csm-random"),
+    factionBlue: screen.querySelector<HTMLElement>(".csm-faction-btn.blue")!,
+    factionRed: screen.querySelector<HTMLElement>(".csm-faction-btn.red")!,
   };
 
   // 立绘轮播：每位一张幻灯（立绘 + 名牌）。首尾各放一张克隆实现无缝循环：
   // 轨道顺序 = [末位克隆, 0, 1, …, N-1, 首位克隆]，真实第 idx 张在 DOM 第 idx+1 位。
   const N = CHARACTER_ORDER.length;
-  function makeSlide(charId, labelIdx) {
-    const def = characterPresentation(charId);
+  function makeSlide(charId: string, labelIdx: number) {
+    const def = characterPresentation(charId)!;
     const slide = document.createElement("div");
     slide.className = "csm-slide";
     slide.innerHTML = `
@@ -1030,18 +1046,18 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
   }
   const cloneLast = makeSlide(CHARACTER_ORDER[N - 1], N - 1);
   els.track.appendChild(cloneLast);
-  const slideEls = [];
-  const slidePortraits = [];
+  const slideEls: HTMLDivElement[] = [];
+  const slidePortraits: HTMLElement[] = [];
   CHARACTER_ORDER.forEach((id, i) => {
     const slide = makeSlide(id, i);
     els.track.appendChild(slide);
     slideEls.push(slide);
-    slidePortraits.push(slide.querySelector(".csm-portrait"));
+    slidePortraits.push(slide.querySelector<HTMLElement>(".csm-portrait")!);
   });
   const cloneFirst = makeSlide(CHARACTER_ORDER[0], 0);
   els.track.appendChild(cloneFirst);
-  const cloneFirstPortrait = cloneFirst.querySelector(".csm-portrait");
-  const cloneLastPortrait = cloneLast.querySelector(".csm-portrait");
+  const cloneFirstPortrait = cloneFirst.querySelector<HTMLElement>(".csm-portrait")!;
+  const cloneLastPortrait = cloneLast.querySelector<HTMLElement>(".csm-portrait")!;
 
   // 索引点
   CHARACTER_ORDER.forEach((id, i) => {
@@ -1049,13 +1065,13 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
     d.type = "button";
     d.className = "csm-dot";
     d.dataset.idx = String(i);
-    d.setAttribute("aria-label", characterPresentation(id).shortName);
+    d.setAttribute("aria-label", characterPresentation(id)!.shortName);
     d.addEventListener("click", () => go(i));
     els.dots.appendChild(d);
   });
 
   // 编队槽
-  const fleetSlots = {};
+  const fleetSlots = {} as Record<Slot, FleetSlot>;
   for (const slot of SLOT_INFO) {
     const s = document.createElement("button");
     s.type = "button";
@@ -1069,11 +1085,11 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
       }
     });
     els.fleet.appendChild(s);
-    fleetSlots[slot.key] = { el: s, icon: s.querySelector(".csm-slot-icon") };
+    fleetSlots[slot.key] = { el: s, icon: s.querySelector<HTMLElement>(".csm-slot-icon")! };
   }
 
   const curId = () => CHARACTER_ORDER[state.idx];
-  const assignedSlot = (charId) => SLOT_INFO.find((s) => state.loadout[s.key] === charId)?.key || null;
+  const assignedSlot = (charId: string) => SLOT_INFO.find((s) => state.loadout[s.key] === charId)?.key || null;
   const nextStep = () => {
     const i = SLOT_INFO.findIndex((s) => !state.loadout[s.key]);
     return i === -1 ? SLOT_INFO.length : i;
@@ -1082,7 +1098,7 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
   const slideW = () => els.stage.clientWidth || window.innerWidth;
 
   // 轨道定位：移到 DOM 第 pos 位（含首尾克隆），pos = idx + 1
-  function trackTo(pos, animate) {
+  function trackTo(pos: number, animate: boolean) {
     els.track.classList.remove("csm-dragging");
     if (!animate) {
       els.track.style.transition = "none";
@@ -1097,8 +1113,8 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
 
   // 循环切换：越过末位→滑到尾部「首位克隆」，越过首位→滑到头部「末位克隆」；
   // 动画结束后瞬移到对应真实幻灯（克隆与真实外观一致，看不出跳变）。
-  let wrapResetPos = null;
-  function go(i) {
+  let wrapResetPos: number | null = null;
+  function go(i: number) {
     if (i >= N) {
       state.idx = 0; renderInfo();
       wrapResetPos = 1; trackTo(N + 1, true);
@@ -1163,10 +1179,10 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
 
   function launch() {
     if (!isReady()) return;
-    hide(() => onLaunch(cloneLoadout(state.loadout), state.color));
+    hide(() => onLaunch((cloneLoadout as (loadout: Draft) => Loadout)(state.loadout), state.color));
   }
 
-  function setColor(color) {
+  function setColor(color: Faction) {
     if (color === state.color || !TEAM_COLORS.includes(color)) return;
     state.color = color;
     els.factionBlue.classList.toggle("active", color === "blue");
@@ -1177,24 +1193,24 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
     renderAll();
   }
 
-  function preload(color) {
+  function preload(color: Faction) {
     for (let i = 0; i < CHARACTER_ORDER.length; i++) {
       const id = CHARACTER_ORDER[i];
       loadPortraitImage(id, color).then(() => {
         if (state.color !== color) return;
         applySlide(i);
-        if (assignedSlot(id)) renderSlot(assignedSlot(id));
+        if (assignedSlot(id)) renderSlot(assignedSlot(id)!);
       });
     }
   }
 
-  function portraitUrl(charId) {
+  function portraitUrl(charId: string) {
     if (HAS_PORTRAIT.has(charId) && getLoadedPortraitImage(charId, state.color)) {
       return `url(${getPortraitAssetUrl(charId, state.color)})`;
     }
     return `url(${getPortrait(charId, 520, 760, state.color).toDataURL()})`;
   }
-  function applySlide(i) {
+  function applySlide(i: number) {
     const url = portraitUrl(CHARACTER_ORDER[i]);
     slidePortraits[i].style.backgroundImage = url;
     if (i === 0) cloneFirstPortrait.style.backgroundImage = url; // 首位克隆同步
@@ -1204,7 +1220,7 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
     for (let i = 0; i < CHARACTER_ORDER.length; i++) applySlide(i);
   }
 
-  function renderSlot(key) {
+  function renderSlot(key: Slot) {
     const charId = state.loadout[key];
     const s = fleetSlots[key];
     s.el.classList.toggle("filled", Boolean(charId));
@@ -1244,15 +1260,15 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
   }
 
   function renderInfo() {
-    const def = characterPresentation(curId());
+    const def = characterPresentation(curId())!;
     if (els.flavor) els.flavor.textContent = def.flavor;
     els.stats.innerHTML = MOBILE_STATS.map(([label, key]) => {
-      let v = def.stats[key];
+      let v: string | number = def.stats[key];
       if (key === "turnRate" || key === "fireRate") v = Number(v).toFixed(2);
       return `<div class="csm-chip"><span>${t(label)}</span><strong>${v}</strong></div>`;
     }).join("");
     els.skills.innerHTML = skillPreviewHTML(curId(), "flagship", true) + skillPreviewHTML(curId(), "sub", true);
-    for (const d of els.dots.children) d.classList.toggle("active", Number(d.dataset.idx) === state.idx);
+    for (const d of els.dots.children) d.classList.toggle("active", Number((d as HTMLButtonElement).dataset.idx) === state.idx);
     renderCta();
   }
 
@@ -1274,11 +1290,11 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
   els.factionBlue.addEventListener("click", () => setColor("blue"));
   els.factionRed.addEventListener("click", () => setColor("red"));
   screen.querySelector('[data-action="flow-back"]')?.addEventListener("click", () => {
-    hide(() => opts.onBack());
+    hide(() => opts.onBack!());
   });
 
   // 立绘区：手指拖动跟手平滑滑动；松手按位移决定切换或回弹
-  let dragX0 = null, dragY0 = null, dragging = false, dragBase = 0;
+  let dragX0: number | null = null, dragY0: number | null = null, dragging = false, dragBase = 0;
   els.stage.addEventListener("touchstart", (e) => {
     const t = e.changedTouches[0];
     dragX0 = t.clientX; dragY0 = t.clientY; dragging = false;
@@ -1287,7 +1303,7 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
   els.stage.addEventListener("touchmove", (e) => {
     if (dragX0 == null) return;
     const t = e.changedTouches[0];
-    const dx = t.clientX - dragX0, dy = t.clientY - dragY0;
+    const dx = t.clientX - dragX0, dy = t.clientY - dragY0!;
     if (!dragging) {
       if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
         dragging = true;
@@ -1318,13 +1334,13 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
 
   function onResize() { snapToIdx(false); }
 
-  function onKey(e) {
+  function onKey(e: KeyboardEvent) {
     if (!screen.isConnected || skillDetails.isOpen()) return;
-    if (e.target.closest?.(".cs-skill-trigger") && ["Enter", " "].includes(e.key)) return;
+    if ((e.target as Element).closest?.(".cs-skill-trigger") && ["Enter", " "].includes(e.key)) return;
     if (e.key === "ArrowLeft") { e.preventDefault(); go(state.idx - 1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); go(state.idx + 1); }
     else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctaAction(); }
-    else if (e.key === "Escape" && opts.onBack) { e.preventDefault(); hide(() => opts.onBack()); }
+    else if (e.key === "Escape" && opts.onBack) { e.preventDefault(); hide(() => opts.onBack!()); }
   }
 
   function show() {
@@ -1359,7 +1375,7 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
     setTimeout(reveal, 300);
   }
 
-  function hide(callback) {
+  function hide(callback?: () => void) {
     skillDetails.close();
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("resize", onResize);
@@ -1376,9 +1392,9 @@ function createMobileCharacterSelect(onLaunch, opts = {}) {
 }
 
 // 对外入口：按视口在「桌面对开书」与「移动专属布局」之间选择（show 时判定，跨档自动重建）
-export function createCharacterSelect(onLaunch, opts = {}) {
-  let impl = null;
-  let builtMobile = null;
+export function createCharacterSelect(onLaunch: Launch, opts: SelectOptions = {}) {
+  let impl: ReturnType<typeof createDesktopCharacterSelect> | null = null;
+  let builtMobile: boolean | null = null;
   function ensure() {
     const m = isMobile();
     if (impl && builtMobile === m) return impl;
@@ -1388,7 +1404,7 @@ export function createCharacterSelect(onLaunch, opts = {}) {
   }
   return {
     show() { ensure().show(); },
-    hide(cb) { if (impl) impl.hide(cb); else if (cb) cb(); },
+    hide(cb?: () => void) { if (impl) impl.hide(cb); else if (cb) cb(); },
     get screen() { return impl ? impl.screen : null; },
   };
 }
@@ -1396,7 +1412,7 @@ export function createCharacterSelect(onLaunch, opts = {}) {
 // ═══════════════════════════════════════════════════
 // In-game Portrait Drawing Utility
 // ═══════════════════════════════════════════════════
-export function drawInGamePortrait(ctx, charId, canvasWidth, canvasHeight, alpha = 0.18, color = "blue", side = "right") {
+export function drawInGamePortrait(ctx: CanvasRenderingContext2D, charId: string | null | undefined, canvasWidth: number, canvasHeight: number, alpha = 0.18, color: Faction = "blue", side: "left" | "right" = "right") {
   if (!charId || !CHARACTER_THEMES[charId]) return;
 
   // 只画原始立绘（带真实透明通道），不再合成底图、也不画边缘羽化矩形，

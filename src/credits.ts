@@ -6,14 +6,18 @@ import { startStarfield } from "./starfield.js";
 import { isMobile } from "./mobile.js";
 import { getLocale, t } from "./i18n.js";
 
-const CREDITS_ZH = [
+type CreditLink = { label: string; href?: string };
+type CreditName = string | CreditLink;
+type Credit = { role: string; name: CreditName | CreditName[] };
+
+const CREDITS_ZH: Credit[] = [
   { role: "画师", name: "橙海" },
   { role: "开发", name: "春日しゅぎ" },
   { role: "设计", name: ["春日しゅぎ", "syd", "可能是寂寞"] },
   { role: "出品", name: ["凉宫春日应援团超能力者组", "凉宫春日应援团开发组"] },
 ];
 
-const CREDITS_EN = [
+const CREDITS_EN: Credit[] = [
   { role: "Artist", name: "cheng hai" },
   { role: "Development", name: { label: "Haruhiyuki", href: "https://github.com/Haruhiyuki" } },
   { role: "Design", name: [{ label: "Haruhiyuki", href: "https://github.com/Haruhiyuki" }, "syd", "Maybe Lonely"] },
@@ -34,8 +38,8 @@ function pageTitle() {
   return getLocale() === "zh" ? t("制作人员") : "Credits";
 }
 
-function creditNameHTML(item) {
-  const entry = typeof item === "string" ? { label: getLocale() === "zh" ? t(item) : item } : item;
+function creditNameHTML(item: CreditName) {
+  const entry: CreditLink = typeof item === "string" ? { label: getLocale() === "zh" ? t(item) : item } : item;
   const label = entry.label || "";
   if (!entry.href) return `<span class="credit-name">${label}</span>`;
   return `<a class="credit-name credit-link" href="${entry.href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
@@ -83,9 +87,9 @@ function mobileTemplate() {
   `;
 }
 
-export function mount(root) {
+export function mount(root: HTMLElement) {
   root.innerHTML = isMobile() ? mobileTemplate() : template();
   const ac = new AbortController();
-  startStarfield(root.querySelector(".page-stars"), ac.signal);
+  startStarfield(root.querySelector<HTMLCanvasElement>(".page-stars"), ac.signal);
   return () => ac.abort();
 }

@@ -6,6 +6,7 @@ import { IS_TEST_BUILD } from "./deployment.js";
 // ═══════════════════════════════════════════════════════════════
 
 import { getFaction } from "./profile.js";
+import type { Faction } from "./profile.js";
 import { startStarfield } from "./starfield.js";
 import { isMobile } from "./mobile.js";
 import { startMenuHero } from "./menu-hero.js";
@@ -55,8 +56,8 @@ function languageCornerHTML() {
     `</div>`;
 }
 
-function bindMenuLanguage(root, signal) {
-  const dropdown = root.querySelector(".ts-language-dropdown");
+function bindMenuLanguage(root: HTMLElement, signal: AbortSignal) {
+  const dropdown = root.querySelector<HTMLElement>(".ts-language-dropdown");
   enhanceCustomSelect(dropdown, {
     signal,
     listId: "menu-language-options",
@@ -67,7 +68,7 @@ function bindMenuLanguage(root, signal) {
     onChoose: ({ changed, restoreFocus }) => {
       // 切换语言会重新挂载首页，将键盘焦点交还给新控件。
       if (changed && restoreFocus) {
-        requestAnimationFrame(() => root.querySelector(".ts-language-trigger")?.focus());
+        requestAnimationFrame(() => root.querySelector<HTMLElement>(".ts-language-trigger")?.focus());
       }
     },
   });
@@ -89,7 +90,7 @@ function menuItemsHTML() {
 
 // 移动端专属：纵向堆叠 —— 标题 / 清晰群像 hero / 大触控菜单行
 // （复用 .ts-bg/.ts-hero-img/.ts-item 钩子，逻辑共享；群像在流内，不再压成满屏毛玻璃背景）
-function mobileTemplate(faction) {
+function mobileTemplate(faction: Faction) {
   return `
     <section class="ts-stage mmenu ts-faction-${faction}">
       <canvas class="ts-bg" aria-hidden="true"></canvas>
@@ -110,7 +111,7 @@ function mobileTemplate(faction) {
   `;
 }
 
-function template(faction) {
+function template(faction: Faction) {
   const items = menuItemsHTML();
 
   return `
@@ -144,7 +145,7 @@ function template(faction) {
   `;
 }
 
-export function mount(root, ctx) {
+export function mount(root: HTMLElement, ctx?: unknown) {
   const faction = getFaction();
   const mobile = isMobile();
   root.innerHTML = (mobile ? mobileTemplate : template)(faction);
@@ -154,20 +155,20 @@ export function mount(root, ctx) {
   const { signal } = ac;
   bindMenuLanguage(root, signal);
 
-  const bg = root.querySelector(".ts-bg");
+  const bg = root.querySelector<HTMLCanvasElement>(".ts-bg");
   startStarfield(bg, signal);
 
-  startMenuHero(root.querySelector(".ts-hero-img"), { faction, signal, mobile });
+  startMenuHero(root.querySelector<HTMLCanvasElement>(".ts-hero-img"), { faction, signal, mobile });
 
-  const items = Array.from(root.querySelectorAll(".ts-item"));
+  const items = Array.from(root.querySelectorAll<HTMLAnchorElement>(".ts-item"));
 
   // 键盘导航
-  function focusItem(idx) {
+  function focusItem(idx: number) {
     const n = items.length;
     items[((idx % n) + n) % n].focus();
   }
   function currentIndex() {
-    return items.indexOf(document.activeElement);
+    return (items as readonly (Element | null)[]).indexOf(document.activeElement);
   }
   window.addEventListener(
     "keydown",

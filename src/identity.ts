@@ -12,10 +12,22 @@ const SESSION_ENDPOINT = "/api/game/session";
 const REQUEST_TIMEOUT_MS = 5000;
 const IDENTITY_CHANGE_EVENT = "haruhi:identity-change";
 
-let identityState = { ready: false, user: null };
-let refreshPromise = null;
+export type IdentityUser = Readonly<{ id: string; nickname: string; avatar: string | null }>;
+export type IdentityState = Readonly<{ ready: boolean; user: IdentityUser | null }>;
+type UserFields = Partial<Record<keyof IdentityUser, unknown>>;
+type SessionResponse = { user?: unknown; ticket?: unknown; error?: string };
+type StoredLogin = Partial<Record<"verifier" | "state" | "issuer" | "createdAt" | "redirectUri", unknown>>;
 
-function normalizeUser(value) {
+declare global {
+  interface WindowEventMap {
+    [IDENTITY_CHANGE_EVENT]: CustomEvent<IdentityState>;
+  }
+}
+
+let identityState: IdentityState = { ready: false, user: null };
+let refreshPromise: Promise<IdentityState> | null = null;
+
+function normalizeUser(value: UserFields | null | undefined): IdentityUser | null {
   if (!value || typeof value !== "object") return null;
   const id = String(value.id || "").trim().slice(0, 160);
   const nickname = Array.from(String(value.nickname || "").replace(/\s+/g, " ").trim())
@@ -26,15 +38,15 @@ function normalizeUser(value) {
   return { id, nickname, avatar };
 }
 
-function publish(user, ready = true) {
-  identityState = { ready, user: normalizeUser(user) };
+function publish(user: unknown, ready = true) {
+  identityState = { ready, user: normalizeUser(user as UserFields | null | undefined) };
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(IDENTITY_CHANGE_EVENT, { detail: getGameIdentity() }));
+    window.dispatchEvent(new CustomEvent<IdentityState>(IDENTITY_CHANGE_EVENT, { detail: getGameIdentity() }));
   }
   return getGameIdentity();
 }
 
-export function getGameIdentity() {
+export function getGameIdentity(): IdentityState {
   return {
     ready: identityState.ready,
     user: identityState.user ? { ...identityState.user } : null,
@@ -47,14 +59,14 @@ function timeoutSignal() {
     : undefined;
 }
 
-async function responseJson(response) {
-  const body = await response.json().catch(() => ({}));
+async function responseJson(response: Response): Promise<SessionResponse> {
+  const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(body.error || `身份服务请求失败（${response.status}）`);
+    const error: Error & { status?: number } = new Error((body as SessionResponse).error || `身份服务请求失败（${response.status}）`);
     error.status = response.status;
     throw error;
   }
-  return body;
+  return body as SessionResponse;
 }
 
 export function refreshGameIdentity({ force = false } = {}) {
@@ -79,7 +91,7 @@ export function refreshGameIdentity({ force = false } = {}) {
   return refreshPromise;
 }
 
-function base64Url(bytes) {
+function base64Url(bytes: Uint8Array) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -142,7 +154,7 @@ export async function beginGameIdentityLogin() {
   window.location.assign(authorize.toString());
 }
 
-function readPkceState() {
+function readPkceState(): StoredLogin | null {
   try {
     return JSON.parse(sessionStorage.getItem(PKCE_STORAGE_KEY) || "null");
   } catch (_error) {
@@ -162,7 +174,7 @@ export async function completeGameIdentityLogin(search = window.location.search)
   if (!params.get("state") || params.get("state") !== stored.state) {
     throw new Error("登录状态校验失败，请重新发起登录");
   }
-  if (!params.get("iss") || params.get("iss").replace(/\/+$/, "") !== stored.issuer) {
+  if (!params.get("iss") || params.get("iss")!.replace(/\/+$/, "") !== stored.issuer) {
     throw new Error("身份提供方校验失败");
   }
   const code = params.get("code");
@@ -184,7 +196,7 @@ export async function completeGameIdentityLogin(search = window.location.search)
   return publish(body.user);
 }
 
-function readCookie(name) {
+function readCookie(name: string) {
   const prefix = `${name}=`;
   for (const part of String(document.cookie || "").split(";")) {
     const item = part.trim();
@@ -197,7 +209,7 @@ function csrfToken() {
   return readCookie("__Host-haruhi_game_csrf") || readCookie("haruhi_game_csrf");
 }
 
-async function gamePost(path) {
+async function gamePost(path: string) {
   const csrf = csrfToken();
   const response = await fetch(path, {
     method: "POST",
@@ -230,7 +242,7 @@ export async function requestGameIdentityTicket() {
     const body = await gamePost("/api/game/ticket");
     return typeof body.ticket === "string" ? body.ticket : null;
   } catch (error) {
-    if (error?.status === 401) publish(null);
+    if ((error as { status?: unknown } | null)?.status === 401) publish(null);
     return null;
   }
 }

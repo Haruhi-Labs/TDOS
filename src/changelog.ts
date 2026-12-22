@@ -1,3 +1,5 @@
+import type { ChangeGroup, ReleaseEntry } from "./changelog/entries.js";
+
 // ═══════════════════════════════════════════════════════════════
 // 公共更新日志（路由 /changelog）—— 内容来自 changelog/entries.js，页面只负责展示。
 // ═══════════════════════════════════════════════════════════════
@@ -7,7 +9,7 @@ import { getLocale, getLocaleInfo, t } from "./i18n.js";
 import { isMobile } from "./mobile.js";
 import { startStarfield } from "./starfield.js";
 
-function escapeHTML(value) {
+function escapeHTML(value: unknown) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -16,7 +18,7 @@ function escapeHTML(value) {
     .replaceAll("'", "&#39;");
 }
 
-function formatReleaseDate(isoDate) {
+function formatReleaseDate(isoDate: string) {
   const [year, month, day] = String(isoDate).split("-").map(Number);
   if (!year || !month || !day) return isoDate;
   return new Date(year, month - 1, day).toLocaleDateString(getLocaleInfo().timeLocale, {
@@ -26,7 +28,7 @@ function formatReleaseDate(isoDate) {
   });
 }
 
-function groupHTML(releaseId, group) {
+function groupHTML(releaseId: ReleaseEntry["id"], group: ChangeGroup) {
   const headingId = `cl-group-${releaseId}-${group.id}`;
   const items = group.items.map((item) => {
     const itemHeading = item.title ? `<h4>${escapeHTML(item.title)}</h4>` : "";
@@ -51,7 +53,7 @@ function groupHTML(releaseId, group) {
   `;
 }
 
-function releaseHTML(release) {
+function releaseHTML(release: ReleaseEntry) {
   return `
     <article class="cl-release" data-release-id="${escapeHTML(release.id)}">
       <div class="cl-sheet">
@@ -98,9 +100,9 @@ function mobileTemplate() {
   `;
 }
 
-export function mount(root) {
+export function mount(root: HTMLElement) {
   root.innerHTML = isMobile() ? mobileTemplate() : template();
   const ac = new AbortController();
-  startStarfield(root.querySelector(".page-stars"), ac.signal);
+  startStarfield(root.querySelector<HTMLCanvasElement>(".page-stars")!, ac.signal);
   return () => ac.abort();
 }

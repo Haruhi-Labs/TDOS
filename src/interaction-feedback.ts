@@ -4,10 +4,10 @@ const PRESSABLE_SELECTOR = [
   '[role="button"]:not([aria-disabled="true"])',
 ].join(",");
 
-function pressableFromEvent(event) {
-  const target = event.target;
+function pressableFromEvent(event: MouseEvent | PointerEvent) {
+  const target = event.target as (EventTarget & Partial<Pick<Element, "closest">>) | null;
   return target && typeof target.closest === "function"
-    ? target.closest(PRESSABLE_SELECTOR)
+    ? target.closest<HTMLElement>(PRESSABLE_SELECTOR)
     : null;
 }
 
@@ -16,11 +16,14 @@ function pressableFromEvent(event) {
 export function installInteractionFeedback({
   documentObject = document,
   windowObject = documentObject.defaultView || window,
+}: {
+  documentObject?: Document;
+  windowObject?: Window & Pick<typeof globalThis, "AbortController">;
 } = {}) {
   const controller = new windowObject.AbortController();
   const listenerOptions = { capture: true, signal: controller.signal };
-  let pressedElement = null;
-  let pressedPointerId = null;
+  let pressedElement: HTMLElement | null = null;
+  let pressedPointerId: number | null = null;
 
   function clearPressed(pointerId = pressedPointerId) {
     if (pressedPointerId !== null && pointerId !== pressedPointerId) {

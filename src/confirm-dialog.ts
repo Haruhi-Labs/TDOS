@@ -1,13 +1,21 @@
 // 通用二次确认弹窗(皮装主题)。返回 Promise<boolean>:确认=true,取消/遮罩/Esc=false。
 // 文案由调用方用 t() 预先本地化后传入;标题/正文用 textContent 写入,避免任何 HTML 注入。
-let activeCleanup = null;
+interface ConfirmOptions {
+  title?: string;
+  body?: string;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+}
 
-export function showConfirm({ title, body = "", confirmText, cancelText, danger = false } = {}) {
+let activeCleanup: ((result: boolean) => void) | null = null;
+
+export function showConfirm({ title, body = "", confirmText, cancelText, danger = false }: ConfirmOptions = {}) {
   // 同一时刻只允许一个:若已有打开的,先按取消关掉
   if (activeCleanup) {
     activeCleanup(false);
   }
-  return new Promise((resolve) => {
+  return new Promise<boolean>((resolve) => {
     const overlay = document.createElement("div");
     overlay.className = "ts-confirm-overlay";
 
@@ -44,7 +52,7 @@ export function showConfirm({ title, body = "", confirmText, cancelText, danger 
     card.appendChild(actions);
     overlay.appendChild(card);
 
-    function finish(result) {
+    function finish(result: boolean) {
       if (activeCleanup !== finish) return;
       activeCleanup = null;
       window.removeEventListener("keydown", onKey, true);
@@ -53,7 +61,7 @@ export function showConfirm({ title, body = "", confirmText, cancelText, danger 
     }
     activeCleanup = finish;
 
-    function onKey(event) {
+    function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         finish(false);
