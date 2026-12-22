@@ -4,6 +4,43 @@ import { DEFAULT_AI_DIFFICULTY, isValidAiDifficulty } from "../shared/game/ai/pa
 import { getRoomFormat } from "../shared/protocol/room-formats.js";
 import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "./config.js";
 
+import type { MatchSimulation } from "../shared/game-core.js";
+import type { RoomFormat, RoomFormatId } from "../shared/protocol/room-formats.js";
+import type { BattleTeam, BattleOutcome } from "../shared/protocol/battle-state.types.js";
+
+export type RoomStatus = "waiting" | "countdown" | "running" | "finished";
+export type Loadout = BattleTeam["loadout"];
+type SeatMap<Value> = Readonly<Record<string, Value>>;
+type Bot = Readonly<{ name: string; loadout: Loadout }>;
+type BotCommandResult = { ok: true; changed: boolean } | { ok: false; changed: false; code: string };
+export type RosterEntry = Bot & Readonly<{ seat: string; sideId: string | null; isBot: boolean }>;
+export type PlayerRow = {
+  seat: string; sideId?: string | null; name: string; playerId: string | null; loadout: Loadout | null;
+  isBot: boolean; ready?: boolean; connected?: boolean;
+};
+export type RoomResult = {
+  roomId: string; finishedAt: number; winnerSeat: string | null; players: PlayerRow[]; endReason?: string;
+  formatId?: RoomFormatId; battleMode?: RoomFormat["battleMode"]; outcome?: BattleOutcome | null;
+};
+type RunningMatch = Omit<MatchSimulation, "phase"> & {
+  phase: "running" | "finished";
+  bunnyHaruhiActive?: boolean;
+};
+type RoomState = {
+  id: string; ownerId: string | null; code: string | null; mode: "ai" | "pvp"; visibility: "private" | "public";
+  kind: "standard" | "tournament"; status: RoomStatus; formatId: RoomFormatId; createdAt: number;
+  countdownEndsAt: number | null; startedAt: number | null; finishedAt: number | null; closesAt: number | null;
+  match: RunningMatch | null; result: RoomResult | null; aiLoadout: Loadout | null; aiDifficulty: string;
+};
+type RoomOptions = Partial<RoomState> & {
+  seats?: SeatMap<string | null>; ready?: SeatMap<boolean>; botSeats?: SeatMap<Bot | null>; spectators?: Iterable<string>;
+};
+type BeginOptions = {
+  createMatch: () => MatchSimulation | null; countdownMs?: number; now?: () => number;
+  matchRoster?: readonly RosterEntry[] | null;
+};
+export interface Room extends Readonly<RoomState> {}
+
 class SnapshotSchedule {
   #elapsed = 0;
   #sequence = 0;
@@ -11,7 +48,7 @@ class SnapshotSchedule {
   get sequence() { return this.#sequence; }
   reset() { this.#elapsed = 0; this.#sequence = 0; }
   next() { return ++this.#sequence; }
-  advance(dt, interval, send) {
+  advance(dt: number, interval: number, send: () => void) {
     this.#elapsed += dt;
     while (this.#elapsed >= interval) {
       this.#elapsed -= interval;
@@ -20,8 +57,10 @@ class SnapshotSchedule {
   }
 }
 
-function buildSeatRecord(seatOrder, source, defaultValue, freezeValue = false) {
-  const record = {};
+function buildSeatRecord<Value>(
+  seatOrder: readonly string[], source: SeatMap<Value> | null | undefined, defaultValue: Value, freezeValue = false,
+): SeatMap<Value> {
+  const record: Record<string, Value> = {};
   for (const seat of seatOrder) {
     const value = source && Object.hasOwn(source, seat) ? source[seat] : defaultValue;
     record[seat] = freezeValue && value ? freezePlainData(copyPlainData(value)) : value;
@@ -31,15 +70,15 @@ function buildSeatRecord(seatOrder, source, defaultValue, freezeValue = false) {
 
 // 房间聚合独占成员、阵营归属与对局生命周期；调度器独占快照时钟，外部只能读取状态或提交领域命令。
 export class Room {
-  #format;
-  #state;
-  #seats;
-  #botSeats;
-  #ready;
-  #spectators;
-  #disconnectedSeats;
-  #matchRoster;
-  #uncontrolledSince = null;
+  #format: RoomFormat;
+  #state: RoomState;
+  #seats: SeatMap<string | null>;
+  #botSeats: SeatMap<Bot | null>;
+  #ready: SeatMap<boolean>;
+  #spectators: ReadonlySet<string>;
+  #disconnectedSeats: ReadonlySet<string>;
+  #matchRoster: readonly RosterEntry[] | null;
+  #uncontrolledSince: number | null = null;
   #schedule = new SnapshotSchedule();
 
   constructor({
@@ -49,7 +88,7 @@ export class Room {
     ready,
     spectators = [],
     ...initial
-  } = {}) {
+  }: RoomOptions = {}) {
     if (
       Object.hasOwn(initial, "snapshotSeq")
       || Object.hasOwn(initial, "snapshotAccumulator")
@@ -78,7 +117,7 @@ export class Room {
       kind: "standard",
       formatId: format.formatId,
     };
-    this.#state = { ...defaults, ...initial, formatId: format.formatId };
+    this.#state = { ...defaults, ...initial, formatId: format.formatId } as RoomState;
     if (!isValidAiDifficulty(this.#state.aiDifficulty)) {
       throw new Error(`不支持的AI难度：${String(this.#state.aiDifficulty)}`);
     }
@@ -93,7 +132,7 @@ export class Room {
     for (const key of Object.keys(this.#state)) {
       Object.defineProperty(this, key, {
         enumerable: true,
-        get: () => this.#state[key],
+        get: () => this.#state[key as keyof RoomState],
       });
     }
   }
@@ -103,7 +142,7 @@ export class Room {
   get stateSchema() { return this.#format.stateSchema; }
   get capacity() { return this.#format.capacity; }
   get seatOrder() { return this.#format.seats; }
-  get seatSides() { return this.#format.seatSideMap; }
+  get seatSides() { return this.#format.seatSideMap as SeatMap<string>; }
   get seats() { return this.#seats; }
   get botSeats() { return this.#botSeats; }
   get ready() { return this.#ready; }
@@ -113,9 +152,9 @@ export class Room {
   get snapshotAccumulator() { return this.#schedule.elapsed; }
   get snapshotSeq() { return this.#schedule.sequence; }
   nextSnapshotSequence() { return this.#schedule.next(); }
-  advanceSnapshots(dt, interval, send) { this.#schedule.advance(dt, interval, send); }
+  advanceSnapshots(dt: number, interval: number, send: () => void) { this.#schedule.advance(dt, interval, send); }
 
-  seatOfPlayer(playerId) {
+  seatOfPlayer(playerId: string | null) {
     if (!playerId) return null;
     for (const seat of this.#format.seats) {
       if (this.#seats[seat] === playerId) return seat;
@@ -123,17 +162,17 @@ export class Room {
     return null;
   }
 
-  sideOfSeat(seat) {
-    return Object.hasOwn(this.#format.seatSideMap, seat) ? this.#format.seatSideMap[seat] : null;
+  sideOfSeat(seat: string) {
+    return Object.hasOwn(this.#format.seatSideMap, seat) ? (this.#format.seatSideMap as SeatMap<string>)[seat] : null;
   }
 
-  assignHost(playerId) {
+  assignHost(playerId: string) {
     if (this.status !== "waiting" || this.kind !== "tournament" || this.ownerId) return false;
     this.#state.ownerId = playerId;
     return true;
   }
 
-  assignOwner(playerId) {
+  assignOwner(playerId: string | null) {
     if (this.kind === "tournament") return false;
     if (playerId === null) {
       this.#state.ownerId = null;
@@ -144,18 +183,18 @@ export class Room {
     return true;
   }
 
-  isBotSeat(seat) {
+  isBotSeat(seat: string) {
     return Boolean(seat && Object.hasOwn(this.#botSeats, seat) && this.#botSeats[seat]);
   }
 
-  isSeatOccupied(seat) {
+  isSeatOccupied(seat: string) {
     return Boolean(seat && Object.hasOwn(this.#seats, seat) && (this.#seats[seat] || this.#botSeats[seat]));
   }
 
-  occupySeat(seat, playerId) {
+  occupySeat(seat: string, playerId: string) {
     if (
       this.status !== "waiting"
-      || !this.#format.seats.includes(seat)
+      || !(this.#format.seats as readonly string[]).includes(seat)
       || !playerId
       || this.isSeatOccupied(seat)
       || Object.values(this.#seats).includes(playerId)
@@ -168,12 +207,12 @@ export class Room {
     return true;
   }
 
-  switchSeat(fromSeat, toSeat, playerId) {
+  switchSeat(fromSeat: string, toSeat: string, playerId: string) {
     if (
       this.status !== "waiting"
       || !this.#format.allowSideSwitch
-      || !this.#format.seats.includes(fromSeat)
-      || !this.#format.seats.includes(toSeat)
+      || !(this.#format.seats as readonly string[]).includes(fromSeat)
+      || !(this.#format.seats as readonly string[]).includes(toSeat)
       || fromSeat === toSeat
       || !playerId
       || this.#seats[fromSeat] !== playerId
@@ -194,11 +233,11 @@ export class Room {
     return true;
   }
 
-  setBotSeat(seat, { enabled, name = "", loadout = null } = {}) {
+  setBotSeat(seat: string, { enabled, name = "", loadout = null }: { enabled?: boolean; name?: string; loadout?: Loadout | null } = {}): BotCommandResult {
     if (this.status !== "waiting") {
       return { ok: false, changed: false, code: "bot_manage_locked" };
     }
-    if (!this.#format.seats.includes(seat)) {
+    if (!(this.#format.seats as readonly string[]).includes(seat)) {
       return { ok: false, changed: false, code: "invalid_seat" };
     }
     if (typeof enabled !== "boolean") {
@@ -232,7 +271,7 @@ export class Room {
     return { ok: true, changed: true };
   }
 
-  fillBotSeats(plan = []) {
+  fillBotSeats(plan: (Bot & { seat: string })[] = []): BotCommandResult {
     if (this.status !== "waiting") {
       return { ok: false, changed: false, code: "bot_manage_locked" };
     }
@@ -243,13 +282,13 @@ export class Room {
       return { ok: true, changed: false };
     }
     const nextBots = { ...this.#botSeats };
-    const seen = new Set();
+    const seen = new Set<string>();
     for (const entry of plan) {
       if (!entry || typeof entry !== "object") {
         return { ok: false, changed: false, code: "invalid_bot_payload" };
       }
       const { seat, name, loadout } = entry;
-      if (!this.#format.seats.includes(seat) || seen.has(seat)) {
+      if (!(this.#format.seats as readonly string[]).includes(seat) || seen.has(seat)) {
         return { ok: false, changed: false, code: "invalid_seat" };
       }
       if (this.isSeatOccupied(seat)) {
@@ -266,7 +305,7 @@ export class Room {
     return { ok: true, changed: true };
   }
 
-  setAiDifficulty(difficulty) {
+  setAiDifficulty(difficulty: string): BotCommandResult {
     if (this.status !== "waiting") {
       return { ok: false, changed: false, code: "bot_manage_locked" };
     }
@@ -281,7 +320,7 @@ export class Room {
     return { ok: true, changed: true };
   }
 
-  releaseSeat(playerId) {
+  releaseSeat(playerId: string) {
     const seats = { ...this.#seats };
     let releasedSeat = null;
     for (const seat of this.#format.seats) {
@@ -308,7 +347,7 @@ export class Room {
     return promoted;
   }
 
-  setReady(seat, playerId, ready) {
+  setReady(seat: string, playerId: string, ready: boolean) {
     if (
       this.status !== "waiting"
       || (this.kind !== "tournament" && !this.#format.requiresReady)
@@ -322,21 +361,21 @@ export class Room {
     return true;
   }
 
-  addSpectator(playerId) {
+  addSpectator(playerId: string) {
     if (!playerId || Object.values(this.#seats).includes(playerId) || this.#spectators.has(playerId)) return false;
     this.#spectators = readonlyIdSet([...this.#spectators, playerId]);
     return true;
   }
 
-  removeSpectator(playerId) {
+  removeSpectator(playerId: string) {
     this.#spectators = readonlyIdSet([...this.#spectators].filter((id) => id !== playerId));
   }
 
-  retainSpectators(ids) {
+  retainSpectators(ids: ReadonlySet<string>) {
     this.#spectators = readonlyIdSet([...this.#spectators].filter((id) => ids.has(id)));
   }
 
-  begin({ createMatch, countdownMs = 0, now = Date.now, matchRoster = null }) {
+  begin({ createMatch, countdownMs = 0, now = Date.now, matchRoster = null }: BeginOptions) {
     if (this.status === "countdown" || this.status === "running") return false;
     const match = createMatch();
     if (!match) return false;
@@ -357,20 +396,20 @@ export class Room {
     return true;
   }
 
-  startRunning(now) {
+  startRunning(now: number) {
     if (this.status !== "countdown" || !this.match || now < Number(this.countdownEndsAt || 0)) return false;
     this.#state.status = "running";
     this.#state.countdownEndsAt = null;
     return true;
   }
 
-  shouldCloseUncontrolledMatch(now) {
+  shouldCloseUncontrolledMatch(now: number) {
     if (this.formatId === "duel" || this.status !== "running" || this.match?.phase !== "running") return false;
     // 按存活的主副舰区分已淘汰席位与暂时禁控席位，给还能自动行动的舰机（含已启用 AI）留出结算时间。
     const aiSeats = new Set(Array.isArray(this.match?.aiSeats) ? this.match.aiSeats : []);
     const hasActiveFleet = this.seatOrder.some((seat) => (
       (this.#seats[seat] || aiSeats.has(seat))
-      && this.match.teamBySeat(seat)?.getPlayerShips().some((ship) => ship.alive)
+      && this.match!.teamBySeat(seat)?.getPlayerShips().some((ship: { alive: boolean }) => ship.alive)
     ));
     if (hasActiveFleet) {
       this.#uncontrolledSince = null;
@@ -380,7 +419,7 @@ export class Room {
     return now - this.#uncontrolledSince >= UNCONTROLLED_ROOM_CLOSE_DELAY_MS;
   }
 
-  finish(now, delay, buildResult) {
+  finish(now: number, delay: number, buildResult: (room: Room, time: number) => RoomResult) {
     if (this.status !== "running" || this.match?.phase !== "finished") return false;
     this.#state.status = "finished";
     this.#state.finishedAt = now;

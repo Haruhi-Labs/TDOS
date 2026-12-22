@@ -13,7 +13,7 @@ export function testClientModule(stem) {
 export function spawnTestServer(options) {
   const mixed = ["server", "shared"].some(folder =>
     readdirSync(join(serverRoot, folder), { recursive: true }).some(file => file.endsWith(".ts")));
-  const args = mixed ? ["--import", "tsx", "server/server.js"] : ["server/server.js"];
+  const args = mixed && !existsSync(join(serverRoot, "server/server-main.ts")) ? ["--import", "tsx", "server/server.js"] : ["server/server.js"];
   return spawn(process.execPath, args, {
     ...options,
     cwd: serverRoot,

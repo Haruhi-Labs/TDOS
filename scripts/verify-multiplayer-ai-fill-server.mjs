@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
-import { createMatchRuntime } from "../server/match-runtime.js";
-import { beginRoomMatch } from "../server/room-state.js";
-import { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } from "../server/config.js";
 import "tsx/esm";
+const { createMatchRuntime } = await import("../server/match-runtime.js");
+const { beginRoomMatch } = await import("../server/room-state.js");
+const { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } = await import("../server/config.js");
 
 const {
   DEFAULT_TEAM_LOADOUT,

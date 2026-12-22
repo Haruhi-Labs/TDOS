@@ -15,6 +15,25 @@ import {
   resolveRequestedRoomFormat,
   seatsForSide,
 } from "../shared/protocol/room-formats.js";
+import type { Player, RoomRegistry } from "./room-registry.js";
+import type { Room, Loadout } from "./room.js";
+import type { RoomFormat } from "../shared/protocol/room-formats.js";
+
+type Failure = { ok: false; message: string };
+type Success = { ok: true };
+type CommandResult = Failure | Success;
+type BotPayload = Record<string, unknown>;
+type BotResult = Failure | (Success & { changed: boolean });
+type SeatResult = Failure | (Success & { seat: string; sideId: string | null });
+type LifecycleOptions = {
+  rooms: Map<string, Room>;
+  registry: RoomRegistry;
+  sendToPlayer: (player: Player, message: Record<string, unknown>) => void;
+  sendRoomStateToMembers: (room: Room) => void;
+  broadcastLobby: () => void;
+  startMatch: (room: Room) => boolean | void;
+  onRoomClosed?: (id: string) => void;
+};
 
 export function createRoomLifecycle({
   rooms,
@@ -24,7 +43,7 @@ export function createRoomLifecycle({
   broadcastLobby,
   startMatch,
   onRoomClosed = () => {},
-}) {
+}: LifecycleOptions) {
   const {
     activeAiSeatCount,
     activeRoomCount,
@@ -45,23 +64,23 @@ export function createRoomLifecycle({
     switchPlayerSeat,
   } = registry;
 
-  function seatOrderOf(room) {
+  function seatOrderOf(room: Room): readonly string[] {
     if (Array.isArray(room?.seatOrder) && room.seatOrder.length > 0) {
       return room.seatOrder;
     }
     return Object.keys(room?.seats || { A: null, B: null });
   }
 
-  function seatedPlayerList(room) {
+  function seatedPlayerList(room: Room) {
     if (!room) return [];
     return seatOrderOf(room)
       .map((seat) => getPlayerById(room.seats?.[seat]))
-      .filter(Boolean);
+      .filter(Boolean) as Player[];
   }
 
-  function roomMemberList(room) {
+  function roomMemberList(room: Room) {
     if (!room) return [];
-    const seen = new Map();
+    const seen = new Map<string, Player>();
     for (const member of seatedPlayerList(room)) {
       seen.set(member.id, member);
     }
@@ -71,7 +90,7 @@ export function createRoomLifecycle({
     return [...seen.values()];
   }
 
-  function formatCapabilityError(formatId, player) {
+  function formatCapabilityError(formatId: string, player: Player): Failure | null {
     const check = evaluateRoomFormatCapability(formatId, {
       rulesetVersion: player?.rulesetVersion,
       stateSchemas: player?.supportedStateSchemas,
@@ -80,7 +99,7 @@ export function createRoomLifecycle({
     return check.ok ? null : { ok: false, message: check.message };
   }
 
-  function roomMembersCapabilityError(room) {
+  function roomMembersCapabilityError(room: Room) {
     if (!room || (room.formatId || "duel") === "duel") {
       return null;
     }
@@ -92,7 +111,7 @@ export function createRoomLifecycle({
   }
 
   // 旧端仍能使用旧阵容房间；含新角色时，玩家与观众都必须声明当前规则。
-  function bunnyClientError(room, player, loadout = player.loadout, includeLoadout = true) {
+  function bunnyClientError(room: Room | null | undefined, player: Player, loadout: Loadout = player.loadout, includeLoadout = true): Failure | null {
     const members = room ? roomMemberList(room) : [];
     const loadouts = typeof room?.match?.allTeams === "function"
       ? room.match.allTeams().map((team) => team.loadout)
@@ -108,7 +127,7 @@ export function createRoomLifecycle({
       : null;
   }
 
-  function transferOwnerIfNeeded(room, previousOwnerId) {
+  function transferOwnerIfNeeded(room: Room, previousOwnerId: string) {
     if (!room || room.kind === "tournament" || (room.formatId || "duel") === "duel") {
       return;
     }
@@ -119,13 +138,13 @@ export function createRoomLifecycle({
     room.assignOwner(nextOwner ? nextOwner.id : null);
   }
 
-  function closeRoom(roomId, reason = "房间已关闭") {
+  function closeRoom(roomId: string, reason = "房间已关闭") {
     const room = rooms.get(roomId);
     if (!room) {
       return;
     }
 
-    const recipients = new Map();
+    const recipients = new Map<string, Player>();
     for (const player of seatedPlayerList(room)) {
       recipients.set(player.id, player);
     }
@@ -146,12 +165,12 @@ export function createRoomLifecycle({
     broadcastLobby();
   }
 
-  function leaveRoom(player, reasonForOthers = "对手离开房间") {
+  function leaveRoom(player: Player, reasonForOthers = "对手离开房间") {
     if (!player.roomId) {
       return;
     }
 
-    const room = rooms.get(player.roomId);
+    const room = rooms.get(player.roomId!);
     const oldRoomId = player.roomId;
     if (!room) {
       resetPlayerRoomState(player);
@@ -252,7 +271,7 @@ export function createRoomLifecycle({
     broadcastLobby();
   }
 
-  function createRoom(player, visibility, mode, kind = "standard", requestedFormatId = undefined) {
+  function createRoom(player: Player, visibility: unknown, mode: unknown, kind: unknown = "standard", requestedFormatId: unknown = undefined): Failure | (Success & { room: Room }) {
     if (player.roomId) {
       return { ok: false, message: "你已经在房间中" };
     }
@@ -309,7 +328,7 @@ export function createRoomLifecycle({
     return { ok: true, room };
   }
 
-  function joinRoom(player, room, options = {}) {
+  function joinRoom(player: Player, room: Room | null | undefined, options: { sideId?: unknown } = {}): SeatResult {
     if (!room) {
       return { ok: false, message: "房间不存在" };
     }
@@ -368,8 +387,8 @@ export function createRoomLifecycle({
     return { ok: true, seat: allocated.seat, sideId: allocated.sideId };
   }
 
-  function setPlayerSide(player, sideId) {
-    const room = rooms.get(player.roomId);
+  function setPlayerSide(player: Player, sideId: unknown): SeatResult {
+    const room = rooms.get(player.roomId!);
     if (!room || player.spectating || !player.seat || room.seats[player.seat] !== player.id) {
       return { ok: false, message: "只有已入座玩家可以切换阵营" };
     }
@@ -382,7 +401,7 @@ export function createRoomLifecycle({
     if (!format.allowSideSwitch) {
       return { ok: false, message: "当前玩法格式不支持切换阵营" };
     }
-    if (typeof sideId !== "string" || !format.sides.includes(sideId)) {
+    if (typeof sideId !== "string" || !(format.sides as readonly string[]).includes(sideId)) {
       return { ok: false, message: "无效的阵营选择" };
     }
     if (room.sideOfSeat(player.seat) === sideId) {
@@ -400,7 +419,7 @@ export function createRoomLifecycle({
     return { ok: true, seat: targetSeat, sideId };
   }
 
-  function spectateRoom(player, room) {
+  function spectateRoom(player: Player, room: Room | null | undefined): CommandResult {
     if (!room) {
       return { ok: false, message: "房间不存在" };
     }
@@ -435,8 +454,8 @@ export function createRoomLifecycle({
     return { ok: true };
   }
 
-  function updateLoadout(player, loadout) {
-    const room = rooms.get(player.roomId);
+  function updateLoadout(player: Player, loadout: unknown): CommandResult {
+    const room = rooms.get(player.roomId!);
     const isMultiFleet = Boolean(room && (room.formatId || "duel") !== "duel");
     if (room && (room.kind === "tournament" || isMultiFleet) && !player.spectating && room.status !== "waiting") {
       return {
@@ -459,8 +478,8 @@ export function createRoomLifecycle({
     return { ok: true };
   }
 
-  function setPlayerReady(player, ready) {
-    const room = rooms.get(player.roomId);
+  function setPlayerReady(player: Player, ready: unknown): CommandResult {
+    const room = rooms.get(player.roomId!);
     const format = room?.format || getRoomFormat(room?.formatId || "duel");
     const supportsReady = Boolean(room && (room.kind === "tournament" || format?.requiresReady));
     if (!room || !supportsReady || player.spectating || !player.seat || room.seats[player.seat] !== player.id) {
@@ -483,8 +502,8 @@ export function createRoomLifecycle({
     return { ok: true };
   }
 
-  function validateBotManagementAccess(player) {
-    const room = rooms.get(player.roomId);
+  function validateBotManagementAccess(player: Player): Failure | (Success & { room: Room; format: RoomFormat }) {
+    const room = rooms.get(player.roomId!);
     if (!room) {
       return { ok: false, message: "房间不存在" };
     }
@@ -510,7 +529,7 @@ export function createRoomLifecycle({
     return { ok: true, room, format };
   }
 
-  function hasDisallowedBotPayloadFields(data) {
+  function hasDisallowedBotPayloadFields(data: unknown) {
     if (!data || typeof data !== "object" || Array.isArray(data)) return true;
     return Object.hasOwn(data, "difficulty")
       || Object.hasOwn(data, "loadout")
@@ -519,7 +538,7 @@ export function createRoomLifecycle({
       || Object.hasOwn(data, "sideId");
   }
 
-  function botSeatErrorMessage(code) {
+  function botSeatErrorMessage(code: string) {
     switch (code) {
       case "bot_manage_locked": return "对局开始后不能修改AI席位";
       case "invalid_seat": return "无效的席位选择";
@@ -530,7 +549,7 @@ export function createRoomLifecycle({
     }
   }
 
-  function setSeatBot(player, data) {
+  function setSeatBot(player: Player, data: BotPayload): BotResult {
     const access = validateBotManagementAccess(player);
     if (!access.ok) return access;
     if (hasDisallowedBotPayloadFields(data) || typeof data.seat !== "string" || typeof data.enabled !== "boolean") {
@@ -553,7 +572,7 @@ export function createRoomLifecycle({
     return { ok: true, changed: result.changed };
   }
 
-  function setBotDifficulty(player, data = {}) {
+  function setBotDifficulty(player: Player, data: BotPayload = {}): BotResult {
     const access = validateBotManagementAccess(player);
     if (!access.ok) return access;
     if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -568,7 +587,7 @@ export function createRoomLifecycle({
       return { ok: false, message: "无效的AI难度" };
     }
     const { room } = access;
-    const result = room.setAiDifficulty(data.difficulty);
+    const result = room.setAiDifficulty(data.difficulty as string);
     if (!result.ok) {
       return { ok: false, message: botSeatErrorMessage(result.code) };
     }
@@ -578,7 +597,7 @@ export function createRoomLifecycle({
     return { ok: true, changed: result.changed };
   }
 
-  function fillBots(player, data = {}) {
+  function fillBots(player: Player, data: BotPayload = {}): BotResult {
     const access = validateBotManagementAccess(player);
     if (!access.ok) return access;
     if (hasDisallowedBotPayloadFields(data)) {
@@ -605,8 +624,8 @@ export function createRoomLifecycle({
     return { ok: true, changed: result.changed };
   }
 
-  function startRoomMatch(player) {
-    const room = rooms.get(player.roomId);
+  function startRoomMatch(player: Player): CommandResult {
+    const room = rooms.get(player.roomId!);
     const isTournament = room?.kind === "tournament";
     const isMultiFleet = Boolean(room && (room.formatId || "duel") !== "duel");
 
@@ -632,7 +651,7 @@ export function createRoomLifecycle({
     const seatsOccupied = format.seats.filter((seat) => isSeatOccupied(room, seat));
     const totalOccupied = occupiedCount(room);
     const humanCount = connectedCount(room);
-    const isSeatReady = (seat) => room.isBotSeat(seat) || Boolean(room.ready[seat]);
+    const isSeatReady = (seat: string) => room.isBotSeat(seat) || Boolean(room.ready[seat]);
 
     if (!isMultiFleet) {
       if (!["A", "B"].every((seat) => isSeatOccupied(room, seat) && isSeatReady(seat))) {

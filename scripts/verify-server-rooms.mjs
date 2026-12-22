@@ -3,8 +3,8 @@ function beginFixture(room) {
 }
 function runFixture(room) { beginFixture(room); room.startRunning(3000); }
 import assert from "node:assert/strict";
-import { MAX_ACTIVE_ROOMS, MAX_STREAM_CAPACITY_UNITS } from "../server/config.js";
 import "tsx/esm";
+const { MAX_ACTIVE_ROOMS, MAX_STREAM_CAPACITY_UNITS } = await import("../server/config.js");
 
 const { Room } = await import("../server/room.js");
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");

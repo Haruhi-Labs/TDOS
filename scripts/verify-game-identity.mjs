@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { createGameIdentityVerifier } from "../server/game-identity.js";
+import "tsx/esm";
+const { createGameIdentityVerifier } = await import("../server/game-identity.js");
 
 const NOW_SECONDS = 1_800_000_000;
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");

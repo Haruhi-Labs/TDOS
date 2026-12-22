@@ -15,28 +15,75 @@ import {
   SPECTATOR_STREAM_DIVISORS,
   STREAM_RECOVERY_STABLE_MS,
 } from "./config.js";
+import type { WebSocket } from "ws";
+import type { BattleState } from "../shared/protocol/battle-state.types.js";
 
-export function createSnapshotStream({ networkStats, now = Date.now }) {
+type Recipient = { ws: WebSocket; networkProtocolVersion: number };
+type StreamStats = Record<"streamTierChanges" | "skippedSnapshots" | "snapshotMessages" | "snapshotRawBytes" | "keyframes" | "deltas", number>;
+type Delivery = { viewKey?: string } & (
+  | { spectating: true; ackSeq?: 0; radar?: never }
+  | { spectating?: false; ackSeq?: number; radar?: object | null }
+);
+export type SnapshotFrame = Readonly<{
+  roomId: string;
+  roomSnapshotSeq: number;
+  tick: number;
+  simTime: number;
+  serverTime: number;
+  state: BattleState;
+  stateBytes: number;
+  stateText?: string;
+}>;
+type SnapshotHeader = {
+  roomId: string;
+  snapshotSeq: number;
+  serverFrame: number;
+  tick: number;
+  simTime: number;
+  serverTime: number;
+  snapshotRate: number;
+  streamTier: number;
+  ackSeq: number;
+  spectating?: true;
+  radar?: object;
+};
+type Stream = {
+  sequence: number;
+  lastState: BattleState | null;
+  lastStateBytes?: number;
+  lastRoomSnapshotSeq: number;
+  lastKeyframeRoomSeq: number;
+  lastKeyframeSeq: number;
+  lastKeyframeBytes: number;
+  forceKeyframe: boolean;
+  rateTier: number;
+  phase: number;
+  lastDeliveryAckSeq: number;
+  lastDeliveryAckAt: number;
+  healthySince: number;
+};
+
+export function createSnapshotStream({ networkStats, now = Date.now }: { networkStats: StreamStats; now?: () => number }) {
   let nextSnapshotStreamPhase = 0;
-  const streams = new WeakMap();
-  const framePatches = new WeakMap();
-  const frameTexts = new WeakMap();
+  const streams = new WeakMap<Recipient, Stream>();
+  const framePatches = new WeakMap<SnapshotFrame, Map<string, string>>();
+  const frameTexts = new WeakMap<SnapshotFrame, string>();
 
-  function send(ws, payload) {
+  function send(ws: WebSocket, payload: unknown) {
     if (!ws || ws.readyState !== 1) {
       return;
     }
     ws.send(JSON.stringify(payload));
   }
   
-  function sendToPlayer(player, payload) {
+  function sendToPlayer(player: Recipient | null, payload: unknown) {
     if (!player) {
       return;
     }
     send(player.ws, payload);
   }
   
-  function resetSnapshotStream(player) {
+  function resetSnapshotStream(player: Recipient) {
     if (!player) {
       return;
     }
@@ -57,12 +104,12 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     });
   }
   
-  function requestKeyframe(player) {
+  function requestKeyframe(player: Recipient) {
     const stream = streams.get(player);
     if (stream) stream.forceKeyframe = true;
   }
 
-  function upgradeProtocol(player) {
+  function upgradeProtocol(player: Recipient) {
     const stream = streams.get(player);
     if (!stream) return;
     stream.forceKeyframe = true;
@@ -72,7 +119,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     stream.lastDeliveryAckAt = now();
   }
 
-  function acknowledge(player, sequence) {
+  function acknowledge(player: Recipient, sequence: number) {
     const stream = streams.get(player);
     if (!stream || !Number.isInteger(sequence) || sequence <= stream.lastDeliveryAckSeq || sequence > stream.sequence) return false;
     stream.lastDeliveryAckSeq = sequence;
@@ -80,16 +127,16 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     return true;
   }
 
-  function rateTierFor(player) {
+  function rateTierFor(player: Recipient) {
     return streams.get(player)?.rateTier || 0;
   }
 
-  function streamDivisors(options) {
+  function streamDivisors(options: Delivery) {
     return options.spectating ? SPECTATOR_STREAM_DIVISORS : PLAYER_STREAM_DIVISORS;
   }
   
-  function updateStreamCongestion(player, now, options, frame) {
-    const stream = streams.get(player);
+  function updateStreamCongestion(player: Recipient, now: number, options: Delivery, frame: SnapshotFrame) {
+    const stream = streams.get(player)!;
     const bufferedBytes = Number(player.ws.bufferedAmount) || 0;
     const inFlight = Math.max(0, stream.sequence - stream.lastDeliveryAckSeq);
     // 已全部确认时没有在途数据，等待阶段即使很久没有新 ACK 也不属于拥塞。
@@ -142,7 +189,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     }
   }
   
-  function sendSnapshotToPlayer(player, frame, options = {}) {
+  function sendSnapshotToPlayer(player: Recipient, frame: SnapshotFrame, options: Delivery = {}) {
     if (!player || !player.ws || player.ws.readyState !== 1) {
       return false;
     }
@@ -151,7 +198,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     if (player.ws.bufferedAmount > MAX_SNAPSHOT_BUFFERED_BYTES) {
       networkStats.skippedSnapshots += 1;
       if (streams.get(player)) {
-        streams.get(player).forceKeyframe = true;
+        streams.get(player)!.forceKeyframe = true;
       }
       return false;
     }
@@ -159,7 +206,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
     if (!streams.get(player)) {
       resetSnapshotStream(player);
     }
-    const stream = streams.get(player);
+    const stream = streams.get(player)!;
     const currentTime = now();
     const supportsDeltaProtocol = Number(player.networkProtocolVersion) >= 2;
     if (supportsDeltaProtocol) {
@@ -174,7 +221,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
       return false;
     }
     const snapshotSeq = stream.sequence + 1;
-    const header = {
+    const header: SnapshotHeader = {
       roomId: frame.roomId,
       snapshotSeq,
       serverFrame: frame.roomSnapshotSeq,
@@ -207,7 +254,7 @@ export function createSnapshotStream({ networkStats, now = Date.now }) {
       const baseRoomSeq = stream.lastRoomSnapshotSeq;
       const cacheKey = `${String(options.viewKey || "shared")}:${baseRoomSeq}`;
       if (!framePatches.has(frame)) framePatches.set(frame, new Map());
-      const patchCache = framePatches.get(frame);
+      const patchCache = framePatches.get(frame)!;
       let patchText = patchCache.get(cacheKey);
       if (!patchCache.has(cacheKey)) {
         // 同一房间、同一视图权限与基线序号的连接复用差量 JSON 文本，

@@ -7,6 +7,28 @@ import {
   MAX_CATCHUP_STEPS,
   SNAPSHOT_INTERVAL,
 } from "./config.js";
+import type { Room, RoomResult } from "./room.js";
+
+type RuntimeOptions = {
+  rooms: ReadonlyMap<string, Room>;
+  applyQueuedInputs: (room: Room) => void;
+  sendSnapshot: (room: Room) => void;
+  sendRoomStateToMembers: (room: Room) => void;
+  broadcastLobby: () => void;
+  buildMatchResult: (room: Room, now: number) => RoomResult;
+  closeRoom: (roomId: string, reason: string) => void;
+  onMatchFinished?: (room: Room, time: number) => void;
+  onTickSample?: ((duration: number, activeRooms: number) => void) | null;
+  onLoopAdvance?: ((steps: number) => void) | null;
+  finishedRoomCloseDelayMs?: number;
+  now?: () => number;
+  highResNow?: () => number;
+  schedule?: (callback: () => void, delay: number) => void;
+  tickDt?: number;
+  snapshotInterval?: number;
+  maxCatchupSteps?: number;
+  loopIdleMs?: number;
+};
 
 export function createMatchRuntime({
   rooms,
@@ -27,7 +49,7 @@ export function createMatchRuntime({
   snapshotInterval = SNAPSHOT_INTERVAL,
   maxCatchupSteps = MAX_CATCHUP_STEPS,
   loopIdleMs = LOOP_IDLE_MS,
-}) {
+}: RuntimeOptions) {
   const closeDelayMs = Number.isFinite(Number(finishedRoomCloseDelayMs))
     ? Math.max(0, Number(finishedRoomCloseDelayMs))
     : FINISHED_ROOM_CLOSE_DELAY_MS;

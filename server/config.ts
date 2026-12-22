@@ -1,7 +1,7 @@
 import { SNAPSHOT_RATE } from "../shared/game/foundation/constants.js";
 import { resolve } from "node:path";
 
-function envInteger(name, fallback, min, max) {
+function envInteger(name: string, fallback: number, min: number, max: number) {
   const value = Number(process.env[name]);
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
 }

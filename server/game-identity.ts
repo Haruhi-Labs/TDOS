@@ -1,3 +1,9 @@
+type IdentityOptions = { publicKey?: string; issuers?: readonly string[]; now?: () => number };
+type FailureReason = "identity_disabled" | "invalid_ticket" | "invalid_header" | "invalid_signature"
+  | "invalid_audience" | "expired_ticket" | "invalid_claims" | "replayed_ticket" | "replay_cache_full";
+export type GameIdentity = { id: string; nickname: string; avatar: string | null };
+type Verification = { ok: true; identity: GameIdentity } | { ok: false; reason: FailureReason };
+
 import { createPublicKey, verify as verifySignature } from "node:crypto";
 
 const EXPECTED_AUDIENCE = "haruhi-game-ws";
@@ -7,16 +13,16 @@ const MAX_TICKET_LIFETIME_SECONDS = 90;
 const CLOCK_SKEW_SECONDS = 5;
 const MAX_REPLAY_CACHE_ENTRIES = 10_000;
 
-function decodeJson(segment) {
+function decodeJson(segment: string): Record<string, unknown> {
   if (!/^[A-Za-z0-9_-]+$/.test(segment)) throw new Error("invalid_encoding");
   return JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
 }
 
-function normalizeIssuer(value) {
+function normalizeIssuer(value: unknown) {
   return String(value || "").trim().replace(/\/+$/, "");
 }
 
-function buildPublicKey(rawKey) {
+function buildPublicKey(rawKey: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(rawKey)) return null;
   try {
     return createPublicKey({
@@ -28,22 +34,22 @@ function buildPublicKey(rawKey) {
   }
 }
 
-export function createGameIdentityVerifier({ publicKey = "", issuers = [], now = Date.now } = {}) {
+export function createGameIdentityVerifier({ publicKey = "", issuers = [], now = Date.now }: IdentityOptions = {}) {
   const key = buildPublicKey(String(publicKey || "").trim());
   const allowedIssuers = new Set(issuers.map(normalizeIssuer).filter(Boolean));
-  const usedTokenIds = new Map();
+  const usedTokenIds = new Map<string, number>();
 
-  function cleanup(nowSeconds) {
+  function cleanup(nowSeconds: number) {
     for (const [tokenId, expiresAt] of usedTokenIds) {
       if (expiresAt + CLOCK_SKEW_SECONDS < nowSeconds) usedTokenIds.delete(tokenId);
     }
   }
 
-  function fail(reason) {
+  function fail(reason: FailureReason): Verification {
     return { ok: false, reason };
   }
 
-  function verifyAndConsume(ticket) {
+  function verifyAndConsume(ticket: unknown): Verification {
     if (!key || allowedIssuers.size === 0) return fail("identity_disabled");
     if (typeof ticket !== "string" || !ticket || Buffer.byteLength(ticket) > MAX_TICKET_BYTES) {
       return fail("invalid_ticket");
@@ -55,7 +61,7 @@ export function createGameIdentityVerifier({ publicKey = "", issuers = [], now =
     let claims;
     try {
       header = decodeJson(segments[0]);
-      claims = decodeJson(segments[1]);
+      claims = decodeJson(segments[1]) as Record<string, unknown> & { iat: number; exp: number };
     } catch (_error) {
       return fail("invalid_ticket");
     }

@@ -17,7 +17,7 @@ export const CONTROL_MESSAGE_TYPES = new Set([
   "set_statistics_profile",
   "get_winrate_stats",
   "report_solo_match",
-]);
+] as const);
 
 export const RULESET_GUARDED_MESSAGE_TYPES = new Set([
   "create_room",
@@ -33,7 +33,7 @@ export const RULESET_GUARDED_MESSAGE_TYPES = new Set([
   "select_ship",
   "input",
   "report_solo_match",
-]);
+] as const);
 
 const MESSAGE_CODES = {
   "兔女郎春日阵容需要所有玩家及观众刷新到当前规则版本": "bunny_ruleset_required",
@@ -94,9 +94,9 @@ const MESSAGE_CODES = {
   "无效的AI难度": "invalid_bot_difficulty",
 };
 
-export function messageCode(message, fallback = "unknown") {
+export function messageCode(message: unknown, fallback = "unknown") {
   const raw = String(message || "");
-  if (MESSAGE_CODES[raw]) return MESSAGE_CODES[raw];
+  if (MESSAGE_CODES[raw as keyof typeof MESSAGE_CODES]) return MESSAGE_CODES[raw as keyof typeof MESSAGE_CODES];
   if (raw.includes("左翼舰队获胜")) return "match_ended_left_win";
   if (raw.includes("右翼舰队获胜")) return "match_ended_right_win";
   return fallback;

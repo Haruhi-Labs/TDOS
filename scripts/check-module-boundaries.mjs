@@ -118,12 +118,6 @@ const leafBoundaries = [
     forbiddenTarget: "src/battle/render.js",
     reason: "底层 WebGL 图元与驱动不得反向依赖战场绘制编排入口",
   },
-  {
-    dir: "server",
-    allowedRoot: null,
-    forbiddenTarget: "server/server.js",
-    reason: "服务端领域模块不得反向依赖进程入口",
-  },
 ];
 
 for (const boundary of leafBoundaries) {
@@ -143,11 +137,12 @@ for (const boundary of leafBoundaries) {
   }
 }
 
-for (const fileName of ["server/config.js", "server/protocol.js", "server/snapshot-stream.js"]) {
-  const file = resolve(ROOT, fileName);
+for (const file of walk("server")) {
+  const fileName = display(file);
+  if (fileName === "server/server.js") continue;
   for (const { target } of importsOf(file)) {
-    if (target === resolve(ROOT, "server/server.js")) {
-      failures.push(`${fileName} 不得反向依赖 server/server.js`);
+    if (target === resolve(ROOT, "server/server.js") || target === resolve(ROOT, "server/server-main.js")) {
+      failures.push(`${fileName} 不得反向依赖 ${display(target)}`);
     }
   }
 }
@@ -245,7 +240,8 @@ const requiredLinks = [
   ["shared/game/ai/policy/heuristics/context.js", "../tactics/character-counterplay.js"],
   ["shared/game/ai/policy/heuristics/context.js", "../tactics/shamisen-hunt.js"],
   ["server/match-runtime.js", "../shared/game/runtime/fixed-step-clock.js"],
-  ["server/server.js", "../shared/protocol/ruleset-version.js"],
+  ["server/server.js", "./server-main.js"],
+  ["server/server-main.js", "../shared/protocol/ruleset-version.js"],
   ["shared/game/runtime/action-dispatcher.js", "../../protocol/match-actions.js"],
   ["src/solo.js", "../shared/protocol/match-actions.js"],
   ["src/solo.js", "./battle/action-transport.js"],
@@ -275,13 +271,13 @@ const requiredLinks = [
   ["src/battle/render.js", "./render/haruhi-hero-power.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/driver.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/native-context.js"],
-  ["server/server.js", "./config.js"],
-  ["server/server.js", "./protocol.js"],
-  ["server/server.js", "./snapshot-stream.js"],
-  ["server/server.js", "./room-registry.js"],
-  ["server/server.js", "./room-lifecycle.js"],
-  ["server/server.js", "./input-queue.js"],
-  ["server/server.js", "./match-runtime.js"],
+  ["server/server-main.js", "./config.js"],
+  ["server/server-main.js", "./protocol.js"],
+  ["server/server-main.js", "./snapshot-stream.js"],
+  ["server/server-main.js", "./room-registry.js"],
+  ["server/server-main.js", "./room-lifecycle.js"],
+  ["server/server-main.js", "./input-queue.js"],
+  ["server/server-main.js", "./match-runtime.js"],
 ];
 
 for (const [fileName, specifier] of requiredLinks) {

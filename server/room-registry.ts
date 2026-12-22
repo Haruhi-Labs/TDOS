@@ -3,6 +3,41 @@ import { copyPlainData } from "../shared/data/plain-data.js";
 import { cloneLoadout, DEFAULT_AI_LOADOUT, randomAiLoadout } from "../shared/game/characters/catalog.js";
 import { getRoomFormat, seatsForSide } from "../shared/protocol/room-formats.js";
 import { ROOM_CAPACITY } from "./config.js";
+import type { GameIdentity } from "./game-identity.js";
+import type { WebSocket } from "ws";
+import type { ShipKey } from "../shared/protocol/match-actions.js";
+import type { RoomFormatId } from "../shared/protocol/room-formats.js";
+import type { Loadout, PlayerRow, RoomResult, RosterEntry } from "./room.js";
+
+type CloneLoadout = (loadout: Loadout) => Loadout;
+
+export interface Player {
+  id: string;
+  name: string;
+  loadout: Loadout;
+  ws: WebSocket;
+  roomId: string | null;
+  seat: string | null;
+  spectating: boolean;
+  selectedShipKey: ShipKey;
+  rateLimits: Map<string, { tokens: number; updatedAt: number }>;
+  networkProtocolVersion: number;
+  rulesetVersion: string;
+  rulesetCompatible: boolean;
+  supportsTournamentRooms: boolean;
+  supportedStateSchemas: Set<string>;
+  supportedRoomFormats: Set<string>;
+  statisticsProfile: { clientId: string; nickname: string; faction: string; locale: string } | null;
+  identity: GameIdentity | null;
+}
+type RegistryOptions = {
+  players?: Map<string, Player>;
+  rooms?: Map<string, Room>;
+  resetSnapshotStream?: (player: Player) => void;
+  resetPlayerInputs?: (player: Player) => void;
+};
+type Allocation = { ok: true; seat: string; sideId: string | null } | { ok: false; message: string };
+export type RoomRegistry = ReturnType<typeof createRoomRegistry>;
 
 function randomSixDigitId() {
   return String(Math.floor(Math.random() * 900000 + 100000));
@@ -13,8 +48,8 @@ export function createRoomRegistry({
   rooms = new Map(),
   resetSnapshotStream = () => {},
   resetPlayerInputs = () => {},
-} = {}) {
-  function getPlayerById(playerId) {
+}: RegistryOptions = {}) {
+  function getPlayerById(playerId: string | null) {
     if (!playerId) {
       return null;
     }
@@ -31,7 +66,7 @@ export function createRoomRegistry({
     return count;
   }
 
-  function roomAiSeatCount(room) {
+  function roomAiSeatCount(room: Room) {
     if (!room) return 0;
     if (room.match && Array.isArray(room.match.aiSeats)) {
       return room.match.aiSeats.length;
@@ -87,7 +122,7 @@ export function createRoomRegistry({
     return code;
   }
 
-  function seatOrderOf(room) {
+  function seatOrderOf(room: Room): readonly string[] {
     if (Array.isArray(room?.seatOrder) && room.seatOrder.length > 0) {
       return room.seatOrder;
     }
@@ -95,25 +130,25 @@ export function createRoomRegistry({
   }
 
   // 保持真人在席语义，用于连接发送、房主转移和普通房无人回收。
-  function connectedCount(room) {
+  function connectedCount(room: Room) {
     if (!room) return 0;
     return seatOrderOf(room).map((seat) => room.seats?.[seat]).filter(Boolean).length;
   }
 
-  function isSeatOccupied(room, seat) {
+  function isSeatOccupied(room: Room, seat: string) {
     if (!room || !seat) return false;
     return room.isSeatOccupied
       ? room.isSeatOccupied(seat)
       : Boolean(room.seats?.[seat] || room.botSeats?.[seat]);
   }
 
-  function occupiedCount(room) {
+  function occupiedCount(room: Room) {
     if (!room) return 0;
     return seatOrderOf(room).filter((seat) => isSeatOccupied(room, seat)).length;
   }
 
-  function seatedPlayers(room) {
-    const list = [];
+  function seatedPlayers(room: Room) {
+    const list: { seat: string; sideId: string | null; player: Player }[] = [];
     if (!room) return list;
     for (const seat of seatOrderOf(room)) {
       const player = getPlayerById(room.seats?.[seat]);
@@ -128,8 +163,8 @@ export function createRoomRegistry({
     return list;
   }
 
-  function roomSpectators(room) {
-    const list = [];
+  function roomSpectators(room: Room) {
+    const list: Player[] = [];
     if (!room || !room.spectators) {
       return list;
     }
@@ -142,20 +177,20 @@ export function createRoomRegistry({
     return list;
   }
 
-  function pruneRoomSpectators(room) {
+  function pruneRoomSpectators(room: Room) {
     const activeIds = new Set(roomSpectators(room).map((player) => player.id));
     room.retainSpectators(activeIds);
   }
 
-  function spectatorCount(room) {
+  function spectatorCount(room: Room) {
     return roomSpectators(room).length;
   }
 
-  function findAvailableSeat(room, requestedSideId = null) {
+  function findAvailableSeat(room: Room, requestedSideId: unknown = null): Allocation {
     const format = room.format || getRoomFormat(room.formatId || "duel");
     const hasSideRequest = requestedSideId !== undefined && requestedSideId !== null && requestedSideId !== "";
     if (hasSideRequest) {
-      if (typeof requestedSideId !== "string" || !format.sides.includes(requestedSideId)) {
+      if (typeof requestedSideId !== "string" || !(format.sides as readonly string[]).includes(requestedSideId)) {
         return { ok: false, message: "无效的阵营选择" };
       }
       const candidates = seatsForSide(format.formatId, requestedSideId);
@@ -191,10 +226,10 @@ export function createRoomRegistry({
     if (!freeSeat) {
       return { ok: false, message: "房间已满或不可加入" };
     }
-    return { ok: true, seat: freeSeat, sideId: format.seatSideMap[freeSeat] };
+    return { ok: true, seat: freeSeat, sideId: (format.seatSideMap as Record<string, string>)[freeSeat] };
   }
 
-  function seatPlayerRows(room) {
+  function seatPlayerRows(room: Room): PlayerRow[] {
     const formatId = room.formatId || "duel";
     if (formatId === "duel" && room.mode === "ai") {
       const playerA = getPlayerById(room.seats.A);
@@ -203,7 +238,7 @@ export function createRoomRegistry({
           seat: "A",
           name: playerA ? playerA.name : "空位",
           playerId: playerA ? playerA.id : null,
-          loadout: playerA ? cloneLoadout(playerA.loadout) : null,
+          loadout: playerA ? (cloneLoadout as CloneLoadout)(playerA.loadout) : null,
           isBot: false,
           ready: Boolean(room.ready?.A),
         },
@@ -211,22 +246,22 @@ export function createRoomRegistry({
           seat: "B",
           name: "统合思念体AI",
           playerId: null,
-          loadout: cloneLoadout(room.aiLoadout || DEFAULT_AI_LOADOUT),
+          loadout: (cloneLoadout as CloneLoadout)(room.aiLoadout || DEFAULT_AI_LOADOUT),
           isBot: true,
         },
       ];
     }
 
     if (Array.isArray(room.matchRoster) && room.matchRoster.length > 0) {
-      return room.matchRoster.map((entry) => {
+      return room.matchRoster.map((entry: RosterEntry) => {
         const isBot = Boolean(entry.isBot);
         const onlinePlayer = isBot ? null : getPlayerById(room.seats[entry.seat]);
         const disconnected = !isBot && Boolean(room.disconnectedSeats?.has(entry.seat));
-        const row = {
+        const row: PlayerRow = {
           seat: entry.seat,
           name: isBot ? entry.name : (onlinePlayer ? onlinePlayer.name : entry.name),
           playerId: isBot ? null : (onlinePlayer ? onlinePlayer.id : null),
-          loadout: cloneLoadout(entry.loadout),
+          loadout: (cloneLoadout as CloneLoadout)(entry.loadout),
           isBot,
           ready: isBot ? true : Boolean(room.ready?.[entry.seat]),
           connected: isBot ? true : (Boolean(onlinePlayer) && !disconnected),
@@ -241,11 +276,11 @@ export function createRoomRegistry({
     return seatOrderOf(room).map((seat) => {
       const bot = room.botSeats?.[seat] || null;
       if (bot) {
-        const row = {
+        const row: PlayerRow = {
           seat,
           name: bot.name,
           playerId: null,
-          loadout: cloneLoadout(bot.loadout),
+          loadout: (cloneLoadout as CloneLoadout)(bot.loadout),
           isBot: true,
           ready: true,
           connected: true,
@@ -256,11 +291,11 @@ export function createRoomRegistry({
         return row;
       }
       const player = getPlayerById(room.seats[seat]);
-      const row = {
+      const row: PlayerRow = {
         seat,
         name: player ? player.name : "空位",
         playerId: player ? player.id : null,
-        loadout: player ? cloneLoadout(player.loadout) : null,
+        loadout: player ? (cloneLoadout as CloneLoadout)(player.loadout) : null,
         isBot: false,
         ready: Boolean(room.ready?.[seat]),
         connected: Boolean(player),
@@ -272,7 +307,7 @@ export function createRoomRegistry({
     });
   }
 
-  function buildMatchResult(room, now = Date.now()) {
+  function buildMatchResult(room: Room, now = Date.now()): RoomResult {
     const formatId = room.formatId || "duel";
     if (formatId === "duel") {
       return {
@@ -282,7 +317,7 @@ export function createRoomRegistry({
         finishedAt: now,
         players: seatPlayerRows(room).map((row) => ({
           ...row,
-          loadout: row.loadout ? cloneLoadout(row.loadout) : null,
+          loadout: row.loadout ? (cloneLoadout as CloneLoadout)(row.loadout) : null,
         })),
       };
     }
@@ -297,19 +332,19 @@ export function createRoomRegistry({
       finishedAt: now,
       players: seatPlayerRows(room).map((row) => ({
         ...row,
-        loadout: row.loadout ? cloneLoadout(row.loadout) : null,
+        loadout: row.loadout ? (cloneLoadout as CloneLoadout)(row.loadout) : null,
       })),
     };
   }
 
-  function displayPlayerRows(room) {
+  function displayPlayerRows(room: Room): PlayerRow[] {
     if (room && room.result && Array.isArray(room.result.players)) {
       return copyPlainData(room.result.players);
     }
     return seatPlayerRows(room);
   }
 
-  function buildRoomStatePayload(room, viewerId = null) {
+  function buildRoomStatePayload(room: Room, viewerId: string | null = null) {
     const formatId = room.formatId || "duel";
     const isMultiFleet = formatId !== "duel";
     const viewer = viewerId ? getPlayerById(viewerId) : null;
@@ -353,7 +388,7 @@ export function createRoomRegistry({
                 : null,
           }
         : {}),
-      ...((result?.endReason || room.match?.endReason) ? { endReason: result?.endReason || room.match.endReason } : {}),
+      ...((result?.endReason || room.match?.endReason) ? { endReason: result?.endReason || room.match!.endReason } : {}),
       finishedAt: result ? result.finishedAt : room.finishedAt,
       closesAt: room.closesAt || null,
       createdAt: room.createdAt,
@@ -367,7 +402,7 @@ export function createRoomRegistry({
           ...(isMultiFleet ? { sideId: viewerSideId, isOwner } : {}),
           spectating: Boolean(viewer.spectating),
           isHost,
-          loadout: cloneLoadout(viewer.loadout),
+          loadout: (cloneLoadout as CloneLoadout)(viewer.loadout),
         }
       : null;
 
@@ -435,7 +470,7 @@ export function createRoomRegistry({
     return { type: "lobby", rooms: list, now };
   }
 
-  function resetPlayerRoomState(player) {
+  function resetPlayerRoomState(player: Player) {
     player.roomId = null;
     player.seat = null;
     player.spectating = false;
@@ -443,7 +478,7 @@ export function createRoomRegistry({
     resetSnapshotStream(player);
   }
 
-  function assignPlayerToRoom(player, room, seat) {
+  function assignPlayerToRoom(player: Player, room: Room, seat: string) {
     if (!room.occupySeat(seat, player.id)) return false;
     player.roomId = room.id;
     player.seat = seat;
@@ -454,14 +489,14 @@ export function createRoomRegistry({
     return true;
   }
 
-  function switchPlayerSeat(player, room, targetSeat) {
+  function switchPlayerSeat(player: Player, room: Room, targetSeat: string) {
     if (!player || !room || !player.seat) return false;
     if (!room.switchSeat(player.seat, targetSeat, player.id)) return false;
     player.seat = targetSeat;
     return true;
   }
 
-  function assignSpectatorToRoom(player, room) {
+  function assignSpectatorToRoom(player: Player, room: Room) {
     pruneRoomSpectators(room);
     if (!room.addSpectator(player.id)) return false;
     player.roomId = room.id;
@@ -473,7 +508,7 @@ export function createRoomRegistry({
     return true;
   }
 
-  function createRoomRecord(visibility, mode, now = Date.now(), kind = "standard", formatId = "duel") {
+  function createRoomRecord(visibility: unknown, mode: unknown, now = Date.now(), kind: unknown = "standard", formatId: RoomFormatId = "duel") {
     const safeVisibility = visibility === "private" ? "private" : "public";
     const safeMode = mode === "ai" ? "ai" : "pvp";
     const format = getRoomFormat(formatId);
@@ -502,15 +537,15 @@ export function createRoomRegistry({
     });
   }
 
-  function validShipKey(shipKey) {
+  function validShipKey(shipKey: unknown): ShipKey {
     return shipKey === "main" || shipKey === "sub1" || shipKey === "sub2" ? shipKey : "main";
   }
 
-  function selectedShipsForRoom(room) {
+  function selectedShipsForRoom(room: Room) {
     const seats = Array.isArray(room?.match?.seatOrder) && room.match.seatOrder.length > 0
       ? room.match.seatOrder
       : seatOrderOf(room);
-    const result = {};
+    const result: Record<string, ShipKey> = {};
     for (const seat of seats) {
       const player = getPlayerById(room.seats?.[seat]);
       result[seat] = validShipKey(player ? player.selectedShipKey : "main");
@@ -518,7 +553,7 @@ export function createRoomRegistry({
     return result;
   }
 
-  function findPrivateRoom(code) {
+  function findPrivateRoom(code: string) {
     return [...rooms.values()].find((room) => room.visibility === "private" && room.code === code) || null;
   }
 
