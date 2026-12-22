@@ -1,9 +1,9 @@
-import { skillText, t } from "../i18n.js";
+import { skillText, t, type SkillMode } from "../i18n.js";
 import { skillDetailRows, skillOverview } from "./skill-presentation.js";
 
 let nextPopoverId = 0;
 
-export function skillPreviewHTML(characterId, mode, mobile = false) {
+export function skillPreviewHTML(characterId: string, mode: SkillMode, mobile = false) {
   const type = t(mode === "sub" ? "分舰技" : "旗舰技");
   const name = skillText(characterId, mode);
   const root = mobile ? "csm-skill" : "cs-page-skill";
@@ -18,10 +18,10 @@ export function skillPreviewHTML(characterId, mode, mobile = false) {
 }
 
 // 详情位于原生浮层，贴近技能入口；不锁定书页，也不遮暗背景。
-export function createSkillDetails(screen) {
-  let panel = null;
-  let anchor = null;
-  let release = null;
+export function createSkillDetails(screen: HTMLElement) {
+  let panel: HTMLDivElement | null = null;
+  let anchor: HTMLButtonElement | null = null;
+  let release: (() => void) | null = null;
 
   function close(returnFocus = false) {
     if (!panel) return;
@@ -40,11 +40,11 @@ export function createSkillDetails(screen) {
     });
   }
 
-  function open(button, keyboard) {
+  function open(button: HTMLButtonElement, keyboard: boolean) {
     if (anchor === button) { close(keyboard); return; }
     close();
-    const characterId = button.dataset.character;
-    const mode = button.dataset.skillMode;
+    const characterId = button.dataset.character!;
+    const mode = button.dataset.skillMode as SkillMode;
     const current = document.createElement("div");
     current.className = `cs-skill-popover${button.closest(".csm") ? " cs-skill-popover-mobile" : ""}`;
     current.id = `cs-skill-popover-${++nextPopoverId}`;
@@ -54,8 +54,8 @@ export function createSkillDetails(screen) {
     current.setAttribute("aria-labelledby", `${current.id}-title`);
     if (typeof current.showPopover === "function") current.setAttribute("popover", "manual");
     current.innerHTML = `<div class="cs-skill-popover-head"><h2 id="${current.id}-title"></h2><button type="button" class="cs-skill-close" aria-label="${t("关闭")}">×</button></div><dl class="cs-skill-detail-list" tabindex="0"></dl>`;
-    current.querySelector("h2").textContent = skillText(characterId, mode);
-    const list = current.querySelector("dl");
+    current.querySelector("h2")!.textContent = skillText(characterId, mode);
+    const list = current.querySelector("dl")!;
     list.setAttribute("aria-labelledby", `${current.id}-title`);
     for (const { label, value } of skillDetailRows(characterId, mode)) {
       const row = document.createElement("div");
@@ -99,18 +99,18 @@ export function createSkillDetails(screen) {
       current.style.top = `${Math.min(bottomEdge - gutter - box.height, Math.max(topEdge + gutter, top))}px`;
       current.style.setProperty("--skill-arrow-x", `${Math.max(14, Math.min(box.width - 14, rect.left + rect.width / 2 - left))}px`);
     };
-    const outside = (event) => {
-      if (!current.contains(event.target) && !button.contains(event.target)) close();
+    const outside = (event: PointerEvent) => {
+      if (!current.contains(event.target as Node) && !button.contains(event.target as Node)) close();
     };
-    const escape = (event) => {
+    const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
       close(true);
     };
-    const scroll = (event) => { if (!current.contains(event.target)) position(); };
-    const focus = (event) => {
-      if (!current.contains(event.target) && !button.contains(event.target)) close();
+    const scroll = (event: Event) => { if (!current.contains(event.target as Node)) position(); };
+    const focus = (event: FocusEvent) => {
+      if (!current.contains(event.target as Node) && !button.contains(event.target as Node)) close();
     };
     const observer = new ResizeObserver(position);
     observer.observe(button);
@@ -131,13 +131,13 @@ export function createSkillDetails(screen) {
       viewport?.removeEventListener("resize", position);
       viewport?.removeEventListener("scroll", position);
     };
-    current.querySelector(".cs-skill-close").addEventListener("click", () => close(true));
+    current.querySelector<HTMLButtonElement>(".cs-skill-close")!.addEventListener("click", () => close(true));
     position();
-    if (keyboard) current.querySelector(".cs-skill-close").focus({ preventScroll: true });
+    if (keyboard) current.querySelector<HTMLButtonElement>(".cs-skill-close")!.focus({ preventScroll: true });
   }
 
   screen.addEventListener("click", (event) => {
-    const button = event.target.closest(".cs-skill-trigger");
+    const button = (event.target as Element).closest<HTMLButtonElement>(".cs-skill-trigger");
     if (!button || !screen.contains(button)) return;
     event.stopPropagation();
     open(button, event.detail === 0);

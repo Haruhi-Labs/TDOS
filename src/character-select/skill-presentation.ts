@@ -4,24 +4,39 @@ import { HARUHI_BOOST_MULTIPLIER, HARUHI_DAMAGE_TAKEN_MULTIPLIER, HARUHI_ALIEN_I
 import { HARUHI_HERO_POWER_DAMAGE_TAKEN_MULTIPLIER } from "../../shared/game/characters/haruhi/hero-power.js";
 import { YUKI_RADAR_ROTATION_SECONDS } from "../../shared/game/rules/combat-rules.js";
 import { SHAMISEN_HUNT_DAMAGE_MULTIPLIER } from "../../shared/game/characters/shamisen/hunt.js";
-import { skillText, t } from "../i18n.js";
+import { skillText, t, type SkillMode } from "../i18n.js";
 import { BUNNY_VIEW_PARAMS } from "../../shared/game/characters/bunny-haruhi/view-params.js";
 import { BUNNY_HARUHI_CONFIG as BUNNY } from "../../shared/game/characters/bunny-haruhi/config.js";
 
-const number = (value) => String(Math.round(Number(value) * 1000) / 1000);
-const seconds = (value) => t("{value}秒", { value: number(value) });
-const percent = (value) => `${number(value * 100)}%`;
-const multiplier = (value) => `×${number(value)}`;
+import type { SkillPresentation } from "../character-presentation.js";
 
-export function skillOverview(characterId, mode) {
+type DetailMeta = SkillPresentation & (
+  | { id: "lost_my_music" | "god_knows" | "closed_space_barrier" | "data_overmind_radar"
+      | "apm_overdrive" | "past_future_me" | "beam_1096" | "reality_seeker"
+      | "reliable_normal" | "secret_sponsor" | "money_power" | "hunt_decree" }
+  | { id: "im_here"; duration: number }
+  | { id: "hero_power"; chargeDuration: number; radiusZoneRatio: number; lockDuration: number; recoveryDuration: number }
+  | { id: "esper"; silenceDuration: number; stunDuration: number }
+  | { id: "no_escape"; pulseInterval: number }
+  | { id: "blade_queen"; speedMultiplier: number; minimumGear: number; accelerationMultiplier: number;
+      turnMultiplier: number; rangeMultiplier: number; damageRatio: number; hitInterval: number }
+  | { id: "cat_paw_barrage"; fireRateMultiplier: number; triggerHits: number; burstDamage: number; markDuration: number }
+);
+
+const number = (value: number) => String(Math.round(Number(value) * 1000) / 1000);
+const seconds = (value: number) => t("{value}秒", { value: number(value) });
+const percent = (value: number) => `${number(value * 100)}%`;
+const multiplier = (value: number) => `×${number(value)}`;
+
+export function skillOverview(characterId: string, mode: SkillMode) {
   return skillText(characterId, mode, "overview");
 }
 
 // 文案层只读规则元数据与已公开常量；规则中的固定倍率由技能展示回归核对。
-export function skillDetailRows(characterId, mode) {
-  const meta = skillMetaForCharacter(characterId, mode);
-  const rows = [];
-  const row = (label, value) => rows.push({ label: t(label), value: String(value) });
+export function skillDetailRows(characterId: string, mode: SkillMode) {
+  const meta: DetailMeta = skillMetaForCharacter(characterId, mode);
+  const rows: { label: string; value: string }[] = [];
+  const row = (label: string, value: string | number) => rows.push({ label: t(label), value: String(value) });
   row("技能性质", t(meta.type === "passive" ? "被动 · 自动生效" : "主动"));
   if (meta.type === "active") {
     row("技能冷却", seconds(meta.cooldown || 0));

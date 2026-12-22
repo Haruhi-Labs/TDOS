@@ -906,14 +906,14 @@ export const EN_MESSAGES = {
     "尾击": "Rear Hit",
     "超能力": "Esper",
     "超能力粒子": "Esper Particles",
-    "超能力粒子·归航": "Esper Particles · Returning",
+    ["超能力粒子·归航" as string]: "Esper Particles · Returning",
     "暴击": "Crit",
     "再起动": "Reboot",
     "闪现": "Blink",
     "沉默": "Silenced",
     "眩晕": "Stunned",
     "震慑": "Stunned",
-    "勇者震慑": "Heroic Shock",
+    ["勇者震慑" as string]: "Heroic Shock",
     "归航": "Returning",
     "主舰接管": "Main Takes Over",
     "加速": "Speed Up",
@@ -1051,4 +1051,4 @@ export const EN_MESSAGES = {
     "AI 舰队数值 ×1.2 · 反应敏捷": "AI fleet stats ×1.2 · Fast reactions",
     "真人 {humans} · AI {bots}": "Human {humans} · AI {bots}",
     "目标阵营已满，请先移除 AI 或等待空位": "Target side is full; remove an AI or wait for an open seat first",
-};
+} satisfies Record<string, string>;

@@ -1,7 +1,11 @@
-import { characterPresentation } from "../character-presentation.js";
+import { characterPresentation, type CharacterPresentation } from "../character-presentation.js";
+import type { Faction } from "../profile.js";
 import { t } from "../i18n.js";
 
-export const CHARACTER_THEMES = {
+type PortraitTheme = Record<"primary" | "secondary" | "dark" | "bgCenter" | "bgMid" | "bgOuter" | "glow" | "accent", string>;
+type PortraitImage = HTMLImageElement | null;
+
+export const CHARACTER_THEMES: Record<string, PortraitTheme> = {
   haruhi: {
     // 凉宫春日：朱红披风 + 金穗
     primary: "#d44a45",
@@ -95,34 +99,34 @@ export const CHARACTER_THEMES = {
 // ═══════════════════════════════════════════════════
 // 立绘合成（真实图片 + 复古占位）
 // ═══════════════════════════════════════════════════
-const portraitCache = new Map();
+const portraitCache = new Map<string, HTMLCanvasElement>();
 // 仅复用素材，不更改独立角色ID或战斗定义；成功/失败缓存也共用原图。
-const portraitSourceId = (id) => id === "bunny_haruhi" ? "haruhi" : id;
+const portraitSourceId = (id: string) => id === "bunny_haruhi" ? "haruhi" : id;
 CHARACTER_THEMES.bunny_haruhi = CHARACTER_THEMES.haruhi;
-const imageCache = new Map();
+const imageCache = new Map<string, Promise<PortraitImage>>();
 
 // 同步加载状态：成功时缓存 Image，失败时缓存 null
-const imageSyncMap = new Map();
+const imageSyncMap = new Map<string, PortraitImage>();
 
 // 立绘按阵营分蓝/红两套：/assets/portraits/{color}/{charId}.webp
-export const TEAM_COLORS = ["blue", "red"];
-function pkey(charId, color) {
+export const TEAM_COLORS: readonly Faction[] = ["blue", "red"];
+function pkey(charId: string, color: Faction) {
   return `${color}/${portraitSourceId(charId)}`;
 }
 
 // 公共目录中的立绘没有构建哈希；资源内容发生替换时改用新文件名，避免线上长期缓存继续命中旧图。
-export function getPortraitAssetUrl(charId, color = "blue") {
+export function getPortraitAssetUrl(charId: string, color: Faction = "blue") {
   charId = portraitSourceId(charId);
   return `${import.meta.env.BASE_URL}assets/portraits/${color}/${charId}.webp`;
 }
 
-export function loadPortraitImage(charId, color = "blue") {
+export function loadPortraitImage(charId: string, color: Faction = "blue") {
   charId = portraitSourceId(charId);
   const key = pkey(charId, color);
   if (imageCache.has(key)) {
-    return imageCache.get(key);
+    return imageCache.get(key)!;
   }
-  const promise = new Promise((resolve) => {
+  const promise = new Promise<PortraitImage>((resolve) => {
     const img = new Image();
     img.onload = () => {
       imageSyncMap.set(key, img);
@@ -140,16 +144,16 @@ export function loadPortraitImage(charId, color = "blue") {
 }
 
 // 同步获取已加载的立绘 Image，未加载或失败时返回 null
-export function getLoadedPortraitImage(charId, color = "blue") {
+export function getLoadedPortraitImage(charId: string, color: Faction = "blue") {
   const key = pkey(charId, color);
-  return imageSyncMap.has(key) ? imageSyncMap.get(key) : null;
+  return imageSyncMap.has(key) ? imageSyncMap.get(key) as PortraitImage : null;
 }
 
-export function getPortrait(charId, width = 400, height = 700, color = "blue") {
+export function getPortrait(charId: string, width = 400, height = 700, color: Faction = "blue") {
   charId = portraitSourceId(charId);
   const key = `${color}/${charId}-${width}x${height}`;
   if (portraitCache.has(key)) {
-    return portraitCache.get(key);
+    return portraitCache.get(key)!;
   }
   const canvas = generatePortrait(charId, width, height, color);
   portraitCache.set(key, canvas);
@@ -157,7 +161,7 @@ export function getPortrait(charId, width = 400, height = 700, color = "blue") {
 }
 
 // 强制刷新缓存（在真实图片加载完成后调用）
-export function invalidatePortrait(charId, color = "blue") {
+export function invalidatePortrait(charId: string, color: Faction = "blue") {
   const prefix = `${color}/${charId}-`;
   for (const key of [...portraitCache.keys()]) {
     if (key.startsWith(prefix)) {
@@ -166,13 +170,13 @@ export function invalidatePortrait(charId, color = "blue") {
   }
 }
 
-function generatePortrait(charId, width, height, color = "blue") {
+function generatePortrait(charId: string, width: number, height: number, color: Faction = "blue") {
   const c = document.createElement("canvas");
   c.width = width;
   c.height = height;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   const theme = CHARACTER_THEMES[charId];
-  const def = characterPresentation(charId);
+  const def = characterPresentation(charId)!;
 
   // 复古星空底色（统一海军蓝调）
   const bgGrad = ctx.createRadialGradient(
@@ -243,7 +247,7 @@ function generatePortrait(charId, width, height, color = "blue") {
 }
 
 // 立绘图片绘制：保持比例，居中对齐到面板上半部分
-function drawPortraitImage(ctx, img, width, height) {
+function drawPortraitImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, width: number, height: number) {
   const imgRatio = img.width / img.height;
   const targetH = height * 1.05;
   const targetW = targetH * imgRatio;
@@ -260,7 +264,7 @@ function drawPortraitImage(ctx, img, width, height) {
 }
 
 // 优雅占位：仿勋章/纹章设计（无立绘时使用）
-function drawElegantPlaceholder(ctx, w, h, theme, def) {
+function drawElegantPlaceholder(ctx: CanvasRenderingContext2D, w: number, h: number, theme: PortraitTheme, def: CharacterPresentation) {
   const cx = w * 0.5;
   const cy = h * 0.4;
   const r = Math.min(w, h) * 0.26;

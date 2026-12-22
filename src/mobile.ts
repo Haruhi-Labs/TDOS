@@ -15,7 +15,7 @@ export function isMobile() {
 }
 
 // 仅当「跨越」移动/桌面边界时回调一次（避免每次 resize 都重建）。返回取消函数。
-export function watchViewport(onCross) {
+export function watchViewport(onCross: (mobile: boolean) => void) {
   let last = isMobile();
   const handler = () => {
     const now = isMobile();

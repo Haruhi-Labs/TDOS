@@ -198,3 +198,7 @@ export const CHARACTER_TEXT = Object.freeze({
     },
   },
 });
+
+export type CharacterCopy = typeof CHARACTER_TEXT.zh.haruhi;
+export type CharacterField = Exclude<keyof CharacterCopy, "flagshipSkill" | "subSkill">;
+export type SkillField = keyof CharacterCopy["flagshipSkill"];

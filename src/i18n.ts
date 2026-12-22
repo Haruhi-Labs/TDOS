@@ -1,4 +1,5 @@
 import { gameStorageKey } from "./deployment.js";
+import type { CharacterField, SkillField } from "./i18n/character-text.js";
 import { CHARACTER_TEXT, MESSAGES } from "./i18n/catalog.js";
 import { BUNNY_VIEW_PARAMS } from "../shared/game/characters/bunny-haruhi/view-params.js";
 
@@ -8,15 +9,31 @@ export const SUPPORTED_LOCALES = Object.freeze({
   zh: { code: "zh", label: "中文", nativeName: "中文", htmlLang: "zh-CN", timeLocale: "zh-CN" },
   ja: { code: "ja", label: "日本語", nativeName: "日本語", htmlLang: "ja-JP", timeLocale: "ja-JP" },
   en: { code: "en", label: "English", nativeName: "English", htmlLang: "en", timeLocale: "en-US" },
-});
+} as const);
 
-let currentLocale = null;
+export type Locale = keyof typeof SUPPORTED_LOCALES;
+export type SkillMode = "flagship" | "sub";
+type TranslationArgs = Readonly<Record<string, unknown>>;
+type LabelStyle = "long" | "short" | "tiny";
+type ShipLabel = {
+  key?: string;
+  slotKey?: string;
+  characterId?: string | null;
+  characterName?: string;
+};
+type FloatingLabel = {
+  textKey?: string | null;
+  textArgs?: TranslationArgs | null;
+  text?: string;
+};
+
+let currentLocale: Locale | null = null;
 
 function canUseStorage() {
   return typeof window !== "undefined" && Boolean(window.localStorage);
 }
 
-function normalizeLocale(locale) {
+function normalizeLocale(locale: unknown): Locale | null {
   const raw = String(locale || "").toLowerCase();
   if (raw.startsWith("ja")) return "ja";
   if (raw.startsWith("en")) return "en";
@@ -24,7 +41,7 @@ function normalizeLocale(locale) {
   return null;
 }
 
-function detectLocale() {
+function detectLocale(): Locale {
   if (typeof navigator !== "undefined") {
     const langs = Array.isArray(navigator.languages) && navigator.languages.length
       ? navigator.languages
@@ -46,7 +63,7 @@ function readStoredLocale() {
   }
 }
 
-function writeStoredLocale(locale) {
+function writeStoredLocale(locale: Locale) {
   if (!canUseStorage()) return;
   try {
     window.localStorage.setItem(STORAGE_KEY, locale);
@@ -55,14 +72,14 @@ function writeStoredLocale(locale) {
   }
 }
 
-function interpolate(template, args = {}) {
-  return String(template).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+function interpolate(template: string, args: TranslationArgs = {}) {
+  return String(template).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key: string) => {
     if (!(key in args)) return match;
     return String(args[key]);
   });
 }
 
-export function getLocale() {
+export function getLocale(): Locale {
   if (!currentLocale) {
     currentLocale = readStoredLocale() || detectLocale();
   }
@@ -73,13 +90,13 @@ export function getLocaleInfo(locale = getLocale()) {
   return SUPPORTED_LOCALES[locale] || SUPPORTED_LOCALES.zh;
 }
 
-export function t(source, args = {}) {
+export function t(source: string, args: TranslationArgs = {}) {
   const locale = getLocale();
   if (locale === "zh") return interpolate(source, args);
   return interpolate((MESSAGES[locale] && MESSAGES[locale][source]) || source, args);
 }
 
-export function formatSeconds(value, digits = 1) {
+export function formatSeconds(value: number, digits = 1) {
   const num = Number(value) || 0;
   return t("{value}秒", { value: num.toFixed(digits) });
 }
@@ -88,88 +105,88 @@ export function formatClockTime(date = new Date()) {
   return date.toLocaleTimeString(getLocaleInfo().timeLocale, { hour12: false });
 }
 
-export function characterText(characterId, field = "name") {
+export function characterText(characterId: string | null | undefined, field: CharacterField = "name") {
   const locale = getLocale();
-  const localized = CHARACTER_TEXT[locale]?.[characterId] || CHARACTER_TEXT.zh[characterId];
+  const localized = CHARACTER_TEXT[locale]?.[characterId!] || CHARACTER_TEXT.zh[characterId!];
   if (!localized) return "";
-  return localized[field] || CHARACTER_TEXT.zh[characterId]?.[field] || "";
+  return localized[field] || CHARACTER_TEXT.zh[characterId!]?.[field] || "";
 }
 
-export function skillText(characterId, mode = "flagship", field = "name") {
+export function skillText(characterId: string | null | undefined, mode: SkillMode = "flagship", field: SkillField = "name") {
   const locale = getLocale();
-  const localized = CHARACTER_TEXT[locale]?.[characterId] || CHARACTER_TEXT.zh[characterId];
-  const zh = CHARACTER_TEXT.zh[characterId];
+  const localized = CHARACTER_TEXT[locale]?.[characterId!] || CHARACTER_TEXT.zh[characterId!];
+  const zh = CHARACTER_TEXT.zh[characterId!];
   const key = mode === "sub" ? "subSkill" : "flagshipSkill";
   const text = localized?.[key]?.[field] || zh?.[key]?.[field] || "";
   return characterId === "bunny_haruhi" ? interpolate(text, BUNNY_VIEW_PARAMS) : text;
 }
 
-export function slotLabel(slotKey, style = "long") {
-  const map = {
+export function slotLabel(slotKey: string | undefined, style: LabelStyle = "long") {
+  const map: Record<string, Record<LabelStyle, string>> = {
     main: { long: t("主舰"), short: t("主舰"), tiny: t("主") },
     sub1: { long: t("副舰一"), short: t("副一"), tiny: t("一") },
     sub2: { long: t("副舰二"), short: t("副二"), tiny: t("二") },
     wingman: { long: t("僚机"), short: t("僚机"), tiny: t("僚机") },
     scout: { long: t("侦察机"), short: t("侦察机"), tiny: t("侦察机") },
   };
-  return map[slotKey]?.[style] || map[slotKey]?.long || slotKey || t("舰船");
+  return map[slotKey!]?.[style] || map[slotKey!]?.long || slotKey || t("舰船");
 }
 
-export function splitLabel(level) {
+export function splitLabel(level: number) {
   if (level <= 0) return t("编队");
   return level === 1 ? t("一级分离") : t("二级分离");
 }
 
-export function seatLabel(seat) {
+export function seatLabel(seat: string | null | undefined) {
   if (seat === "A") return t("A队");
   if (seat === "B") return t("B队");
   return seat ? String(seat) : "";
 }
 
-export function fleetSideLabel(seat) {
+export function fleetSideLabel(seat: string | null | undefined) {
   if (seat === "A") return t("左翼舰队");
   if (seat === "B") return t("右翼舰队");
   return seat ? String(seat) : "";
 }
 
-export function sideLabel(sideId, fallbackIndex = null) {
+export function sideLabel(sideId: string | null | undefined, fallbackIndex: number | null = null) {
   if (sideId === "side1") return t("第一阵营");
   if (sideId === "side2") return t("第二阵营");
   if (typeof sideId === "string" && /^side\d+$/.test(sideId)) {
     return `${t("阵营")} ${sideId.slice(4)}`;
   }
   if (sideId) return String(sideId);
-  return Number.isInteger(fallbackIndex) ? `${t("阵营")} ${fallbackIndex + 1}` : "";
+  return Number.isInteger(fallbackIndex) ? `${t("阵营")} ${fallbackIndex! + 1}` : "";
 }
 
-export function roomFormatLabel(formatId) {
+export function roomFormatLabel(formatId: string | null | undefined) {
   if (formatId === "2v2") return t("2v2 组队战");
   if (formatId === "3v3") return t("3v3 组队战");
   if (formatId === "ffa") return t("多人混战");
   return t("1v1 对决");
 }
 
-export function characterName(characterId, fallback = "") {
+export function characterName(characterId: string | null | undefined, fallback = "") {
   return characterText(characterId, "name") || fallback || characterId || "";
 }
 
-export function characterShortName(characterId, fallback = "") {
+export function characterShortName(characterId: string | null | undefined, fallback = "") {
   return characterText(characterId, "shortName") || fallback || characterId || "";
 }
 
-export function shipDisplayName(ship, style = "long") {
+export function shipDisplayName(ship: ShipLabel | null | undefined, style: "short" | "long" = "long") {
   if (!ship) return t("无");
   const role = slotLabel(ship.slotKey || ship.key, style === "short" ? "short" : "long");
   const name = characterName(ship.characterId, ship.characterName);
   return name ? `${role}·${name}` : role;
 }
 
-export function shipCharacterName(ship) {
+export function shipCharacterName(ship: ShipLabel | null | undefined) {
   if (!ship) return t("无");
   return characterName(ship.characterId, ship.characterName);
 }
 
-export function localizeFloatingText(label) {
+export function localizeFloatingText(label: FloatingLabel | null | undefined) {
   if (!label) return "";
   if (label.textKey) {
     return t(label.textKey, label.textArgs || {});
@@ -177,14 +194,14 @@ export function localizeFloatingText(label) {
   return translateServerText(label.text || "");
 }
 
-export function translateServerText(text, code = "") {
+export function translateServerText(text: unknown, code = "") {
   if (code === "match_ended_left_win") {
     return t("对局结束，{seat}获胜，已返回大厅", { seat: fleetSideLabel("A") });
   }
   if (code === "match_ended_right_win") {
     return t("对局结束，{seat}获胜，已返回大厅", { seat: fleetSideLabel("B") });
   }
-  const codeText = {
+  const codeText: Record<string, string> = {
     room_closed: "房间已关闭",
     opponent_left: "对手离开房间",
     opponent_disconnected: "对手断开连接，房间已解散",
@@ -246,7 +263,7 @@ export function translateServerText(text, code = "") {
   }
   const raw = String(text || "");
   if (!raw) return raw;
-  const simple = {
+  const simple: Record<string, string> = {
     "房间已关闭": t("房间已关闭"),
     "对手离开房间": t("对手离开房间"),
     "对手断开连接，房间已解散": t("对手断开连接，房间已解散"),
@@ -325,8 +342,8 @@ export function languageSelectorHTML(className = "language-select") {
   `;
 }
 
-export function bindLanguageSelector(root = document) {
-  const selects = Array.from(root.querySelectorAll("[data-language-select]"));
+export function bindLanguageSelector(root: ParentNode = document) {
+  const selects = Array.from(root.querySelectorAll<HTMLSelectElement>("[data-language-select]"));
   for (const select of selects) {
     select.value = getLocale();
     select.addEventListener("change", () => {
@@ -344,7 +361,7 @@ function applyDocumentLocale() {
   if (boot) boot.textContent = t("载入中…");
 }
 
-export function setLocale(locale, options = {}) {
+export function setLocale(locale: string, options: { force?: boolean; notify?: boolean } = {}) {
   const next = normalizeLocale(locale) || "zh";
   if (next === currentLocale && !options.force) return next;
   currentLocale = next;

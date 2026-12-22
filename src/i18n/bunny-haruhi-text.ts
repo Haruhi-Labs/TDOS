@@ -1,3 +1,5 @@
+import type { CharacterCopy, CHARACTER_TEXT } from "./character-text.js";
+
 // 翻译只存数据；数值占位参数由共享配置派生。
 export const BUNNY_CHARACTER_TEXT = {
   zh: {
@@ -15,7 +17,7 @@ export const BUNNY_CHARACTER_TEXT = {
     flagshipSkill: { name: "Lost my music", overview: "視界内を舞台に変え、敵艦を抑制し、留まり続けた敵を強化する。", description: "常時発動。入場時に{lock}秒操作不能、その後{recovery}秒で速度回復。同艦への再拘束は{entryCooldown}秒間隔。最初の{entrance}秒は沈黙、速度・連射{speechlessSlow}%低下、自然回復停止。その後は戦闘能力が{stageBoost}%上昇、初回のみHPを{stageHeal}%回復し、毎秒{stageRegen}%回復。舞台内の味方プレイヤー艦の位置を敵に公開する。" },
     subSkill: { name: "God knows", overview: "固定順で変身し、支援を解放。アンコールでキョンを召喚する。", description: "順番：God bless → God Knows → God bless → アンコール、以後は最初の2形態を交互に使用。再使用{cooldown}秒。攻撃形態は最大HPの{cost}%を消費し、戦闘能力と被ダメージ（{vulnerable}%）が上昇、味方3艦の位置を常時公開。防御形態は能力低下、{immunity}秒無敵、{drain}秒間毎秒最大HPの{drainRate}%を消費（最低1）、その間は自艦の位置のみ公開。両形態はエネルギーを最低{energy}%まで回復。アンコールはHP{heal}%回復、{encoreDuration}秒間{gear}速固定、初回のみキョン召喚。固定中も通常どおりエネルギーを消費するが、枯渇しても減速せず、終了後は変速可能。キョンは{interval}秒ごとに両艦のHP{companionHeal}%・エネルギー{companionEnergy}%回復と{duration}秒強化。寝返りは{bribe}秒、母艦撃沈で退場。最初の攻撃形態以降、本艦からの偵察機発進は永久不可。" },
   },
-};
+} satisfies Record<keyof typeof CHARACTER_TEXT, CharacterCopy>;
 
 export const BUNNY_MESSAGES = {
   en: {

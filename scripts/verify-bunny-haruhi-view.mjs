@@ -270,7 +270,7 @@ try {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: '{"authenticated":false,"items":[]}' }));
     await page.goto(prefixed.resolvedUrls.local[0], { waitUntil: "networkidle" });
     const assets = await page.evaluate(async () => {
-      const p = await import("/game/src/character-select/portraits.js");
+      const p = await import("/game/src/character-select/portraits.ts");
       return Promise.all(["red", "blue"].map(async (color) => {
         const original = await p.loadPortraitImage("haruhi", color);
         const bunny = await p.loadPortraitImage("bunny_haruhi", color);
@@ -286,13 +286,13 @@ try {
   await failed.route("**/assets/portraits/**", (route) => { failedRequests++; return route.fulfill({ status: 404, body: "" }); });
   await failed.goto(vite.resolvedUrls.local[0], { waitUntil: "networkidle" });
   await failed.evaluate(async () => {
-    const portraits = await import("/src/character-select/portraits.js");
+    const portraits = await import("/src/character-select/portraits.ts");
     if (await portraits.loadPortraitImage("bunny_haruhi", "blue") !== null) throw new Error("404应使用占位图");
     document.body.replaceChildren(portraits.getPortrait("bunny_haruhi", 300, 600, "blue"));
   });
   const attempts = failedRequests;
   await failed.evaluate(async () => {
-    const portraits = await import("/src/character-select/portraits.js");
+    const portraits = await import("/src/character-select/portraits.ts");
     for (let frame = 0; frame < 120; frame++) {
       await portraits.loadPortraitImage("bunny_haruhi", "blue");
       portraits.getPortrait("bunny_haruhi", 300, 600, "blue");
