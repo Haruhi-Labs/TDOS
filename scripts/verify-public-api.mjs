@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import "tsx/esm";
 
 const contracts = new Map([
+  ["../shared/protocol/match-actions.js", ["MATCH_ACTION_TYPES", "isMatchAction", "matchActions", "validateMatchAction"]],
+  ["../src/battle/action-transport.js", ["createLocalBattleActionTransport", "createRemoteBattleActionTransport"]],
   ["../shared/game/characters/haruhi/flagship.js", [
     "HARUHI_ALIEN_INTERVAL", "HARUHI_BOOST_MULTIPLIER", "HARUHI_DAMAGE_TAKEN_MULTIPLIER",
     "HARUHI_ESPER_ABSORB_RADIUS_MULTIPLIER", "HARUHI_ESPER_ORBIT_SPEED",

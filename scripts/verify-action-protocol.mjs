@@ -37,6 +37,24 @@ assert.equal("emergencyBrake" in matchActions, false, "动作构造器不应再�
 assert.equal(validateMatchAction({ type: "set_route", endX: "无效", endY: 0 }).ok, false, "非法航线应被协议层拒绝");
 assert.equal(validateMatchAction({ type: "split", level: 3 }).ok, false, "非法分离等级应被协议层拒绝");
 assert.equal(validateMatchAction({ type: "未来动作" }).ok, false, "未知动作类型应被协议层拒绝");
+for (const action of [{ type: "split", level: "1" }, { type: "set_route", endX: "1", endY: 0 }]) {
+  assert.deepEqual(validateMatchAction(action), { ok: true, type: action.type, reason: "" });
+}
+for (const [value, reason] of [
+  [null, "动作必须是对象"],
+  [{ type: "set_route", endX: 1 }, "航线终点无效"],
+  [{ type: "route_control", endX: 1, endY: 2 }, "航线控制点无效"],
+  [{ type: "split", level: "3" }, "分离等级无效"],
+  [{ type: "cast_sub_skill", shipKey: "main" }, "分舰动作只能指定副舰槽位及目标，不能提交权威状态"],
+  [{ type: "cast_sub_skill", shipKey: "sub1", hp: 10 }, "分舰动作只能指定副舰槽位及目标，不能提交权威状态"],
+  [{ type: "ai_launch_scout" }, "未知动作类型"],
+  [{ type: "ai_retask_scout" }, "未知动作类型"],
+]) {
+  assert.deepEqual(validateMatchAction(value), { ok: false, type: value?.type ?? "", reason });
+}
+assert.deepEqual(matchActions.setRoute({ endX: 3, endY: 4 }), { type: "set_route", endX: 3, endY: 4 });
+assert.deepEqual(matchActions.castFlagshipSkill(), { type: "cast_flagship_skill", zoneId: undefined });
+assert.deepEqual(matchActions.castSubSkill({}), { type: "cast_sub_skill" });
 
 const localAccepted = [];
 const localTransport = createLocalBattleActionTransport({
@@ -52,6 +70,13 @@ assert.deepEqual(localAccepted, [
   { seat: "A", action: { type: "split", level: 1 } },
   { accepted: "split" },
 ], "本地传输不得改写动作或席位");
+const rejected = createLocalBattleActionTransport({
+  submitAction: () => false,
+  onAccepted: () => assert.fail("被拒绝的本地动作不应触发回调"),
+});
+assert.equal(rejected.send(matchActions.split(1)), false);
+assert.equal(createLocalBattleActionTransport().send(actions[0]), false);
+assert.equal(createRemoteBattleActionTransport().send(actions[0]), null);
 
 let connected = true;
 let sequence = 40;
@@ -73,6 +98,7 @@ connected = false;
 assert.equal(remoteTransport.send(matchActions.split(1)), null, "断线状态不得分配或发送动作序号");
 assert.equal(sequence, 41, "被拒绝的动作不得消耗输入序号");
 assert.equal(remoteTransport.send({ type: "未知" }), null, "远程传输不得发送未知动作");
+assert.equal(envelopes.length, 1, "断线或非法动作不得发送信封");
 
 const soloSimulation = new MatchSimulation({ mode: "pvp", worldSize: 1440 });
 const staleRenderedShip = soloSimulation.serializeState().teams.A.ships.main;

@@ -1,4 +1,5 @@
 import type { ServerOptions } from "ws";
+import "./contracts.js";
 import { PORT, MAX_PAYLOAD_BYTES } from "../../server/config.js";
 import { TICK_DT } from "../../shared/game/foundation/constants.js";
 

@@ -19,17 +19,35 @@ function check(script, expectedError) {
 }
 
 function checkTypeErrors() {
-  write("negative.ts", `
+  const header = `
     import { cooldownProgressRatio, setCooldownProgress } from "../src/battle/cooldown-progress.js";
-    const wrong: string = cooldownProgressRatio(1, 2);
+    import { isMatchAction, matchActions, type MatchAction } from "../shared/protocol/match-actions.js";
+    import { createRemoteBattleActionTransport } from "../src/battle/action-transport.js";
+    declare const external: unknown;
     const missingStyle = { classList: document.createElement("button").classList };
-    setCooldownProgress(missingStyle, 1, 2);
-  `);
+  `.trim();
+  const cases = [
+    ["const wrong: string = cooldownProgressRatio(1, 2);", 2322],
+    ["setCooldownProgress(missingStyle, 1, 2);", 2345],
+    ["matchActions.split(3);", 2345],
+    ["matchActions.setRoute({ endX: 1 });", 2345],
+    ["matchActions.routeControl({ endX: 1, endY: 2 });", 2353],
+    ['matchActions.castSubSkill({ shipKey: "main" });', 2322],
+    ['matchActions.castSubSkill({ shipKey: "sub1", hp: 100 });', 2353],
+    ["if (isMatchAction(external)) { const parsed: MatchAction = external; }", 2322],
+    ["const seq: boolean = createRemoteBattleActionTransport().send(matchActions.split(1));", 2322],
+    ["createRemoteBattleActionTransport({ canSend: () => true });", 2345],
+  ];
+  write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));
   const compiler = join(root, "node_modules/typescript/bin/tsc");
   const result = spawnSync(process.execPath, [compiler, "--pretty", "false"], { cwd: fixture, encoding: "utf8" });
-  assert.notEqual(result.status, 0, "不能把冷却比例当作字符串使用");
-  assert.match(result.stdout, /negative\.ts.*TS2322/, "必须因类型不兼容而失败");
+  if (result.error) throw result.error;
+  assert.notEqual(result.status, 0, "反例应被编译器拒绝");
+  const firstLine = header.split("\n").length + 1;
+  const diagnostics = [...result.stdout.matchAll(/^negative\.ts\((\d+),\d+\): error TS(\d+):/gm)];
+  assert.deepEqual(diagnostics.map(([, line, code]) => [Number(line), Number(code)]),
+    cases.map(([, code], index) => [firstLine + index, code]), `反例行号或诊断不符：\n${result.stdout}`);
   assert.match(result.stdout, /negative\.ts.*TS2345[\s\S]*'style'/, "缺少 style 的按钮必须被拒绝");
   assert.equal(existsSync(join(fixture, "negative.js")), false, "检查不能生成 JS");
 }

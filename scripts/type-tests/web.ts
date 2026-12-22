@@ -7,10 +7,28 @@ import {
   setCooldownProgress,
 } from "../../src/battle/cooldown-progress.js";
 import { TICK_DT } from "../../shared/game/foundation/constants.js";
+import "./contracts.js";
+import { matchActions } from "../../shared/protocol/match-actions.js";
+import type { InputEnvelope } from "../../shared/protocol/match-actions.js";
+import { createLocalBattleActionTransport, createRemoteBattleActionTransport } from "../../src/battle/action-transport.js";
+
+const button = document.createElement("button");
+const split = matchActions.split(1);
+const local = createLocalBattleActionTransport({
+  submitAction: (seat, action) => seat === "A" && action.type === "split",
+  onAccepted: action => { button.dataset.action = action.type; },
+});
+const accepted: boolean = local.send(split);
+const remote = createRemoteBattleActionTransport({
+  canSend: () => accepted,
+  nextSequence: () => 41,
+  sendEnvelope: (envelope: InputEnvelope) => { button.dataset.seq = String(envelope.seq); },
+});
+const sequence: number | null = remote.send(split);
+createRemoteBattleActionTransport().send(split);
 
 const base: string = import.meta.env.BASE_URL;
 const progress: number = cooldownProgressRatio(TICK_DT, 1);
-const button = document.createElement("button");
 button.style.setProperty("--cooldown-progress", progress.toFixed(4));
 button.dataset.base = base;
 

@@ -10,7 +10,7 @@
 页面编排（solo.js / online.js / server.js）
   ├─ 领域入口（game-core.js / i18n.js / character-select.js / battle/render.js）
   │    └─ 单一职责模块（shared/game/*、src/i18n/*、src/character-select/*、src/battle/render/*、src/battle/webgl/*）
-  └─ 基础设施（shared/protocol/*、battle/action-transport.js、online/*、network-patch.js、server/*）
+  └─ 基础设施（shared/protocol/*、battle/action-transport.ts、online/*、network-patch.js、server/*）
 ```
 
 依赖只能从上向下。单一职责模块不得反向导入总入口或页面编排器；`npm run check:modules` 会检查相对导入断链、已拆边界的反向依赖和源码循环依赖。
@@ -27,7 +27,7 @@
 ```
 
 - 角色数值、技能、AI、视野、碰撞、推进和能量规则只定义在 `shared/game/`；`shared/game-core.js` 仅保留稳定兼容导出。
-- 两条执行链都调用 `shared/game/runtime/action-dispatcher.js`，动作名称与载荷来自 `shared/protocol/match-actions.js`。
+- 两条执行链都调用 `shared/game/runtime/action-dispatcher.js`，动作名称与载荷来自 `shared/protocol/match-actions.ts`。
 - 单人和服务端共用 `shared/game/runtime/fixed-step-clock.js`，以固定 30Hz 推进逻辑；联机客户端不自行推进权威战斗状态。
 - `src/battle/state-interpolation.js` 只在相邻权威状态之间生成显示副本；单人教程、技能、AI 与联机输入确认均不读取或写回这个显示副本。
 - `scripts/verify-authority-parity.mjs` 会把同一组动作分别经本地直连和服务端输入队列回放，并逐 tick 比较序列化状态。
@@ -178,7 +178,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `shared/game/foundation/math.js`：无业务状态的几何与数值工具。
 - `shared/game/foundation/rng.js`：对局级随机源。`MatchSimulation` 传入整数 `seed` 时规则与各席 AI 使用互不干扰的种子随机流，实体 ID 也改为对局内计数，整局可复现；未传时每次取值读取调用时刻的 `Math.random`，取值顺序不变。对局内规则与 AI 不直接调用 `Math.random`；种子不进入快照。
 - `shared/game/ai/bridge/observation.js`：规则层到 AI 的唯一读取出口。`buildObservation(match, seat)` 把实时对局翻译成该席位有权知道的纯数据（己方完整状态、视野内敌方实体及其公开技能状态、长门雷达接触、猫爪标记、可感知弹体与公开波纹）；传统双席保留 `privileged` 四项读取，多舰队（`multi-fleet-ai-v1`）按来源归属 `visibleHostiles` 与 `hostileEffects`、仅公开有限队友摘要并将 `privileged` 置为 `null`。时间字段保留绝对时间戳，观测可 JSON 往返。
-- `shared/game/ai/actions.js`：AI 的动作词表。标准动作复用 `shared/protocol/match-actions.js`；带寻的点的侦察机发射与侦察机重编组是 AI 扩展动作，不进入对局动作协议，网络输入校验会拒绝它们。
+- `shared/game/ai/actions.js`：AI 的动作词表。标准动作复用 `shared/protocol/match-actions.ts`；带寻的点的侦察机发射与侦察机重编组是 AI 扩展动作，不进入对局动作协议，网络输入校验会拒绝它们。
 - `shared/game/ai/bridge/action-port.js`：AI 与对局之间的端口，实时舰队只保留在桥接闭包内。`observe()` 返回观测，`submit(action)` 立即执行并返回是否被接受，提交后观测失效重建。标准动作始终经 `applyMatchAction` 执行，AI 与玩家受同样的操作权限约束；旧 `direct` 执行路径及模式切换已经删除。
 - `shared/game/ai/policy/fleet/` 实现「极限」档的强化学习战术和自主快速分舰。单人由浏览器权威执行，联机仅由服务端执行。沿用训练时的帧序，从第 0 帧开始每 10 帧在推进时钟前按登记席序执行一次。每席通过 `bridge/fleet-port.js` 读取非特权观测并提交动作，战术记忆、分舰采样和开关独立。该档的血量与伤害倍率均为 1，关闭残血优先，不叠加规则策略。教程不使用模型。权重生成和复验见[舰队训练](../training/fleet/README.md)。
 - `shared/game/ai/bridge/runner.js`：校验已注册席位、合法对局拓扑（A/B 双席、2v2/3v3 对称组队及 3～6 席混战）与独立随机流，为每个 AI 席位创建端口与策略并在每个逻辑帧驱动一次。
@@ -228,9 +228,9 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `src/online/lobby-view.js`、`room-readiness.js`、`profile-controller.js`、`result-view.js`、`tournament-view.js`：大厅格式协商、动态阵营等待室、玩家三舰档案、多阵营分组结算与比赛准备台职责。
 - `shared/protocol/room-formats.js`：房间玩法格式（`duel`、`2v2`、`3v3`、`ffa`）容量、阵营映射、能力校验与公开元数据。
 - `shared/network-patch.js`：服务端与客户端共用的快照差量格式。
-- `shared/protocol/match-actions.js`：单人和多人共用的战斗动作名称、构造器与静态载荷校验。
+- `shared/protocol/match-actions.ts`：单人和多人共用的战斗动作名称、构造器与静态载荷校验。
 - `shared/protocol/ruleset-version.js`：客户端与服务端共享的规则版本、握手兼容判定与对局门禁依据。
-- `src/battle/action-transport.js`：同一动作协议的本地权威与远程权威传输适配器。
+- `src/battle/action-transport.ts`：同一动作协议的本地权威与远程权威传输适配器。
 - `server/config.js`：环境变量、容量和拥塞阈值。
 - `server/protocol.js`：控制消息类型与错误码归类。
 - `server/snapshot-stream.js`：快照发送、关键帧/差量选择、缓冲保护和单连接流控。
@@ -292,7 +292,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | 古泉能量圈视觉 | `src/battle/render/koizumi-barrier.js` | 弹体、射线、冲撞事件与单人/联机/观战回归 |
 | 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.js` | `src/solo.js`、`src/online/state-sync.js`、`scripts/verify-online-state-sync.mjs` |
 | 联机快照时间轴、外推和预测 | `src/online/state-sync.js` | `src/online/snapshot-transport.js`、`scripts/verify-online-state-sync.mjs` |
-| 新增或修改战斗动作 | `shared/protocol/match-actions.js` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
+| 新增或修改战斗动作 | `shared/protocol/match-actions.ts` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
 | 规则版本与兼容门禁 | `shared/protocol/ruleset-version.js` | `src/online/snapshot-transport.js`、`server/server.js` |
 | 房间模型与席位 | `server/room-registry.js` | `scripts/verify-server-rooms.mjs` |
 | 入房、退房和容量门禁 | `server/room-lifecycle.js` | 协议与网络保护测试 |

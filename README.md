@@ -71,7 +71,7 @@ npm run test:ai:simulation # 16 局固定种子双 AI 模拟对战
 
 - **Vite 单页应用**:单一 `index.html` + History 路由(`src/router.js`),干净无 `.html` 后缀的 URL。每个路由是一个可挂载模块(`mount(root)` → 返回 `unmount()`),切换路由时统一停渲染循环 / 断 WebSocket / 移除监听。
 - **规则内核(单一事实来源)**:`shared/game-core.js` 保留稳定入口，角色、规则、推进能量、数学工具和 AI 分别位于 `shared/game/`。单人模式在浏览器本地运行这套权威模拟，多人模式在服务端运行同一套模拟；在线客户端只发送标准动作并显示权威快照，不维护第二份战斗规则。
-- **统一动作、时钟与显示插值**:`shared/protocol/match-actions.js` 定义单人/多人共用动作，`src/battle/action-transport.js` 只区分本地或远程传输；单人和服务端共用固定 30Hz 逻辑时钟，单人逻辑帧与多人 15Hz 快照都通过 `src/battle/state-interpolation.js` 生成平滑显示状态，且从不写回权威模拟。
+- **统一动作、时钟与显示插值**:`shared/protocol/match-actions.ts` 定义单人/多人共用动作，`src/battle/action-transport.ts` 只区分本地或远程传输；单人和服务端共用固定 30Hz 逻辑时钟，单人逻辑帧与多人 15Hz 快照都通过 `src/battle/state-interpolation.js` 生成平滑显示状态，且从不写回权威模拟。
 - **规则版本保护**:`shared/protocol/ruleset-version.js` 在客户端与服务端之间协商规则版本。显式版本冲突会阻止进入对局；未声明版本的旧端暂时走兼容模式。
 - **联机服务端**:`server/server.js`(基于 `ws`)只负责编排连接和消息；房间注册、生命周期、输入队列、比赛循环与快照流已拆到 `server/` 下的独立模块。
 - **可选身份链路**:`src/identity.js` 使用 Authorization Code + PKCE 建立游戏站独立 HttpOnly 会话；`server/game-identity.js` 只用 Ed25519 公钥校验 60 秒联机票据并防止 `jti` 重放。认证失败自动保留游客协议，当前不绑定排行榜、成就或统计。
