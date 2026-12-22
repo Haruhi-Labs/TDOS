@@ -27,6 +27,10 @@ function checkTypeErrors() {
     import { evaluateRulesetCompatibility } from "../shared/protocol/ruleset-version.js";
     import { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS, type GameVersion } from "../shared/game-version.js";
     import { statisticsVersionGroup } from "../shared/statistics-version.js";
+    import type { BattleState, BattleOutcome, LegacyBattleState } from "../shared/protocol/battle-state.types.js";
+    import { createBattleView, teamBySeatStrict, validateBattleStateSchema } from "../src/battle/battle-view.js";
+    declare const projection: BattleState;
+    declare const legacy: LegacyBattleState;
     declare const external: unknown;
     const missingStyle = { classList: document.createElement("button").classList };
   `.trim();
@@ -52,6 +56,16 @@ function checkTypeErrors() {
     ['PUBLISHED_GAME_VERSIONS.push("v1.0");', 2339],
     ['GAME_VERSION_LABELS.zh = "v1.0";', 2540],
     ["const currentOnly: GameVersion = statisticsVersionGroup(external);", 2322],
+    ["projection.outcome;", 2339],
+    ["projection.seatOrder;", 2339],
+    ["legacy.teams.A.ships.main.hp = 0;", 2540],
+    ["legacy.teams.A.radarSweep?.contacts;", 2339],
+    ['const badDraw: BattleOutcome = { type: "draw", winnerSideId: "side1", winnerSeats: [] };', 2322],
+    ['const badWin: BattleOutcome = { type: "win", winnerSideId: "side1", winnerSeats: [] };', 2322],
+    ["if (validateBattleStateSchema(external).ok) { const unchecked: BattleState = external; }", 2322],
+    ['teamBySeatStrict(external, "A").ships;', 2571],
+    ["createBattleView({ state: projection }).visibleEnemyIds.add(5);", 2339],
+    ['createBattleView({ state: projection }).projectileColorBySeat.set("A", "red");', 2339],
   ];
   write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));
@@ -61,6 +75,7 @@ function checkTypeErrors() {
   assert.notEqual(result.status, 0, "反例应被编译器拒绝");
   const firstLine = header.split("\n").length + 1;
   const diagnostics = [...result.stdout.matchAll(/^negative\.ts\((\d+),\d+\): error TS(\d+):/gm)];
+  assert.equal(diagnostics.length, result.stdout.match(/error TS\d+:/g)?.length, `反例之外出现编译错误：\n${result.stdout}`);
   assert.deepEqual(diagnostics.map(([, line, code]) => [Number(line), Number(code)]),
     cases.map(([, code], index) => [firstLine + index, code]), `反例行号或诊断不符：\n${result.stdout}`);
   assert.match(result.stdout, /negative\.ts.*TS2345[\s\S]*'style'/, "缺少 style 的按钮必须被拒绝");
@@ -103,6 +118,13 @@ function checkGuards() {
   check(boundaries, /同名.*check-mixed/);
 
   rmSync(join(fixture, "src/battle/check-mixed.js"));
+  write("shared/protocol/check-only.types.ts", "export type Seat = string;");
+  write("src/battle/check-mixed.ts", 'import "../../shared/protocol/check-only.types.js";');
+  check(boundaries, /运行时.*纯类型/);
+  write("src/battle/check-mixed.ts", "export const sample: number = 42;");
+  write("shared/protocol/check-only.types.ts", "export const seat = 'A';");
+  check(boundaries, /纯类型.*包含运行时/);
+  rmSync(join(fixture, "shared/protocol/check-only.types.ts"));
   if (existsSync(join(fixture, "src/battle/hud.js"))) {
     renameSync(join(fixture, "src/battle/hud.js"), join(fixture, "src/battle/hud.ts"));
   }

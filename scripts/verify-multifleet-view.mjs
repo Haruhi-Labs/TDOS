@@ -27,6 +27,7 @@ const { interpolateBattleState } = await import("../src/battle/state-interpolati
 
 // 自建回环 Vite 服务，API 与 WebSocket 均由本地夹具接管，不访问任何远程服务或真实身份/统计存储。
 const screenshotDir = process.env.MULTIFLEET_SCREENSHOT_DIR || "";
+const fixtureTime = () => screenshotDir ? Date.UTC(2026, 11, 21) : Date.now();
 
 function buildSimulationState(formatId, battleMode, fleets, tickCount = 6) {
   const sim = new MatchSimulation({
@@ -148,12 +149,52 @@ const vite = await createServer({
 });
 await vite.listen();
 const baseUrl = vite.resolvedUrls.local[0].replace(/\/$/, "");
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+  headless: true,
+  args: screenshotDir ? ["--disable-partial-raster"] : [],
+});
+
+async function createFixturePage() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+  if (screenshotDir) {
+    await page.clock.setFixedTime(fixtureTime());
+    await page.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
+    await page.addInitScript(() => {
+      let seed = 741;
+      Math.random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      };
+    });
+  }
+  return page;
+}
+
+async function captureFrame(page, name) {
+  await page.clock.setFixedTime(fixtureTime() + 1500);
+  const savedNow = await page.evaluateHandle(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(image => image.currentSrc).map(image => image.decode()));
+    const original = performance.now;
+    performance.now = () => 14_000;
+    await Promise.allSettled(document.getAnimations()
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return original;
+  });
+  try {
+    await page.screenshot({ path: join(screenshotDir, name), fullPage: true, animations: "disabled" });
+  } finally {
+    await savedNow.evaluate(original => { performance.now = original; });
+    await savedNow.dispose();
+  }
+}
 
 try {
   // ── 场景 A & B：联机多席控制权限边界、只读队友查看、淘汰隔离与未知 schema 拒绝 ──
   {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+    const page = await createFixturePage();
     const errors = [];
     const outgoing = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -179,7 +220,7 @@ try {
         roomKinds: ["standard", "tournament"],
         tickRate: 30,
         snapshotRate: 15,
-        serverTime: Date.now(),
+        serverTime: fixtureTime(),
       });
     });
 
@@ -240,7 +281,7 @@ try {
       bunnyCompanion: { ownerShipId: frame1.teams.P2.ships.main.id, convertedRemaining: 0 },
     }];
 
-    const nowBase = Date.now();
+    const nowBase = fixtureTime();
     pushToClient({
       type: "snapshot",
       roomId: "mf-2v2",
@@ -258,6 +299,7 @@ try {
     frame2.elapsed = 12.1;
     frame2.teams.P1.ships.main.canControl = false;
     frame2.teams.P1.ships.main.stunRemaining = 2.0;
+    if (screenshotDir) await page.clock.setFixedTime(nowBase + 100);
     pushToClient({
       type: "snapshot",
       roomId: "mf-2v2",
@@ -295,7 +337,7 @@ try {
     assert.ok(ownRosterText.includes("长门有希"), "查看队友时自身操作台必须保持控制自己的三舰");
     assert.equal(outgoing.filter((m) => m.type === "input").length, beforeBlockedInputs, "查看队友不得触发战斗指令");
     if (screenshotDir) {
-      await page.screenshot({ path: join(screenshotDir, "player-2v2-ally-inspect.png"), fullPage: true });
+      await captureFrame(page, "player-2v2-ally-inspect.png");
     }
 
     // 帧 3：本席 P1 全部三舰阵亡（淘汰），队友 P2 仍存活，对局继续运行。
@@ -308,6 +350,7 @@ try {
     }
     frame3.teams.P1.hullRatio = 0;
     frame3.teams.P1.visibleEnemyIds = [];
+    if (screenshotDir) await page.clock.setFixedTime(nowBase + 3000);
     pushToClient({
       type: "snapshot",
       roomId: "mf-2v2",
@@ -344,6 +387,7 @@ try {
     frame4.elapsed = 18.0;
     frame4.phase = "finished";
     frame4.outcome = winOutcome;
+    if (screenshotDir) await page.clock.setFixedTime(nowBase + 6000);
     pushToClient({
       type: "snapshot",
       roomId: "mf-2v2",
@@ -402,7 +446,7 @@ try {
 
   // ── 场景 C：3v3（6 席 18 舰 + 额外单位）观战响应式布局与防越权 ──
   {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+    const page = await createFixturePage();
     const errors = [];
     const outgoing = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -426,7 +470,7 @@ try {
         roomKinds: ["standard", "tournament"],
         tickRate: 30,
         snapshotRate: 15,
-        serverTime: Date.now(),
+        serverTime: fixtureTime(),
       });
     });
 
@@ -494,7 +538,7 @@ try {
       snapshotSeq: 1,
       tick: 1260,
       simTime: 42,
-      serverTime: Date.now(),
+      serverTime: fixtureTime(),
       state: specState3v3,
     });
     await page.locator(".spectator-side-column[data-side-slot='left'] .spectator-seat-tab").first().waitFor({ state: "visible" });
@@ -577,7 +621,7 @@ try {
         };
       });
       if (screenshotDir) {
-        await page.screenshot({ path: join(screenshotDir, `spectator-3v3-${label}-${width}x${height}.png`), fullPage: true });
+        await captureFrame(page, `spectator-3v3-${label}-${width}x${height}.png`);
       }
       assert.ok(layout.scrollWidth <= width + 1, `${width}×${height} 3v3 观战不得横向溢出`);
       assert.ok(layout.scrollHeight <= height + 1, `${width}×${height} 3v3 观战内容必须一屏可见（实际高度 ${layout.scrollHeight}）`);

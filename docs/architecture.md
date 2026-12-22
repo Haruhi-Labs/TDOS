@@ -105,7 +105,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 客户端收到 `connected` 后会回送 `protocol_hello`，除协议版本和规则版本外同时声明支持的房间类型（`roomKinds`）、状态协议（`stateSchemas`：`legacy-v1`、`multi-fleet-v1`）与玩法格式（`roomFormats`：`duel`、`2v2`、`3v3`、`ffa`）。双方显式声明的规则版本不一致时，服务端阻止开房、加入、观战和战斗输入，客户端同步禁用相关控件；多舰队房间操作另由服务端核对客户端声明的状态协议与玩法格式能力。当前仍允许未声明规则版本的旧端进入传统双席兼容模式，用于滚动迁移；兼容模式不是版本相同的证明。
 
-客户端在解码全量与差量快照后经 `src/battle/battle-view.js` 校验状态协议与拓扑一致性：未知状态协议、`multi-fleet-v1` 缺失或冲突的席位/阵营/终局结构，以及 `legacy-v1` 携带超出 A/B 的额外席位或非法 `seatOrder` 均被明确拒绝并清空残局状态，不得静默丢弃席位或回退为双席显示。
+客户端在解码全量与差量快照后经 `src/battle/battle-view.ts` 校验状态协议与拓扑一致性：未知状态协议、`multi-fleet-v1` 缺失或冲突的席位/阵营/终局结构，以及 `legacy-v1` 携带超出 A/B 的额外席位或非法 `seatOrder` 均被明确拒绝并清空残局状态，不得静默丢弃席位或回退为双席显示。
 
 修改角色数值、技能效果、碰撞、能量、AI 权威行为或其他会改变结算结果的规则时，应同步递增 `RULESET_VERSION` 并运行 `npm run test:ruleset`。仅修改视觉、文案或不改变规则语义的网络优化时不需要递增。
 
@@ -113,7 +113,9 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 ### 共享战场显示与多舰队管线
 
-- `src/battle/battle-view.js` 提供单人、联机与观战共用的只读战场视图上下文 `BattleView`：统一解析 `seatOrder`、各席阵营归属（`sideId`）、友敌关系、受控席位与只读查看席位，并在显示边界完成多舰队色板映射，不回写权威快照或修改传统 A/B 双席顺序与配色。
+[战场公开投影](../shared/protocol/battle-state.types.ts)区分无显式协议的旧双席快照与多舰队快照。前者读取 `teams.A/B` 与 `winnerSeat`；后者按席位顺序读取阵营，终局 `outcome` 分胜利和平局。协议校验只证明拓扑和受检字段合法，不证明未知输入已经是完整的 `BattleState`。公开扫线不含回波，供受控席位使用的雷达另传给视图。
+
+- `src/battle/battle-view.ts` 提供单人、联机与观战共用的只读战场视图上下文 `BattleView`：统一解析 `seatOrder`、各席阵营归属（`sideId`）、友敌关系、受控席位与只读查看席位，并在显示边界完成多舰队色板映射，不回写权威快照或修改传统 A/B 双席顺序与配色。
 - `src/battle/state-interpolation.js` 与 `src/online/state-sync.js` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
 - `src/battle/render.js` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
 - 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.js` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。

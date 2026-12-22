@@ -11,6 +11,8 @@ import "./contracts.js";
 import { matchActions } from "../../shared/protocol/match-actions.js";
 import type { InputEnvelope } from "../../shared/protocol/match-actions.js";
 import { createLocalBattleActionTransport, createRemoteBattleActionTransport } from "../../src/battle/action-transport.js";
+import type { BattleState } from "../../shared/protocol/battle-state.types.js";
+import { createBattleView, ensureBattleView, teamBySeatStrict, validateBattleStateSchema } from "../../src/battle/battle-view.js";
 
 const button = document.createElement("button");
 const split = matchActions.split(1);
@@ -26,6 +28,16 @@ const remote = createRemoteBattleActionTransport({
 });
 const sequence: number | null = remote.send(split);
 createRemoteBattleActionTransport().send(split);
+
+declare const received: unknown;
+const schema = validateBattleStateSchema(received, { allowedSchemas: new Set(["legacy-v1"]) });
+if (schema.ok && schema.schema === "legacy-v1") {
+  const order: readonly ["A", "B"] = schema.seatOrder;
+}
+declare const snapshot: BattleState;
+const view = createBattleView({ state: snapshot, controlledSeat: "A" });
+const hp: number | undefined = teamBySeatStrict(snapshot, "A")?.ships.main.hp;
+const color: string | undefined = ensureBattleView(view).teamEntry("A")?.color;
 
 const base: string = import.meta.env.BASE_URL;
 const progress: number = cooldownProgressRatio(TICK_DT, 1);

@@ -13,7 +13,7 @@ const {
   createOnlineSnapshotTransport,
   DEFAULT_INTERP_MS,
 } = await import("../src/online/snapshot-transport.js");
-const { validateBattleStateSchema } = await import("../src/battle/battle-view.js");
+const { teamBySeatStrict, validateBattleStateSchema } = await import("../src/battle/battle-view.js");
 const { evaluateRoomFormatCapability } = await import("../shared/protocol/room-formats.js");
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 
@@ -582,6 +582,13 @@ console.log("房间格式协商、开局状态表与观战可用性校验通过�
   assert.equal(multiTransport.state.activeStateSchema, "multi-fleet-v1");
   assert.equal(multiTransport.state.schemaCompatible, true);
   assert.deepEqual(snap1.state.seatOrder, ["P1", "P2", "P3", "P4"]);
+  const reversed = { ...fourSeatState, outcome: { type: "win", winnerSideId: "side1", winnerSeats: ["P2", "P1"] } };
+  assert.deepEqual(validateBattleStateSchema(reversed), {
+    ok: false, code: "invalid_battle_state", schema: "multi-fleet-v1", message: "获胜席位集合必须与阵营 side1 的全部参与席位一致",
+  });
+  assert.equal(validateBattleStateSchema(fourSeatState, { allowedSchemas: new Set(["legacy-v1"]) }).code, "unsupported_state_schema");
+  const unknown = { ...fourSeatState, schema: "future" };
+  assert.equal(validateBattleStateSchema(unknown, { allowedSchemas: ["future"] }).code, "unsupported_state_schema");
   assert.throws(() => { snap1.radar.contacts[0].x = 0; }, TypeError, "私有雷达读模型必须冻结");
 
   multiNow += 66;
@@ -767,6 +774,8 @@ console.log("房间格式协商、开局状态表与观战可用性校验通过�
 
   // 合法 legacy-v1（省略或显式声明 seatOrder: ["A", "B"]）保持兼容通过。
   for (const validLegacy of [
+    { schema: null, teams: { A: {}, B: {} } },
+    { schema: "", teams: { A: {}, B: {} } },
     {
       teams: { A: makeFleet("A", "side1"), B: makeFleet("B", "side2") },
     },
@@ -776,8 +785,15 @@ console.log("房间格式协商、开局状态表与观战可用性校验通过�
       teams: { A: makeFleet("A", "side1"), B: makeFleet("B", "side2") },
     },
   ]) {
+    const original = structuredClone(validLegacy);
     const check = validateBattleStateSchema(validLegacy);
     assert.equal(check.ok, true, "合法 legacy-v1 双席状态应校验通过");
+    assert.equal(check.schema, "legacy-v1");
+    assert.deepEqual(validLegacy, original, "校验不得向旧快照补字段");
+    assert.equal(teamBySeatStrict(validLegacy, "A"), validLegacy.teams.A);
+    assert.equal(teamBySeatStrict(validLegacy, "toString"), null);
+    assert.equal(teamBySeatStrict(validLegacy, ""), null);
+    assert.ok(Object.isFrozen(check.seatOrder));
     assert.deepEqual(check.seatOrder, ["A", "B"]);
   }
 }

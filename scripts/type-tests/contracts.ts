@@ -6,6 +6,7 @@ import type { RoomFormatId, RoomSeat, RoomSideId } from "../../shared/protocol/r
 import { GAME_VERSION, PUBLISHED_GAME_VERSIONS, normalizeGameVersion, UNVERSIONED_GAME_VERSION } from "../../shared/game-version.js";
 import type { GameVersion } from "../../shared/game-version.js";
 import { LEGACY_STATISTICS_VERSION, statisticsVersionGroup } from "../../shared/statistics-version.js";
+import type { BattleState, LegacySeat } from "../../shared/protocol/battle-state.types.js";
 
 const actions: MatchAction[] = [
   matchActions.setRoute({ endX: 10, endY: 20 }),
@@ -51,3 +52,20 @@ const explicit: true = getRoomFormat("ffa").requiresExplicitCapability;
 const published: readonly GameVersion[] = PUBLISHED_GAME_VERSIONS;
 const normalized: GameVersion | typeof UNVERSIONED_GAME_VERSION = normalizeGameVersion(input);
 const group: GameVersion | typeof LEGACY_STATISTICS_VERSION = statisticsVersionGroup(GAME_VERSION);
+
+declare const projection: BattleState;
+if (projection.schema === "multi-fleet-v1") {
+  const seats: readonly string[] = projection.seatOrder;
+  const format: Exclude<RoomFormatId, "duel"> = projection.formatId;
+  if (projection.phase === "finished") {
+    if (projection.outcome.type === "draw") {
+      const nobody: readonly [] = projection.outcome.winnerSeats;
+      const side: null = projection.outcome.winnerSideId;
+    } else {
+      const firstWinner: string = projection.outcome.winnerSeats[0];
+    }
+  }
+} else {
+  const winner: LegacySeat | null = projection.winnerSeat;
+  const hp: number = projection.teams.A.ships.main.hp;
+}

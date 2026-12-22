@@ -40,6 +40,7 @@ for (const file of files) {
       continue;
     }
     if (!typeOnly && graph.has(target)) {
+      if (modules.get(target).typeOnly) failures.push(`${display(file)} 不得在运行时引用纯类型模块 ${specifier}`);
       graph.get(file).push(target);
     }
   }
@@ -317,4 +318,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`模块边界检查通过：${files.length} 个源码模块无断链、反向依赖或循环依赖。`);
+const typeCount = files.filter(file => modules.get(file).typeOnly).length;
+console.log(`模块边界检查通过：${files.length - typeCount} 个源码模块、${typeCount} 个纯类型模块无断链、反向依赖或循环依赖。`);

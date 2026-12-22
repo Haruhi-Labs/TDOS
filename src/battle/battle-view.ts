@@ -10,6 +10,9 @@ import {
   MULTI_FLEET_STATE_SCHEMA,
   SUPPORTED_STATE_SCHEMAS,
 } from "../../shared/protocol/room-formats.js";
+import type { StateSchema } from "../../shared/protocol/room-formats.js";
+import type { ShipKey } from "../../shared/protocol/match-actions.js";
+import type { BattleShip, BattleState, BattleTeam, RadarSweep } from "../../shared/protocol/battle-state.types.js";
 
 export {
   LEGACY_STATE_SCHEMA,
@@ -17,12 +20,84 @@ export {
   SUPPORTED_STATE_SCHEMAS,
 };
 
-const LEGACY_SEAT_ORDER = Object.freeze(["A", "B"]);
-const LEGACY_SIDE_MAP = Object.freeze({ A: "side1", B: "side2" });
-const LEGACY_VISION_COLORS = Object.freeze({ A: "#79dcff26", B: "#ff95a026" });
-const LEGACY_MINIMAP_COLORS = Object.freeze({ A: "#79dcff", B: "#ff95a0" });
-const LEGACY_STAGE_COLORS = Object.freeze({ A: "#b6edff", B: "#ffc2ba" });
-const LEGACY_WAVE_COLORS = Object.freeze({ A: "#5ec8ff", B: "#ff6f9f" });
+type UncheckedState = { readonly teams?: unknown; readonly seatOrder?: unknown } | null | undefined;
+type Lookup = Readonly<Partial<Record<string, string>>>;
+type ValidationOptions = { readonly allowedSchemas?: readonly string[] | ReadonlySet<string> };
+
+export type BattleStateValidation =
+  | { ok: false; code: "invalid_battle_state"; schema: StateSchema | null; message: string }
+  | { ok: false; code: "unsupported_state_schema"; schema: string; message: string }
+  | { ok: true; code: "ok"; schema: typeof LEGACY_STATE_SCHEMA; seatOrder: readonly ["A", "B"]; message: "" }
+  | { ok: true; code: "ok"; schema: typeof MULTI_FLEET_STATE_SCHEMA; seatOrder: readonly string[]; message: "" };
+
+type OutcomeValidation = { ok: true } | { ok: false; message: string };
+type Relation = "self" | "ally" | "enemy" | "spectator" | "neutral";
+type ViewTeam = BattleTeam & { readonly sideId?: string; readonly projectileColor?: string };
+type Palette = { readonly [Field in keyof typeof SELF_PALETTE]: string };
+
+interface TeamRelations {
+  readonly seatOrder: readonly string[];
+  hasSeat(seat: string): boolean;
+  sideOfSeat(seat: string): string | null;
+  areAllies(left: string, right: string): boolean;
+  areEnemies(left: string, right: string): boolean;
+  alliedSeatsOf(seat: string): readonly string[];
+  enemySeatsOf(seat: string): readonly string[];
+}
+
+export type BattleViewEntry = Palette & Readonly<{
+  seat: string;
+  sideId: string | null;
+  team: ViewTeam;
+  relation: Relation;
+  isControlled: boolean;
+  isAlly: boolean;
+  isEnemy: boolean;
+  isFriendly: boolean;
+  labelTag: string;
+}>;
+
+export type BattleRadar = RadarSweep & {
+  readonly contacts: readonly Readonly<{
+    id: number;
+    targetId: number;
+    x: number;
+    y: number;
+    angle: number;
+    kind: "afterimage" | "disturbance";
+    characterId: string | null;
+    clarity: number;
+    uncertainty: number;
+    distanceRatio: number;
+    detectedAt: number;
+    expiresAt: number;
+    seed: number;
+  }>[];
+};
+
+export interface BattleViewOptions {
+  readonly state?: BattleState | null;
+  readonly controlledSeat?: string | null;
+  readonly inspectedSeat?: string | null;
+  readonly spectating?: boolean;
+  readonly radar?: BattleRadar | null;
+  readonly visibleEnemyIds?: ReadonlySet<number> | readonly number[] | null;
+}
+
+export type BattleView = ReturnType<typeof createBattleView>;
+
+type RenderFrame = BattleViewOptions & {
+  readonly isBattleView?: false;
+  readonly battleView?: BattleView | null;
+  readonly ownTeam?: Pick<BattleTeam, "seat"> | null;
+};
+
+const LEGACY_SEAT_ORDER = Object.freeze(["A", "B"] as const);
+const LEGACY_SIDE_MAP: Lookup = Object.freeze({ A: "side1", B: "side2" });
+const LEGACY_VISION_COLORS: Lookup = Object.freeze({ A: "#79dcff26", B: "#ff95a026" });
+const LEGACY_MINIMAP_COLORS: Lookup = Object.freeze({ A: "#79dcff", B: "#ff95a0" });
+const LEGACY_STAGE_COLORS: Lookup = Object.freeze({ A: "#b6edff", B: "#ffc2ba" });
+const LEGACY_WAVE_COLORS: Lookup = Object.freeze({ A: "#5ec8ff", B: "#ff6f9f" });
 
 // 多舰队显示配色板：仅用于显示边界按“自己/盟友/敌方”或阵营重映射，不回写权威快照。
 const SELF_PALETTE = Object.freeze({
@@ -128,24 +203,29 @@ const MULTI_SIDE_PALETTES = Object.freeze([
   SINGLE_ENEMY_SIDE_PALETTES[1],
 ]);
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-export function teamBySeatStrict(state, seat) {
+export function teamBySeatStrict<State extends BattleState>(
+  state: State | null | undefined, seat: unknown,
+): State["teams"][keyof State["teams"]] | null;
+export function teamBySeatStrict(state: unknown, seat: unknown): unknown;
+export function teamBySeatStrict(input: unknown, seat: unknown): unknown {
+  const state = input as UncheckedState;
   if (typeof seat !== "string" || seat.length === 0 || !isPlainObject(state?.teams)) {
     return null;
   }
   return Object.hasOwn(state.teams, seat) ? state.teams[seat] || null : null;
 }
 
-export function resolveStateSeatOrder(state) {
+export function resolveStateSeatOrder(state: UncheckedState): readonly string[] {
   if (!isPlainObject(state?.teams)) {
     return Object.freeze([]);
   }
   if (Array.isArray(state.seatOrder) && state.seatOrder.length > 0) {
-    const seats = [];
-    const seen = new Set();
+    const seats: string[] = [];
+    const seen = new Set<string>();
     for (const seat of state.seatOrder) {
       if (typeof seat === "string" && !seen.has(seat) && Object.hasOwn(state.teams, seat)) {
         seen.add(seat);
@@ -161,7 +241,9 @@ export function resolveStateSeatOrder(state) {
   return Object.freeze(keys);
 }
 
-function validateOutcome(outcome, seatOrder, teams) {
+function validateOutcome(
+  outcome: unknown, seatOrder: readonly string[], teams: Readonly<Record<string, unknown>>,
+): OutcomeValidation {
   if (outcome === null || outcome === undefined) {
     return { ok: true };
   }
@@ -178,14 +260,14 @@ function validateOutcome(outcome, seatOrder, teams) {
     if (!isValidTopologyId(outcome.winnerSideId)) {
       return { ok: false, message: "获胜阵营标识不合法" };
     }
-    const expectedSeats = seatOrder.filter((seat) => teams[seat]?.sideId === outcome.winnerSideId);
+    const expectedSeats = seatOrder.filter((seat) => (teams[seat] as { sideId?: unknown })?.sideId === outcome.winnerSideId);
     if (expectedSeats.length === 0) {
       return { ok: false, message: `获胜阵营 ${outcome.winnerSideId} 不属于本局已注册阵营` };
     }
     if (
       !Array.isArray(outcome.winnerSeats)
       || outcome.winnerSeats.length !== expectedSeats.length
-      || expectedSeats.some((seat, index) => outcome.winnerSeats[index] !== seat)
+      || expectedSeats.some((seat, index) => (outcome.winnerSeats as readonly unknown[])[index] !== seat)
     ) {
       return { ok: false, message: `获胜席位集合必须与阵营 ${outcome.winnerSideId} 的全部参与席位一致` };
     }
@@ -198,7 +280,9 @@ function validateOutcome(outcome, seatOrder, teams) {
  * 校验解码后的战斗状态是否符合已协商的 schema 契约。
  * 未知 schema 或非法多舰队拓扑将被明确拒绝，禁止静默回退为双席残局。
  */
-export function validateBattleStateSchema(state, { allowedSchemas = SUPPORTED_STATE_SCHEMAS } = {}) {
+export function validateBattleStateSchema(
+  state: unknown, { allowedSchemas = SUPPORTED_STATE_SCHEMAS }: ValidationOptions = {},
+): BattleStateValidation {
   if (!isPlainObject(state) || !isPlainObject(state.teams)) {
     return {
       ok: false,
@@ -286,7 +370,7 @@ export function validateBattleStateSchema(state, { allowedSchemas = SUPPORTED_ST
         message: "多舰队状态缺少有效的 seatOrder",
       };
     }
-    const seatSet = new Set();
+    const seatSet = new Set<string>();
     const fleets = [];
     for (const seat of state.seatOrder) {
       if (!isValidTopologyId(seat) || seatSet.has(seat)) {
@@ -374,9 +458,11 @@ export function validateBattleStateSchema(state, { allowedSchemas = SUPPORTED_ST
   };
 }
 
-export function isTeamEliminated(team) {
+export function isTeamEliminated(
+  team: { readonly ships: Partial<Record<ShipKey, Pick<BattleShip, "alive">>> } | null | undefined,
+): boolean {
   if (!team?.ships) return true;
-  return !["main", "sub1", "sub2"].some((key) => Boolean(team.ships[key]?.alive));
+  return !(["main", "sub1", "sub2"] as const).some((key) => Boolean(team.ships[key]?.alive));
 }
 
 function resolvePaletteForTeam({
@@ -391,7 +477,19 @@ function resolvePaletteForTeam({
   enemySideOrder,
   allSideOrder,
   sideMemberIndex,
-}) {
+}: {
+  isLegacy: boolean;
+  seat: string;
+  sideId: string | null;
+  team: ViewTeam;
+  relation: Relation;
+  spectating: boolean;
+  alliedIndex: number;
+  enemyIndex: number;
+  enemySideOrder: readonly (string | null)[];
+  allSideOrder: readonly (string | null)[];
+  sideMemberIndex: number;
+}): Palette {
   if (isLegacy) {
     const fallbackColor = seat === "B" ? "#ff8692" : "#65d9ff";
     const fallbackProjectile = seat === "B" ? "#ffc0bd" : "#9be8ff";
@@ -434,7 +532,9 @@ function resolvePaletteForTeam({
   return MULTI_SIDE_PALETTES[sideIdx % MULTI_SIDE_PALETTES.length];
 }
 
-function buildRelationsFromState(state, seatOrder) {
+function buildRelationsFromState(
+  state: { readonly teams: Readonly<Record<string, ViewTeam>> }, seatOrder: readonly string[],
+): TeamRelations | null {
   const fleets = [];
   for (const seat of seatOrder) {
     const team = state.teams[seat];
@@ -460,7 +560,7 @@ export function createBattleView({
   spectating = false,
   radar = null,
   visibleEnemyIds = null,
-} = {}) {
+}: BattleViewOptions = {}) {
   const seatOrder = resolveStateSeatOrder(state);
   const schema = state?.schema === MULTI_FLEET_STATE_SCHEMA ? MULTI_FLEET_STATE_SCHEMA : LEGACY_STATE_SCHEMA;
   const isLegacy = schema === LEGACY_STATE_SCHEMA
@@ -489,12 +589,12 @@ export function createBattleView({
   const hostileSeats = resolvedControlledSeat && relations
     ? relations.enemySeatsOf(resolvedControlledSeat)
     : Object.freeze([]);
-  const alliedSeatSet = new Set(alliedSeats);
+  const alliedSeatSet = new Set<string | undefined>(alliedSeats);
   const hostileSeatSet = new Set(hostileSeats);
 
-  const allSideOrder = [];
-  const sideMemberCounts = new Map();
-  const enemySideOrder = [];
+  const allSideOrder: string[] = [];
+  const sideMemberCounts = new Map<string | null, number>();
+  const enemySideOrder: string[] = [];
   for (const seat of seatOrder) {
     const sideId = relations ? relations.sideOfSeat(seat) : null;
     if (sideId && !allSideOrder.includes(sideId)) {
@@ -507,10 +607,10 @@ export function createBattleView({
 
   let alliedCounter = 0;
   let enemyCounter = 0;
-  const teams = [];
-  const teamEntryBySeat = new Map();
-  const colorBySeat = new Map();
-  const projectileColorBySeat = new Map();
+  const teams: BattleViewEntry[] = [];
+  const teamEntryBySeat = new Map<string, BattleViewEntry>();
+  const colorBySeat = new Map<string, string>();
+  const projectileColorBySeat = new Map<string, string>();
 
   for (const seat of seatOrder) {
     const team = teamBySeatStrict(state, seat);
@@ -519,7 +619,7 @@ export function createBattleView({
     const sideMemberIndex = sideMemberCounts.get(sideId) || 0;
     sideMemberCounts.set(sideId, sideMemberIndex + 1);
 
-    let relation = "neutral";
+    let relation: Relation = "neutral";
     if (normalizedSpectating) {
       relation = "spectator";
     } else if (seat === resolvedControlledSeat) {
@@ -580,7 +680,7 @@ export function createBattleView({
   const hostileTeams = Object.freeze(teams.filter((entry) => entry.isEnemy).map((entry) => entry.team));
 
   // 可见敌单位集合严格来自接收者权限；观战由 revealAll 控制，不伪造可见集。
-  let resolvedVisibleEnemyIds;
+  let resolvedVisibleEnemyIds: ReadonlySet<number>;
   if (normalizedSpectating) {
     resolvedVisibleEnemyIds = new Set();
   } else if (visibleEnemyIds instanceof Set) {
@@ -597,22 +697,24 @@ export function createBattleView({
   const resolvedRadar = !normalizedSpectating && resolvedControlledSeat ? (radar || null) : null;
   const revealAll = normalizedSpectating || state?.phase === "finished";
 
-  function teamEntry(seat) {
+  function teamEntry(seat: unknown): BattleViewEntry | null {
     return typeof seat === "string" ? (teamEntryBySeat.get(seat) || null) : null;
   }
 
-  function isEnemyVisible(entityId) {
+  function isEnemyVisible(entityId: number): boolean {
     if (revealAll) return true;
     return resolvedVisibleEnemyIds.has(entityId);
   }
 
-  function isTeamVisibleWithoutFog(seat) {
+  function isTeamVisibleWithoutFog(seat: string | undefined): boolean {
     if (revealAll) return true;
     if (!resolvedControlledSeat) return false;
     return seat === resolvedControlledSeat || alliedSeatSet.has(seat);
   }
 
-  function isShipVisible(team, ship) {
+  function isShipVisible(
+    team: Pick<BattleTeam, "seat"> | null | undefined, ship: Pick<BattleShip, "id" | "alive"> | null | undefined,
+  ): boolean {
     if (!ship?.alive) return false;
     const seat = team?.seat;
     if (isTeamVisibleWithoutFog(seat)) return true;
@@ -642,11 +744,11 @@ export function createBattleView({
     visibleEnemyIds: resolvedVisibleEnemyIds,
     radar: resolvedRadar,
     teamEntry,
-    teamBySeat: (seat) => teamEntry(seat)?.team || null,
-    relationOfSeat: (seat) => teamEntry(seat)?.relation || "neutral",
-    displayColorForSeat: (seat) => teamEntry(seat)?.color || "#65d9ff",
-    projectileColorForSeat: (seat) => projectileColorBySeat.get(seat) || null,
-    projectileColorBySeat,
+    teamBySeat: (seat: string) => teamEntry(seat)?.team || null,
+    relationOfSeat: (seat: string): Relation => teamEntry(seat)?.relation || "neutral",
+    displayColorForSeat: (seat: string) => teamEntry(seat)?.color || "#65d9ff",
+    projectileColorForSeat: (seat: string) => projectileColorBySeat.get(seat) || null,
+    projectileColorBySeat: projectileColorBySeat as ReadonlyMap<string, string>,
     isEnemyVisible,
     isTeamVisibleWithoutFog,
     isShipVisible,
@@ -657,7 +759,7 @@ export function createBattleView({
  * 在共享渲染入口把旧版 frame 参数统一归一化为 BattleView。
  * 旧调用方（单人夹具、专项绘制测试）无需在每个子渲染器里各自维护 A/B 特判。
  */
-export function ensureBattleView(frame) {
+export function ensureBattleView(frame: RenderFrame | BattleView | null | undefined): BattleView {
   if (!frame) {
     return createBattleView({ state: null });
   }

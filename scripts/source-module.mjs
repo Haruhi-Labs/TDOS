@@ -26,6 +26,16 @@ export function parseSource(file) {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
 }
 
+export function isTypeModule(file) {
+  if (!file.endsWith(".types.ts")) return false;
+  const valid = parseSource(file).statements.every(statement =>
+    ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)
+    || (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly)
+    || (ts.isExportDeclaration(statement) && statement.isTypeOnly));
+  if (!valid) throw new Error(`纯类型模块不能包含运行时语句：${file}`);
+  return true;
+}
+
 function resolveImport(sources, file, specifier) {
   const target = resolve(dirname(file), specifier);
   const id = target.replace(/\.ts$/, ".js");
@@ -66,7 +76,7 @@ export function sourceGraph(root) {
   const graph = new Map();
   for (const [id, file] of sources) {
     const source = parseSource(file);
-    graph.set(id, { file, imports: importsOf(source, sources), lines: source.text.trimEnd().split("\n").length });
+    graph.set(id, { file, typeOnly: isTypeModule(file), imports: importsOf(source, sources), lines: source.text.trimEnd().split("\n").length });
   }
   return graph;
 }

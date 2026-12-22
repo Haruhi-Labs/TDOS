@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import "tsx/esm";
 
 const contracts = new Map([
+  ["../src/battle/battle-view.js", [
+    "LEGACY_STATE_SCHEMA", "MULTI_FLEET_STATE_SCHEMA", "SUPPORTED_STATE_SCHEMAS", "createBattleView", "ensureBattleView",
+    "isTeamEliminated", "resolveStateSeatOrder", "teamBySeatStrict", "validateBattleStateSchema",
+  ]],
   ["../shared/game-version.js", [
     "GAME_VERSION", "GAME_VERSION_LABELS", "PUBLISHED_GAME_VERSIONS", "UNVERSIONED_GAME_VERSION", "normalizeGameVersion",
   ]],

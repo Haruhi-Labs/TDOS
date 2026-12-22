@@ -46,6 +46,45 @@ async function checkBrowser() {
   }
 }
 
+async function checkBattleProjections() {
+  await import("tsx/esm");
+  const { MatchSimulation } = await import("../shared/game-core.js");
+  const { SCENARIOS } = await import("./fixtures/multifleet-scenarios.mjs");
+  const legacy = new MatchSimulation({
+    seed: 741, mode: "ai", teamLoadouts: { A: { main: "yuki", sub1: "haruhi", sub2: "asakura" } },
+  });
+  legacy.update();
+  const states = [legacy.serializeState()];
+  const radar = legacy.serializeRadarForSeat("A");
+  assert.ok(radar?.active && Array.isArray(radar.contacts));
+  for (const id of ["2v2-mixed-human-ai", "3v3-all-ai", "ffa-3-all-ai"]) {
+    const { seed, battleMode, formatId, fleets } = SCENARIOS.find(item => item.id === id);
+    const match = new MatchSimulation({ seed, battleMode, formatId, fleets });
+    match.update();
+    states.push(match.serializeState({ includeBots: false }));
+    const draw = formatId === "ffa";
+    for (const team of match.allTeams()) {
+      if (draw || team.sideId !== "side1") {
+        for (const ship of team.getAllShips()) ship.retireWithoutLoss();
+      }
+    }
+    match.checkVictory();
+    const result = match.serializeState();
+    assert.equal(result.outcome?.type, draw ? "draw" : "win");
+    states.push(result);
+  }
+  write("projections.ts", `
+    import type { BattleState } from "../shared/protocol/battle-state.types.js";
+    import type { BattleRadar } from "../src/battle/battle-view.js";
+    const states = ${JSON.stringify(states)} satisfies readonly BattleState[];
+    const radar: BattleRadar | null = ${JSON.stringify(radar)};
+  `);
+  write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["projections.ts"] }));
+  execFileSync(process.execPath, [resolve(root, "../node_modules/typescript/bin/tsc"), "--pretty", "false"], {
+    cwd: root, stdio: "inherit",
+  });
+}
+
 try {
   write("leaf.js", "export const offset = 1;");
   changeValue(40);
@@ -68,7 +107,8 @@ try {
   ], { cwd: root, env: { ...process.env, NODE_OPTIONS: "" }, encoding: "utf8" });
   assert.equal(result.trim(), "42", "Node 子进程未按 .js 路径加载混合模块");
   await checkBrowser();
-  console.log("Node 子进程、Vite 开发、热更新与生产预览的 JS/TS 混合加载通过。");
+  await checkBattleProjections();
+  console.log("Node 子进程、Vite 开发、热更新、生产预览和真实战场投影类型校验通过。");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

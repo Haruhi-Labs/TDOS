@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { sourceFiles } from "./source-module.mjs";
+import { isTypeModule, sourceFiles } from "./source-module.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -18,7 +18,7 @@ export function buildNode(outDir) {
     const output = outDir ? resolve(outDir) : mkdtempSync(join(tmpdir(), "tdos-node-"));
     if (outDir) mkdirSync(output);
     for (const [id, source] of sources) {
-      if (source.endsWith(".types.ts")) continue;
+      if (isTypeModule(source)) continue;
       const name = relative(root, id);
       cpSync(id === source ? source : join(emitted, name), join(output, name));
     }
