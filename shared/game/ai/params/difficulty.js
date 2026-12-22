@@ -24,9 +24,14 @@ export const AI_DIFFICULTY_OVERLAYS = Object.freeze({
   }),
 });
 
-// 所有可玩档位与玩家同血量、同伤害、同自动火控。
+// 仅简单档降低舰船血量和伤害，所有档位沿用玩家自动火控。
 const fair = Object.freeze({ statMult: 1, focusLowHp: false });
-export const AI_HANDICAPS = Object.freeze({ easy: fair, normal: fair, hard: fair, master: fair });
+export const AI_HANDICAPS = Object.freeze({
+  easy: Object.freeze({ statMult: 0.8, focusLowHp: false }),
+  normal: fair,
+  hard: fair,
+  master: fair,
+});
 
 export const DEFAULT_AI_DIFFICULTY = "master";
 

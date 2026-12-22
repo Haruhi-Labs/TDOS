@@ -935,7 +935,7 @@ console.log("多舰队快照传输协议校验与异常拒绝边界通过。");
     setLocale("zh-CN");
     assert.equal(translateServerText("统合思念体AI P3"), "统合思念体AI P3");
     assert.equal(aiDifficultyMeta("master").label, "极限");
-    assert.equal(aiDifficultyMeta("easy").sub, "AI 舰队数值 ×1.0 · 反应迟钝");
+    assert.equal(aiDifficultyMeta("easy").sub, "AI 舰队数值 ×0.8 · 反应迟钝");
     assert.equal(t("AI 难度：极限（固定）"), "AI 难度：极限（固定）");
     setLocale("en");
     assert.equal(translateServerText("统合思念体AI P3"), "Data Overmind AI P3");

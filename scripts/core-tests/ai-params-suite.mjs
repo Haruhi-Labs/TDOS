@@ -16,7 +16,7 @@ function resolutionCheck() {
   assert.throws(() => { master.profile.moveReplanMin = 9; }, TypeError);
 
   const expected = {
-    easy: { reactionMult: 9, replanMult: 2.4, advancedCounterplay: false, statMult: 1, focusLowHp: false },
+    easy: { reactionMult: 9, replanMult: 2.4, advancedCounterplay: false, statMult: 0.8, focusLowHp: false },
     normal: { reactionMult: 4.5, replanMult: 1.7, advancedCounterplay: false, statMult: 1, focusLowHp: false },
     hard: { reactionMult: 2.2, replanMult: 1.25, advancedCounterplay: true, statMult: 1, focusLowHp: false },
     master: { reactionMult: 1, replanMult: 1, advancedCounterplay: true, statMult: 1, focusLowHp: false },
@@ -72,7 +72,7 @@ function wiringCheck() {
   assert.equal(solo.bot.difficulty, "easy");
   assert.equal(solo.bot.params.difficulty.reactionMult, 9);
   // 让分由对局写入 AI 所控舰队，玩家舰队不受影响。
-  assert.equal(solo.teamB.statMult, 1);
+  assert.equal(solo.teamB.statMult, 0.8);
   assert.equal(solo.teamB.aiFocusLowHp, false);
   assert.equal(solo.teamA.statMult || 1, 1);
   assert.equal(new MatchSimulation({ mode: "ai", worldSize: 1440 }).teamB.aiFocusLowHp, false);

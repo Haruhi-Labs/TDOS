@@ -27,6 +27,11 @@ for (const format of formats) {
   // 留一个真人席。倒序注册 AI，决策顺序仍应与训练时的拓扑顺序完全相同。
   const bots = seats.slice(1);
   const setup = { ...options, seed, mode: "pvp", ...(format === "duel" ? { teamNames: { A: "甲", B: "乙" } } : {}) };
+  const easy = new MatchSimulation({ ...setup, aiSeats: bots, aiDifficulty: "easy" });
+  for (const seat of seats) {
+    assert.equal(easy.teamBySeat(seat).statMult, bots.includes(seat) ? 0.8 : 1);
+    assert.equal(easy.teamBySeat(seat).aiFocusLowHp, false);
+  }
   const reference = createExperiment(setup, bots, actor, format === "duel" ? createDuelLine : undefined);
   const game = new MatchSimulation({ ...setup, aiSeats: [...bots].reverse(), aiDifficulty: "master" });
   assert.deepEqual(new Set(game.aiSeats), new Set(bots));
@@ -83,13 +88,17 @@ for (const difficulty of AI_DIFFICULTY_IDS) {
   const online = new MatchSimulation({ ...options, mode: "pvp", aiSeats: ["B"] });
   assert.deepEqual(solo.aiSeats, ["B"]);
   assert.equal(solo.bot.difficulty, difficulty);
-  assert.equal(solo.teamB.statMult, 1);
+  const scale = difficulty === "easy" ? 0.8 : 1;
+  assert.equal(solo.teamA.statMult, 1);
+  assert.equal(solo.teamB.statMult, scale);
+  assert.equal(online.teamA.statMult, 1);
+  assert.equal(online.teamB.statMult, scale);
   assert.equal(solo.teamB.aiFocusLowHp, false);
   for (const key of ["main", "sub1", "sub2"]) {
     const player = solo.teamA.ships[key], opponent = solo.teamB.ships[key];
-    assert.equal(opponent.maxHp, player.maxHp);
-    assert.equal(opponent.hp, player.hp);
-    assert.equal(opponent.effectiveDamage(), player.effectiveDamage());
+    assert.equal(opponent.maxHp, Math.round(player.maxHp * scale));
+    assert.equal(opponent.hp, Math.min(opponent.maxHp, player.hp * scale));
+    assert.equal(opponent.effectiveDamage(), player.effectiveDamage() * scale);
     assert.equal(opponent.effectiveFireRate(), player.effectiveFireRate());
     assert.equal(opponent.effectiveRange(), player.effectiveRange());
   }

@@ -3,7 +3,7 @@ import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 import { MatchSimulation, __resetEntityIds } from "../../shared/game-core.js";
 import { createFleetRunner } from "../../shared/game/ai/bridge/fleet-runner.js";
-import { AI_DIFFICULTY_IDS as levels } from "../../shared/game/ai/params/difficulty.js";
+import { AI_DIFFICULTY_IDS as levels, aiHandicapFor } from "../../shared/game/ai/params/difficulty.js";
 import { scenario, formats } from "./arena.mjs";
 
 class Trial extends MatchSimulation {
@@ -29,7 +29,11 @@ function play({ format, seed, split, pair, turn }) {
   const game = new Trial({ ...options, seed, mode: "pvp", aiSeats: [] });
   const ffa = format.startsWith("ffa");
   const assignments = seats.map((_, i) => ffa ? (i + turn) % 4 : pair + ((Math.floor(i / size) + turn) % 2));
-  const runners = seats.map((seat, i) => createFleetRunner(game, seat, levels[assignments[i]]));
+  const runners = seats.map((seat, i) => {
+    const level = levels[assignments[i]];
+    game.teamBySeat(seat).configureAiHandicap(aiHandicapFor(level));
+    return createFleetRunner(game, seat, level);
+  });
   while (game.phase === "running" && game.tick < 10800) {
     if (game.tick % 10 === 0) for (const runner of runners) runner.decide();
     game.update();
@@ -37,7 +41,8 @@ function play({ format, seed, split, pair, turn }) {
   const winner = game.winnerSeat ? game.teamBySeat(game.winnerSeat).sideId : game.outcome?.winnerSideId;
   const rows = seats.map((seat, i) => {
     const team = game.teamBySeat(seat);
-    if (team.statMult !== 1 || team.aiFocusLowHp) throw Error("发现数值加成或自动集火");
+    if (team.statMult !== aiHandicapFor(levels[assignments[i]]).statMult || team.aiFocusLowHp)
+      throw Error("舰队倍率或自动火控与难度配置不符");
     const { damage, kills, windows } = game.stats.get(seat);
     return { level: assignments[i], win: winner === team.sideId, damage: Math.round(damage), kills, active: windows.size };
   });

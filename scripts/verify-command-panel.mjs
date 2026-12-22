@@ -23,7 +23,8 @@ try {
   await master.click({ trial: true });
   assert.equal(await page.locator('.solo-flow-item[data-action^="difficulty:"]').count(), 4);
   for (const level of ["easy", "normal", "hard", "master"]) {
-    assert.match(await page.locator(`.solo-flow-item[data-action="difficulty:${level}"]`).innerText(), /敌方数值 ×1.0/);
+    const text = await page.locator(`.solo-flow-item[data-action="difficulty:${level}"]`).innerText();
+    assert.match(text, level === "easy" ? /敌方数值 ×0\.8 · 反应迟钝/ : /敌方数值 ×1\.0/);
   }
   assert.match(await master.innerText(), /敌方数值 ×1.0 · 强化学习版AI/);
   await page.locator('.solo-flow-item[data-action="difficulty:normal"]').click();

@@ -452,7 +452,7 @@ export class Ship {
   }
 
   effectiveDamage() {
-    // 末乘难度数值缩放(简单0.8/普通1.0/困难1.2/极限1.0);玩家队 statMult 恒为1,不受影响。
+    // 末乘难度数值缩放(简单0.8，其他档位1.0);玩家队 statMult 恒为1,不受影响。
     return this.statWithBuffs("damage", this.base.damage) * (this.#team.statMult || 1);
   }
 
