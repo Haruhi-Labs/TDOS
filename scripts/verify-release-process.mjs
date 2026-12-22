@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { delimiter, resolve, join } from 'node:path';
 const helper = resolve(import.meta.dirname, 'release/activate-process.cjs');
 const directory = mkdtempSync(join(tmpdir(), 'tdos-process-test-'));
 try {
@@ -29,7 +29,20 @@ if (command === 'start') {
 if (command === 'jlist') process.stdout.write(JSON.stringify(processes));
 fs.writeFileSync(file, JSON.stringify(processes));
 `, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_PM2_STATE: stateFile };
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_PM2_STATE: stateFile };
+  const preload = [];
+  if (process.platform === 'win32') {
+    const launcher = join(bin, 'pm2-launcher.cjs');
+    writeFileSync(launcher, `
+const child = require('node:child_process');
+const run = child.execFileSync;
+child.execFileSync = (file, args, options) => {
+  require('node:assert/strict').equal(file, 'pm2');
+  return run(process.execPath, [require('node:path').join(__dirname, file), ...args], options);
+};
+`);
+    preload.push('--require', launcher);
+  }
   const configs = ['old', 'new'].map(version => {
     const cwd = join(directory, version);
     mkdirSync(cwd);
@@ -39,7 +52,7 @@ fs.writeFileSync(file, JSON.stringify(processes));
     writeFileSync(config, JSON.stringify({ apps: ['target', 'untouched'].map(name => ({ name, cwd, script })) }));
     return config;
   });
-  const activate = (config, name = 'target', extra = {}) => execFileSync(process.execPath, [helper, config, name], { env: { ...env, ...extra }, stdio: 'pipe' });
+  const activate = (config, name = 'target', extra = {}) => execFileSync(process.execPath, [...preload, helper, config, name], { env: { ...env, ...extra }, stdio: 'pipe' });
   const processes = () => JSON.parse(readFileSync(stateFile));
   activate(configs[0]);
   activate(configs[0], 'untouched');

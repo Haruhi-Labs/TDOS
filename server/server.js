@@ -533,6 +533,7 @@ const {
 });
 
 const wss = new WebSocketServer({
+  host: process.env.WS_HOST,
   port: PORT,
   maxPayload: MAX_PAYLOAD_BYTES,
   perMessageDeflate: {

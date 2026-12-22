@@ -20,7 +20,9 @@
 
 迁移期间保持原有 ESM 和运行时相对路径（例如 `./module.js`），不要同时保留同名 JS 与 TS 实现。类型引用用 `import type` 或 `export type`。`npm run typecheck` 分别检查浏览器与 Node 项目，`shared/` 同时进入两套检查。新 TS 使用严格模式和可擦除语法，旧 JS 参与解析但暂不全量报错。Vite 转译不代替类型检查。
 
-开发期可用 `node --import tsx` 加载混合源码；启动独立子进程时应显式传入加载器，不设置全局 `NODE_OPTIONS`。首个浏览器试点是 [冷却按钮](../src/battle/cooldown-progress.ts)，对应的 Node 专项通过 `tsx/esm/api` 的 `tsImport` 加载，仍可直接运行 `node scripts/verify-cooldown-progress.mjs`。将任何服务端依赖转为 TS 前，必须先验证独立 JS 制品在仅安装生产依赖时仍能用原命令启动。不得让生产服务依赖开发加载器。
+开发期可用 `node --import tsx` 加载混合源码；启动独立子进程时应显式传入加载器，不设置全局 `NODE_OPTIONS`。首个浏览器试点是 [冷却按钮](../src/battle/cooldown-progress.ts)，对应的 Node 专项通过 `tsx/esm/api` 的 `tsImport` 加载，仍可直接运行 `node scripts/verify-cooldown-progress.mjs`。
+
+`npm run build:node` 输出到新的临时目录（可用 `-- --outDir <不存在的目录>` 指定位置）。只采纳 `server/` 和 `shared/` 中 TS 实现生成的 ESM JS，原样复制未迁 JS、版本、模型和安装清单，不写源码或前端 `dist/`。打包器先构建该目录，再从中读取公开版本。生产入口仍为 `node server/server.js`，不得依赖开发加载器。服务端可达改动需做[制品回环验证](testing.md#测试环境与运行边界)。
 
 ## 定义要交付的结果
 

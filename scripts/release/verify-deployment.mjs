@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { GAME_VERSION } from '../../shared/game-version.js';
+import release from '../../shared/release.json' with { type: 'json' };
+const GAME_VERSION = release.version;
 const [web, wsUrl, sha, scope] = process.argv.slice(2);
 let error;
 for (let attempt = 0; attempt < 20; attempt += 1) {

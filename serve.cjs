@@ -119,5 +119,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[serve] ${ROOT} → http://${HOST}:${PORT}`);
+  console.log(`[serve] ${ROOT} → http://${HOST}:${server.address().port}`);
 });

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 
-export function sourceFiles(root) {
+export function sourceFiles(root, directories = ["shared", "src", "server"]) {
   const sources = new Map();
   const excluded = new Set(["game-core.baseline.js", "game-core.fair0.js"].map(name => join(root, "shared", name)));
   function visit(directory) {
@@ -18,7 +18,7 @@ export function sourceFiles(root) {
       sources.set(id, file);
     }
   }
-  for (const directory of ["shared", "src", "server"]) visit(join(root, directory));
+  for (const directory of directories) visit(join(root, directory));
   return sources;
 }
 

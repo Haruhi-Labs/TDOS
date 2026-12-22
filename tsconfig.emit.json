@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "node_modules/.cache/tdos-emit",
+    "noEmit": false,
+    "noEmitOnError": true
+  },
+  "include": ["server", "shared"]
+}

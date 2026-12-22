@@ -47,9 +47,11 @@ jobs:
       - name: 集成分支与手动完整回归
         if: matrix.node == '22' && github.event_name != 'pull_request'
         run: npm run test:all
-      - name: 选舰专项与双基路径构建
+      - name: 选舰专项与双基路径制品回环
         if: matrix.node == '22'
         run: |
           npm run test:ui:selection
-          VITE_BASE=/ VITE_DEPLOY_CHANNEL=production npm run build
-          VITE_BASE=/test-game/ VITE_DEPLOY_CHANNEL=staging npm run build
+          node scripts/release/package.mjs production
+          npm run test:node:package -- production
+          node scripts/release/package.mjs staging
+          npm run test:node:package -- staging
