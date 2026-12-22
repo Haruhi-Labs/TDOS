@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,8 +12,27 @@ const script = fileURLToPath(import.meta.url);
 
 // 两个版本使用相同场景和随机序列，分别在独立进程中执行，避免全局状态相互影响。
 async function replay(corePath) {
-  const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
   const current = resolve(corePath) === resolve(root, "shared/game-core.js");
+  if (!current) return runCases(corePath, false);
+
+  // 固定提交使用 1.5 倍猎杀伤害。只在临时副本还原该数值，生产代码不提供倍率开关。
+  const temporary = mkdtempSync(join(tmpdir(), "haruhi-replay-current-"));
+  try {
+    cpSync(join(root, "shared"), join(temporary, "shared"), { recursive: true });
+    cpSync(join(root, "package.json"), join(temporary, "package.json"));
+    const config = join(temporary, "shared/game/characters/shamisen/config.js");
+    const source = readFileSync(config, "utf8");
+    const declaration = /export const SHAMISEN_HUNT_DAMAGE_MULTIPLIER = [0-9.]+;/;
+    assert.match(source, declaration, "无法还原历史猎杀倍率");
+    writeFileSync(config, source.replace(declaration, "export const SHAMISEN_HUNT_DAMAGE_MULTIPLIER = 1.5;"));
+    return await runCases(join(temporary, "shared/game-core.js"), true);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+async function runCases(corePath, current) {
+  const { CHARACTER_ORDER, MatchSimulation, TICK_DT, __resetEntityIds } = await import(pathToFileURL(corePath));
   const results = [];
   const roster = [...new Set([...CHARACTER_ORDER, "bunny_haruhi"])];
   const originalRandom = Math.random;

@@ -21,6 +21,11 @@ for (const locale of ["zh", "en", "ja"]) {
     assert.equal(skillOverview(character, mode), expected, "选角说明应完整使用指定技能文案");
     if (locale === "zh" && character !== "bunny_haruhi") assert.equal(text.overview, text.description, "既有中文选角与技能提示应使用同一份原文");
     const rows = skillDetailRows(character, mode);
+    if (character === "shamisen" && mode === "flagship") {
+      const { damageMultiplier } = skillMetaForCharacter(character, mode);
+      assert.ok(text.description.includes(String(damageMultiplier)), "猎杀技能说明应同步实际倍率");
+      assert.ok(rows.some((row) => row.value === `×${damageMultiplier}`), "猎杀详情应同步实际倍率");
+    }
     if (character === "bunny_haruhi") {
       assert.ok(rows.some((row) => row.value === skillText(character, mode, "description")), "新角色长规则必须完整保留在可滚动详情中，简介不代替规则");
       assert.ok(!rows.some((row) => /\{\w+\}|undefined/.test(row.value)), "新角色所有参数必须可解析");
@@ -153,7 +158,9 @@ try {
     await (mobile ? page.locator(".csm-next") : page.locator(".cs-tab").first()).click();
     await page.locator(".cs-skill-popover").waitFor({ state: "detached" });
     if (!mobile) await page.locator(".cs-page-flipper").waitFor({ state: "detached" });
-    await page.waitForFunction(({ prefix, id }) => document.querySelector(prefix)?.dataset.character === id, { prefix, id: CHARACTER_ORDER[0] });
+    // 定向验证时触屏的“下一位”从指定角色出发，只有末位才会回到首位。
+    const nextIndex = mobile && onlyCharacter ? (CHARACTER_ORDER.indexOf(onlyCharacter) + 1) % CHARACTER_ORDER.length : 0;
+    await page.waitForFunction(({ prefix, id }) => document.querySelector(prefix)?.dataset.character === id, { prefix, id: CHARACTER_ORDER[nextIndex] });
     // 键盘激活技能入口不能被选角的 Enter 快捷键抢去编队。
     const prompt = mobile ? ".csm-cta" : ".cs-enlist-prompt";
     const before = await page.locator(prompt).textContent();

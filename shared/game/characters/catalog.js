@@ -1,4 +1,5 @@
 import { BUNNY_HARUHI_CONFIG as BUNNY } from "./bunny-haruhi/config.js";
+import { SHAMISEN_HUNT_DAMAGE_MULTIPLIER } from "./shamisen/config.js";
 import { freezePlainData } from "../../data/plain-data.js";
 
 const SHIP_HULL_SIZE_SCALE = 1.28;
@@ -196,8 +197,8 @@ export const CHARACTER_DEFS = freezePlainData({
     },
     flagshipSkill: {
       id: "hunt_decree", name: "猫爪印记", type: "passive",
-      damageMultiplier: 1.5,
-      description: "开局时随机标记一名猎杀目标，追踪其位置但不会获得真实视野，己方对其造成的攻击类伤害变为1.5倍，击杀后自动标记下一名敌人。双方均能看到标记的存在。",
+      damageMultiplier: SHAMISEN_HUNT_DAMAGE_MULTIPLIER,
+      description: `开局时随机标记一名猎杀目标，追踪其位置但不会获得真实视野，己方对其造成的攻击类伤害变为${SHAMISEN_HUNT_DAMAGE_MULTIPLIER}倍，击杀后自动标记下一名敌人。双方均能看到标记的存在。`,
     },
     subSkill: {
       id: "cat_paw_barrage", name: "猫爪乱舞", type: "active", cooldown: 22,
