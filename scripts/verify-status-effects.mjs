@@ -10,10 +10,11 @@ import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-defi
 import { serializeShipStatusEffects } from "../shared/game/projection/status-effects.js";
 import { activateKoizumiOrb, beginKoizumiOrbReturn } from "../shared/game/characters/koizumi/orb.js";
 import { applyHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero-power.js";
-import { advanceStatusEffects, interpolateStatusEffects } from "../src/battle/status-effect-timing.js";
-import { EN_MESSAGES } from "../src/i18n/messages-en.js";
-import { JA_MESSAGES } from "../src/i18n/messages-ja.js";
 import "tsx/esm";
+
+const { advanceStatusEffects, interpolateStatusEffects } = await import("../src/battle/status-effect-timing.js");
+const { EN_MESSAGES } = await import("../src/i18n/messages-en.js");
+const { JA_MESSAGES } = await import("../src/i18n/messages-ja.js");
 
 const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 const { createBunnyViewFixture } = await import("./fixtures/bunny-haruhi-view.mjs");

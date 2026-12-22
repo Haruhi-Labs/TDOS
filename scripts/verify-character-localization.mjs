@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { CHARACTER_DEFS, CHARACTER_ORDER, MatchSimulation } from "../shared/game-core.js";
-import { characterPresentation, skillPresentation } from "../src/character-presentation.js";
-import { getLocale, setLocale, shipCharacterName, skillText } from "../src/i18n.js";
-import { CHARACTER_TEXT } from "../src/i18n/catalog.js";
-import { battleSkillMeta } from "../src/battle/bunny-haruhi-view.js";
+import "tsx/esm";
+
+const { CHARACTER_DEFS, CHARACTER_ORDER, MatchSimulation } = await import("../shared/game-core.js");
+const { characterPresentation, skillPresentation } = await import("../src/character-presentation.js");
+const { getLocale, setLocale, shipCharacterName, skillText } = await import("../src/i18n.js");
+const { CHARACTER_TEXT } = await import("../src/i18n/catalog.js");
+const { battleSkillMeta } = await import("../src/battle/bunny-haruhi-view.js");
 
 const originalLocale = getLocale();
 const simulation = new MatchSimulation({ seed: 232 });

@@ -3,8 +3,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { getChangelogEntries } from "../src/changelog/entries.js";
 import "tsx/esm";
+
+const { getChangelogEntries } = await import("../src/changelog/entries.js");
 
 const { CURRENT_RELEASE_ID } = await import("../src/changelog/meta.js");
 

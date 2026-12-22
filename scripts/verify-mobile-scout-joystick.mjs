@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { scoutZoneFromVector } from "../src/battle/scout-joystick.js";
+import "tsx/esm";
+
+const { scoutZoneFromVector } = await import("../src/battle/scout-joystick.js");
 
 const directions = [
   [0, 0, 5, "轻点选择中央战区"],

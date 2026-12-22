@@ -3,9 +3,10 @@ import { join, resolve } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { canvasBackingSize } from "../src/battle/canvas-resolution.js";
-import { sampleEllipse, sampleQuadratic } from "../src/battle/webgl/geometry.js";
 import "tsx/esm";
+
+const { canvasBackingSize } = await import("../src/battle/canvas-resolution.js");
+const { sampleEllipse, sampleQuadratic } = await import("../src/battle/webgl/geometry.js");
 
 const { MatchSimulation } = await import("../shared/game-core.js");
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");

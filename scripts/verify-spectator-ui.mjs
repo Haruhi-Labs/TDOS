@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnTestServer, testClientRoot } from "./fixtures/game-server.mjs";
+import { spawnTestServer, testClientModule, testClientRoot } from "./fixtures/game-server.mjs";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -175,10 +175,10 @@ try {
   await page.keyboard.press("Escape");
 
   const tooltip = page.locator(".spectator-skill-tooltip");
-  const descriptions = await page.evaluate(async () => {
-    const { skillText } = await import("/src/i18n.js");
+  const descriptions = await page.evaluate(async (localeModule) => {
+    const { skillText } = await import(localeModule);
     return ["future1096", "haruhi", "koizumi", "yuki", "kyon", "shamisen"].map((id, index) => skillText(id, index % 3 === 0 ? "flagship" : "sub", "description"));
-  });
+  }, testClientModule("src/i18n"));
   const skillNames = page.locator(".spectator-skill-name");
   for (let index = 0; index < 6; index += 1) {
     await skillNames.nth(index).hover();

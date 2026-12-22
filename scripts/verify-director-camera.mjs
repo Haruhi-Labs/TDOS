@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { createDirectorCamera } from "../src/battle/director-camera.js";
-import { createBattleCamera } from "../src/battle/camera.js";
+import "tsx/esm";
+
+const { createDirectorCamera } = await import("../src/battle/director-camera.js");
+const { createBattleCamera } = await import("../src/battle/camera.js");
 
 const focus = { x: 1008, y: 432 };
 const worldAt = (view, point) => ({ x: view.left + point.x / view.zoom, y: view.top + point.y / view.zoom });

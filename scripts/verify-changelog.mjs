@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  CHANGELOG_BY_LOCALE,
-} from "../src/changelog/entries.js";
-import { EN_MESSAGES } from "../src/i18n/messages-en.js";
-import { JA_MESSAGES } from "../src/i18n/messages-ja.js";
+import { sourceFiles } from "./source-module.mjs";
 import "tsx/esm";
+
+const {
+  CHANGELOG_BY_LOCALE,
+} = await import("../src/changelog/entries.js");
+const { EN_MESSAGES } = await import("../src/i18n/messages-en.js");
+const { JA_MESSAGES } = await import("../src/i18n/messages-ja.js");
 
 const { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS } = await import("../shared/game-version.js");
 const { CURRENT_RELEASE_ID, CURRENT_VERSION_LABEL } = await import("../src/changelog/meta.js");
@@ -116,8 +118,9 @@ assert.doesNotMatch(jaV02Shamisen?.text || "", /猫の爪印/, "日文 v0.2 三�
 assert.doesNotMatch(enV02Shamisen?.text || "", /[“\"]Claw Mark[”\"]/i, "英文 v0.2 三味线错误提前写入猫爪印记");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const menuSource = readFileSync(resolve(root, "src/menu.js"), "utf8");
-const mainSource = readFileSync(resolve(root, "src/main.js"), "utf8");
+const sources = sourceFiles(root, ["src"]);
+const menuSource = readFileSync(sources.get(resolve(root, "src/menu.js")), "utf8");
+const mainSource = readFileSync(sources.get(resolve(root, "src/main.js")), "utf8");
 assert.doesNotMatch(menuSource, /\{\s*href:\s*"\/changelog"/, "更新日志不应占用独立主菜单项");
 assert.match(menuSource, /href="\/changelog"/, "首页版本号没有链接到更新日志");
 assert.match(mainSource, /"\/changelog"/, "路由没有注册更新日志页面");

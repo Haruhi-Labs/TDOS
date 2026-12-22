@@ -3,11 +3,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { isShipSelectable } from "../src/battle/ship-selection.js";
 import { createStatePatch, applyStatePatch, quantizeNetworkState } from "../shared/network-patch.js";
-import { BUNNY_MESSAGES } from "../src/i18n/bunny-haruhi-text.js";
 import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-definitions.js";
 import "tsx/esm";
+
+const { isShipSelectable } = await import("../src/battle/ship-selection.js");
+const { BUNNY_MESSAGES } = await import("../src/i18n/bunny-haruhi-text.js");
 
 const { createBunnyViewFixture } = await import("./fixtures/bunny-haruhi-view.mjs");
 const { interpolateBattleState } = await import("../src/battle/state-interpolation.js");

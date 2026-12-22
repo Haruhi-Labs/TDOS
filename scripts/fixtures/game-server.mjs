@@ -1,10 +1,14 @@
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 export const testClientRoot = resolve(process.env.TDOS_TEST_CLIENT_ROOT || root);
 const serverRoot = resolve(process.env.TDOS_TEST_SERVER_ROOT || root);
+
+export function testClientModule(stem) {
+  return existsSync(join(testClientRoot, stem + ".ts")) ? `/${stem}.ts` : `/${stem}.js`;
+}
 
 export function spawnTestServer(options) {
   const mixed = ["server", "shared"].some(folder =>

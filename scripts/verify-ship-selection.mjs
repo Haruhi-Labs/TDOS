@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { isShipSelectable, resolveSelectedShipKey } from "../src/battle/ship-selection.js";
 import "tsx/esm";
+
+const { isShipSelectable, resolveSelectedShipKey } = await import("../src/battle/ship-selection.js");
 
 const { MatchSimulation } = await import("../shared/game-core.js");
 const { matchActions } = await import("../shared/protocol/match-actions.js");

@@ -34,6 +34,10 @@ try {
   git('init', '-b', 'main');
   git('config', 'user.name', '流程测试'); git('config', 'user.email', 'release-test@example.invalid');
   mkdirSync('shared'); mkdirSync('deploy');
+  mkdirSync('src/changelog', { recursive: true });
+  mkdirSync('src/i18n');
+  const modules = ['src/changelog/entries', 'src/i18n/messages-en', 'src/i18n/messages-ja'];
+  for (const path of modules) writeFileSync(path + '.js', '原版\n');
   writeFileSync('shared/release.json', JSON.stringify(release));
   writeFileSync('game.txt', '基线\n');
   git('add', '.'); git('commit', '-m', '基线');
@@ -55,6 +59,26 @@ try {
   writeFileSync('extra.txt', '未经 dev 评估的改动\n');
   git('add', '.'); git('commit', '-m', '额外改动');
   assert.throws(() => checkPromotion(base), /额外改动/);
+  for (const extension of ['.js', '.ts']) {
+    git('switch', '-c', 'release/' + extension.slice(1), base);
+    if (extension === '.ts') {
+      for (const path of modules) git('mv', path + '.js', path + '.ts');
+      git('commit', '-m', '迁移版本模块');
+    }
+    const baseMain = git('rev-parse', 'HEAD');
+    git('cherry-pick', '-x', selected);
+    mkdirSync('deploy', { recursive: true });
+    writeFileSync('deploy/promotion.json', JSON.stringify({ ...plan, kind: 'release', baseMain, sourceDev, commits: [selected] }));
+    writeFileSync('shared/release.json', JSON.stringify({ version: 'v99.0', labels: { zh: 'v99.0', en: 'v99.0', ja: 'v99.0' } }));
+    git('add', '.'); git('commit', '-m', '递增版本');
+    assert.throws(() => checkPromotion(baseMain), /必须提供游戏内更新日志/);
+    for (const path of modules) writeFileSync(path + extension, '新版本\n');
+    git('add', '.'); git('commit', '-m', '填写三语日志');
+    assert.equal(checkPromotion(baseMain).kind, 'release');
+    writeFileSync(modules[0] + (extension === '.js' ? '.ts' : '.js'), '重复版本\n');
+    git('add', '.'); git('commit', '-m', '同时包含两份实现');
+    assert.throws(() => checkPromotion(baseMain), /重复实现/);
+  }
   console.log('真实 Git 晋级校验通过：选择性择取、来源追踪及额外改动拒绝。');
 } finally { process.chdir(previousCwd); rmSync(directory, { recursive: true, force: true }); }
 

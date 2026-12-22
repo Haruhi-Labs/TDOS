@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { localThrottleForShip } from "../src/battle/throttle.js";
 import "tsx/esm";
+
+const { localThrottleForShip } = await import("../src/battle/throttle.js");
 
 const {
   MATCH_ACTION_TYPES,

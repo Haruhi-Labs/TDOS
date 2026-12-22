@@ -3,11 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { setLocale, skillText } from "../src/i18n.js";
-import { CHARACTER_TEXT } from "../src/i18n/catalog.js";
 import { BUNNY_VIEW_PARAMS } from "../shared/game/characters/bunny-haruhi/view-params.js";
-import { skillDetailRows, skillOverview } from "../src/character-select/skill-presentation.js";
 import "tsx/esm";
+
+const { setLocale, skillText } = await import("../src/i18n.js");
+const { CHARACTER_TEXT } = await import("../src/i18n/catalog.js");
+const { skillDetailRows, skillOverview } = await import("../src/character-select/skill-presentation.js");
 
 const { CHARACTER_ORDER, MatchSimulation, skillMetaForCharacter } = await import("../shared/game-core.js");
 const onlyCharacter = process.argv.find((arg) => arg.startsWith("--character="))?.slice("--character=".length);

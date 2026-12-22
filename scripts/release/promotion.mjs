@@ -50,17 +50,23 @@ export function checkPromotion(base, head = "HEAD", expectedKind) {
     input: execFileSync("git", ["show", "--format=", "--binary", sha], { maxBuffer: 64 * 1024 * 1024 }), encoding: "utf8",
   }).trim().split(" ")[0];
   const sourcePatches = new Set(plan.commits.map(patchId));
+  const modulePath = stem => {
+    const paths = git("ls-tree", "-r", "--name-only", head, "--", stem + ".js", stem + ".ts").split("\n").filter(Boolean);
+    if (paths.length > 1) throw new Error(`晋级候选存在重复实现：${stem}`);
+    return paths[0];
+  };
+  const entries = modulePath("src/changelog/entries");
   const metadata = new Set(["deploy/promotion.json", ...(plan.kind === "release"
-    ? ["shared/release.json", "src/changelog/entries.js", "src/i18n/messages-en.js", "src/i18n/messages-ja.js"] : [])]);
+    ? ["shared/release.json", entries, modulePath("src/i18n/messages-en"), modulePath("src/i18n/messages-ja")] : [])]);
   for (const sha of git("rev-list", "--no-merges", `${base}..${head}`).split("\n").filter(Boolean)) {
     if (sourcePatches.has(patchId(sha))) continue;
     const files = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split("\n");
     if (files.some(file => !metadata.has(file))) throw new Error(`候选包含未经 dev 验证的额外改动：${sha}`);
   }
-  const changed = git("diff", "--name-only", base, head).split("\n");
+  const changed = git("diff", "--no-renames", "--name-only", base, head).split("\n");
   if (plan.scope === "web" && changed.some(file => /^(server\/|shared\/|package(-lock)?\.json)/.test(file))) throw new Error("共享规则、版本或服务端变化需要 full 部署");
-  if (plan.kind === "release" && !changed.includes("src/changelog/entries.js")) throw new Error("正式发版必须提供游戏内更新日志");
-  if (plan.kind === "hotfix" && changed.includes("src/changelog/entries.js")) throw new Error("热更新不修改公开更新日志；需要新日志时使用发版流程");
+  if (plan.kind === "release" && !changed.includes(entries)) throw new Error("正式发版必须提供游戏内更新日志");
+  if (plan.kind === "hotfix" && changed.some(file => /^src\/changelog\/entries\.[jt]s$/.test(file))) throw new Error("热更新不修改公开更新日志；需要新日志时使用发版流程");
   return plan;
 }
 

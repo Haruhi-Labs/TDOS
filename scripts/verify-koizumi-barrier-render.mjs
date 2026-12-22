@@ -1,10 +1,12 @@
 import { setScenarioField } from './core-tests/ship-fixture.mjs';
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   drawKoizumiBarrier,
   drawKoizumiBarrierImpacts,
   koizumiBarrierVisibleArcs,
-} from "../src/battle/render/koizumi-barrier.js";
+} = await import("../src/battle/render/koizumi-barrier.js");
 
 const TAU = Math.PI * 2;
 
