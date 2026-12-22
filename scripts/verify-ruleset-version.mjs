@@ -23,6 +23,12 @@ assert.deepEqual(evaluateRulesetCompatibility(""), {
 });
 
 const mismatch = evaluateRulesetCompatibility("ruleset-20260701-01");
+for (const version of [undefined, null, 0, "   "]) {
+  assert.equal(evaluateRulesetCompatibility(version).status, "legacy");
+}
+assert.deepEqual(evaluateRulesetCompatibility("  abc  ", " abc"), {
+  compatible: true, status: "compatible", localVersion: "abc", remoteVersion: "abc",
+});
 assert.equal(mismatch.compatible, false);
 assert.equal(mismatch.status, "mismatch");
 assert.equal(mismatch.localVersion, RULESET_VERSION);

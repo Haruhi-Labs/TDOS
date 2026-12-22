@@ -23,6 +23,8 @@ function checkTypeErrors() {
     import { cooldownProgressRatio, setCooldownProgress } from "../src/battle/cooldown-progress.js";
     import { isMatchAction, matchActions, type MatchAction } from "../shared/protocol/match-actions.js";
     import { createRemoteBattleActionTransport } from "../src/battle/action-transport.js";
+    import { ROOM_FORMATS, type RoomFormatId, type RoomSeat } from "../shared/protocol/room-formats.js";
+    import { evaluateRulesetCompatibility } from "../shared/protocol/ruleset-version.js";
     declare const external: unknown;
     const missingStyle = { classList: document.createElement("button").classList };
   `.trim();
@@ -37,6 +39,13 @@ function checkTypeErrors() {
     ["if (isMatchAction(external)) { const parsed: MatchAction = external; }", 2322],
     ["const seq: boolean = createRemoteBattleActionTransport().send(matchActions.split(1));", 2322],
     ["createRemoteBattleActionTransport({ canSend: () => true });", 2345],
+    ['const wrongFormat: RoomFormatId = "4v4";', 2322],
+    ['const wrongSeat: RoomSeat<"duel"> = "P1";', 2322],
+    ['const wrongCapacity: 4 = ROOM_FORMATS["3v3"].capacity;', 2322],
+    ['const wrongSchema: "legacy-v1" = ROOM_FORMATS.ffa.stateSchema;', 2322],
+    ['const wrongReady: false = ROOM_FORMATS["2v2"].requiresReady;', 2322],
+    ['ROOM_FORMATS.duel.seatSideMap.A = "side1";', 2540],
+    ['const rules = evaluateRulesetCompatibility(external); if (rules.status === "mismatch") { const allowed: true = rules.compatible; }', 2322],
   ];
   write("negative.ts", [header, ...cases.map(([code]) => code)].join("\n"));
   write("tsconfig.json", JSON.stringify({ extends: "../tsconfig.web.json", include: ["negative.ts"] }));

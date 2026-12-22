@@ -13,7 +13,10 @@ const {
   ROOM_FORMATS,
   ROOM_FORMAT_IDS,
   evaluateRoomFormatCapability,
+  getRoomFormat,
   resolveRequestedRoomFormat,
+  seatsForSide,
+  sideForSeatInFormat,
 } = await import("../shared/protocol/room-formats.js");
 const { DEFAULT_TEAM_LOADOUT, cloneLoadout } = await import("../shared/game-core.js");
 const { createRoomLifecycle } = await import("../server/room-lifecycle.js");
@@ -404,6 +407,23 @@ function multiFleetFormatCatalogCheck() {
   assert.equal(ROOM_FORMATS.ffa.maxPlayers, 6);
   assert.equal(resolveRequestedRoomFormat(undefined).formatId, "duel", "缺省格式应兼容旧 duel");
   assert.equal(resolveRequestedRoomFormat("4v4"), null, "未知格式必须拒绝，不得回退 duel");
+  for (const absent of [undefined, null, ""]) assert.equal(resolveRequestedRoomFormat(absent), ROOM_FORMATS.duel);
+  assert.equal(getRoomFormat(), ROOM_FORMATS.duel);
+  assert.equal(getRoomFormat(""), null);
+  assert.equal(getRoomFormat("toString"), null);
+  assert.deepEqual(seatsForSide("2v2", "side2"), ["P3", "P4"]);
+  assert.deepEqual(seatsForSide("duel", "side3"), []);
+  assert.equal(sideForSeatInFormat("ffa", "P6"), "side6");
+  assert.equal(sideForSeatInFormat("duel", "P1"), null);
+  assert.deepEqual(Object.keys(ROOM_FORMATS), [...ROOM_FORMAT_IDS]);
+  for (const format of Object.values(ROOM_FORMATS)) {
+    assert.ok(Object.isFrozen(format) && Object.isFrozen(format.seats) && Object.isFrozen(format.seatSideMap));
+    assert.equal(format.requiresReady, format.formatId !== "duel");
+    assert.equal(evaluateRoomFormatCapability(format.formatId).ok, format.formatId === "duel");
+    assert.equal(evaluateRoomFormatCapability(format.formatId, {
+      rulesetVersion: RULESET_VERSION, stateSchemas: new Set([format.stateSchema]), roomFormats: new Set([format.formatId]),
+    }).ok, true);
+  }
   assert.equal(evaluateRoomFormatCapability("2v2", {
     rulesetVersion: RULESET_VERSION,
     stateSchemas: [MULTI_FLEET_STATE_SCHEMA],

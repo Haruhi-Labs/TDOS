@@ -12,7 +12,7 @@
 | 形态、叠层、来源归属、持续行为 | 角色目录内明确的状态所有者；需要实体交互时加适配 | 空的 runtime/port/projection 三件套 |
 | 新 AI 技能判断 | `ai/policy/characters/`；缺事实时扩展观测桥 | 向策略提供 Ship/Team 或写入模拟的后门 |
 | 新开局配置或胜负条件 | `runtime/battle-mode.js` | 新版 MatchSimulation、复制帧推进循环 |
-| 新房间组织方式 | `shared/protocol/room-formats.js`、`server/room*.js` 与 `src/online/room-readiness.js`、`lobby-view.js`、`tournament-view.js` | 第二套战斗规则 |
+| 新房间组织方式 | `shared/protocol/room-formats.ts`、`server/room*.js` 与 `src/online/room-readiness.js`、`lobby-view.js`、`tournament-view.js` | 第二套战斗规则 |
 | 新显示效果 | `src/battle/render/` 与需要的只读快照字段 | 在插值或绘制中更新模拟 |
 
 目录是职责边界，不是每个调用必须经过的流水线。端口只用于跨越状态所有者、隔离事实/命令或保持同步事务；同一角色内部的小函数直接调用即可。新增抽象应能说明它消除了哪一处重复或错误权限。

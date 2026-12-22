@@ -101,7 +101,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 网络链路有两个不同层次的版本：
 
 - `NETWORK_PROTOCOL_VERSION` 位于 `server/config.js`，描述快照确认、差量等网络能力。
-- `RULESET_VERSION` 位于 `shared/protocol/ruleset-version.js`，描述会影响对局结果的规则语义。
+- `RULESET_VERSION` 位于 `shared/protocol/ruleset-version.ts`，描述会影响对局结果的规则语义。
 
 客户端收到 `connected` 后会回送 `protocol_hello`，除协议版本和规则版本外同时声明支持的房间类型（`roomKinds`）、状态协议（`stateSchemas`：`legacy-v1`、`multi-fleet-v1`）与玩法格式（`roomFormats`：`duel`、`2v2`、`3v3`、`ffa`）。双方显式声明的规则版本不一致时，服务端阻止开房、加入、观战和战斗输入，客户端同步禁用相关控件；多舰队房间操作另由服务端核对客户端声明的状态协议与玩法格式能力。当前仍允许未声明规则版本的旧端进入传统双席兼容模式，用于滚动迁移；兼容模式不是版本相同的证明。
 
@@ -226,10 +226,10 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `src/online/snapshot-transport.js`：独立持有延迟、时钟、差量基线、确认、排序和历史队列。页面只读 `state`；收包、规则冲突和重置通过明确方法提交，解码后的快照深冻结，插值不能修改差量基线。
 - `src/online/connection-target.js`：同源代理、直连和本地备用 WebSocket 地址策略。
 - `src/online/lobby-view.js`、`room-readiness.js`、`profile-controller.js`、`result-view.js`、`tournament-view.js`：大厅格式协商、动态阵营等待室、玩家三舰档案、多阵营分组结算与比赛准备台职责。
-- `shared/protocol/room-formats.js`：房间玩法格式（`duel`、`2v2`、`3v3`、`ffa`）容量、阵营映射、能力校验与公开元数据。
+- `shared/protocol/room-formats.ts`：房间玩法格式（`duel`、`2v2`、`3v3`、`ffa`）容量、阵营映射、能力校验与公开元数据。
 - `shared/network-patch.js`：服务端与客户端共用的快照差量格式。
 - `shared/protocol/match-actions.ts`：单人和多人共用的战斗动作名称、构造器与静态载荷校验。
-- `shared/protocol/ruleset-version.js`：客户端与服务端共享的规则版本、握手兼容判定与对局门禁依据。
+- `shared/protocol/ruleset-version.ts`：客户端与服务端共享的规则版本、握手兼容判定与对局门禁依据。
 - `src/battle/action-transport.ts`：同一动作协议的本地权威与远程权威传输适配器。
 - `server/config.js`：环境变量、容量和拥塞阈值。
 - `server/protocol.js`：控制消息类型与错误码归类。
@@ -293,7 +293,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.js` | `src/solo.js`、`src/online/state-sync.js`、`scripts/verify-online-state-sync.mjs` |
 | 联机快照时间轴、外推和预测 | `src/online/state-sync.js` | `src/online/snapshot-transport.js`、`scripts/verify-online-state-sync.mjs` |
 | 新增或修改战斗动作 | `shared/protocol/match-actions.ts` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
-| 规则版本与兼容门禁 | `shared/protocol/ruleset-version.js` | `src/online/snapshot-transport.js`、`server/server.js` |
+| 规则版本与兼容门禁 | `shared/protocol/ruleset-version.ts` | `src/online/snapshot-transport.js`、`server/server.js` |
 | 房间模型与席位 | `server/room-registry.js` | `scripts/verify-server-rooms.mjs` |
 | 入房、退房和容量门禁 | `server/room-lifecycle.js` | 协议与网络保护测试 |
 | 输入积压、合并与确认 | `server/input-queue.js` | `scripts/verify-server-runtime.mjs` |

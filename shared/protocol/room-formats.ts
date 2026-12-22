@@ -7,20 +7,22 @@ export const MULTI_FLEET_STATE_SCHEMA = "multi-fleet-v1";
 export const SUPPORTED_STATE_SCHEMAS = Object.freeze([
   LEGACY_STATE_SCHEMA,
   MULTI_FLEET_STATE_SCHEMA,
-]);
+] as const);
+
+export type StateSchema = (typeof SUPPORTED_STATE_SCHEMAS)[number];
 
 export const ROOM_FORMAT_IDS = Object.freeze([
   "duel",
   "2v2",
   "3v3",
   "ffa",
-]);
+] as const satisfies readonly RoomFormatId[]);
 
-function deepFreeze(value) {
+function deepFreeze<const Value>(value: Value): Value {
   if (!value || typeof value !== "object") return value;
   Object.freeze(value);
   for (const key of Object.keys(value)) {
-    deepFreeze(value[key]);
+    deepFreeze(value[key as keyof Value]);
   }
   return value;
 }
@@ -134,11 +136,35 @@ export const ROOM_FORMATS = deepFreeze({
   },
 });
 
-export function isSupportedRoomFormat(formatId) {
+export type RoomFormatId = keyof typeof ROOM_FORMATS;
+export type RoomFormat<Id extends RoomFormatId = RoomFormatId> = (typeof ROOM_FORMATS)[Id];
+export type RoomSeat<Id extends RoomFormatId = RoomFormatId> = RoomFormat<Id>["seats"][number];
+export type RoomSideId<Id extends RoomFormatId = RoomFormatId> = RoomFormat<Id>["sides"][number];
+
+interface SeatLookup {
+  readonly seats: readonly RoomSeat[];
+  readonly sides: readonly string[];
+  readonly seatSideMap: Readonly<Record<string, RoomSideId>>;
+}
+
+interface ClientCapabilities {
+  readonly rulesetVersion?: unknown;
+  readonly stateSchemas?: unknown;
+  readonly roomFormats?: unknown;
+}
+
+export type RoomFormatCapability =
+  | { ok: true; code: "ok"; message: "" }
+  | { ok: false; code: "unsupported_room_format" | "multi_fleet_ruleset_required" | "multi_fleet_client_unsupported"; message: string };
+
+export function isSupportedRoomFormat(formatId: unknown): formatId is RoomFormatId {
   return typeof formatId === "string" && Object.hasOwn(ROOM_FORMATS, formatId);
 }
 
-export function getRoomFormat(formatId = "duel") {
+export function getRoomFormat(formatId?: undefined): RoomFormat<"duel">;
+export function getRoomFormat<Id extends RoomFormatId>(formatId: Id): RoomFormat<Id>;
+export function getRoomFormat(formatId: unknown): RoomFormat | null;
+export function getRoomFormat(formatId: unknown = "duel"): RoomFormat | null {
   if (!isSupportedRoomFormat(formatId)) {
     return null;
   }
@@ -148,23 +174,23 @@ export function getRoomFormat(formatId = "duel") {
 /**
  * 解析客户端请求中的 formatId：缺省时兼容旧 duel；显式传入未知值时返回 null，禁止静默回退。
  */
-export function resolveRequestedRoomFormat(requestedFormatId) {
+export function resolveRequestedRoomFormat(requestedFormatId?: unknown): RoomFormat | null {
   if (requestedFormatId === undefined || requestedFormatId === null || requestedFormatId === "") {
     return ROOM_FORMATS.duel;
   }
   return getRoomFormat(requestedFormatId);
 }
 
-export function seatsForSide(formatId, sideId) {
-  const format = getRoomFormat(formatId);
+export function seatsForSide(formatId: unknown, sideId: unknown): readonly RoomSeat[] {
+  const format: SeatLookup | null = getRoomFormat(formatId);
   if (!format || typeof sideId !== "string" || !format.sides.includes(sideId)) {
     return Object.freeze([]);
   }
   return Object.freeze(format.seats.filter((seat) => format.seatSideMap[seat] === sideId));
 }
 
-export function sideForSeatInFormat(formatId, seat) {
-  const format = getRoomFormat(formatId);
+export function sideForSeatInFormat(formatId: unknown, seat: unknown): RoomSideId | null {
+  const format: SeatLookup | null = getRoomFormat(formatId);
   if (!format || typeof seat !== "string" || !Object.hasOwn(format.seatSideMap, seat)) {
     return null;
   }
@@ -175,7 +201,9 @@ export function sideForSeatInFormat(formatId, seat) {
  * 校验客户端声明是否满足目标房间格式所需的规则版本、状态 schema 与格式能力。
  * 传输协议的 delta/ACK 版本与战斗状态 schema 独立校验。
  */
-export function evaluateRoomFormatCapability(formatId, clientCapabilities = {}) {
+export function evaluateRoomFormatCapability(
+  formatId: unknown, clientCapabilities: ClientCapabilities = {},
+): RoomFormatCapability {
   const format = getRoomFormat(formatId);
   if (!format) {
     return {

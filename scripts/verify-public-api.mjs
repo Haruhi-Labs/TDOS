@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import "tsx/esm";
 
 const contracts = new Map([
+  ["../shared/protocol/ruleset-version.js", ["RULESET_VERSION", "evaluateRulesetCompatibility"]],
+  ["../shared/protocol/room-formats.js", [
+    "LEGACY_STATE_SCHEMA", "MULTI_FLEET_STATE_SCHEMA", "ROOM_FORMATS", "ROOM_FORMAT_IDS", "SUPPORTED_STATE_SCHEMAS",
+    "evaluateRoomFormatCapability", "getRoomFormat", "isSupportedRoomFormat", "resolveRequestedRoomFormat", "seatsForSide", "sideForSeatInFormat",
+  ]],
   ["../shared/protocol/match-actions.js", ["MATCH_ACTION_TYPES", "isMatchAction", "matchActions", "validateMatchAction"]],
   ["../src/battle/action-transport.js", ["createLocalBattleActionTransport", "createRemoteBattleActionTransport"]],
   ["../shared/game/characters/haruhi/flagship.js", [

@@ -1,5 +1,8 @@
 import { matchActions, validateMatchAction } from "../../shared/protocol/match-actions.js";
 import type { MatchAction, MatchActionType } from "../../shared/protocol/match-actions.js";
+import { evaluateRulesetCompatibility } from "../../shared/protocol/ruleset-version.js";
+import { getRoomFormat, isSupportedRoomFormat, ROOM_FORMATS } from "../../shared/protocol/room-formats.js";
+import type { RoomFormatId, RoomSeat, RoomSideId } from "../../shared/protocol/room-formats.js";
 
 const actions: MatchAction[] = [
   matchActions.setRoute({ endX: 10, endY: 20 }),
@@ -25,3 +28,19 @@ if (validation.ok) {
   const actionType: MatchActionType = validation.type;
   const noError: "" = validation.reason;
 }
+
+const rules = evaluateRulesetCompatibility(input);
+if (rules.status === "legacy") {
+  const empty: "" = rules.remoteVersion;
+  const allowed: true = rules.compatible;
+}
+if (rules.status === "mismatch") {
+  const blocked: false = rules.compatible;
+}
+if (isSupportedRoomFormat(input)) {
+  const selected: RoomFormatId = input;
+  const capacity: 2 | 4 | 6 = getRoomFormat(selected).capacity;
+}
+const firstSeat: RoomSeat<"duel"> = getRoomFormat().seats[0];
+const team: RoomSideId<"2v2"> = ROOM_FORMATS["2v2"].seatSideMap.P3;
+const explicit: true = getRoomFormat("ffa").requiresExplicitCapability;
