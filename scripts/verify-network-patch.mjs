@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+const {
   applyStatePatch,
   createStatePatch,
   quantizeNetworkState,
-} from "../shared/network-patch.js";
-import "tsx/esm";
+} = await import("../shared/network-patch.js");
 
 const {
   MatchSimulation,
@@ -50,6 +50,14 @@ function stableEntityOrderCheck() {
   const reorderPatch = createStatePatch(next, reordered);
   assert.equal(reorderPatch[0], 4, "实体顺序变化时仍按 ID 复用");
   assert.deepEqual(applyStatePatch(next, jsonRoundTrip(reorderPatch)), reordered);
+
+  const mixed = [{ id: 1, x: 1 }, { id: "1", x: 2 }];
+  const swapped = [mixed[1], { id: 1, x: 3 }];
+  const mixedPatch = jsonRoundTrip(createStatePatch(mixed, swapped));
+  assert.equal(mixedPatch[0], 4, "数字和同名字符串必须是两个独立实体");
+  const restored = applyStatePatch(mixed, mixedPatch);
+  assert.deepEqual(restored, swapped);
+  assert.equal(restored[0], mixed[1], "未变化的字符串 ID 实体应保留引用");
 }
 
 function noChangeCheck() {

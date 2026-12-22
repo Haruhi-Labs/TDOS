@@ -89,7 +89,7 @@ AI 的策略/观测/执行桥已经由远端 dev 分层，本轮确认策略不�
 
 ### 性能成本与取舍
 
-首轮本轮对照出现普通 tick 中位数 +5.13%、p95 +9.10%，支援压力中位数 +5.01%、p95 +5.61%。针对每帧重复构造碰撞句柄改为按实体与能力契约复用，旧结果保留在本地 `performance-before-port-cache.json`。复测如下，单位为毫秒：
+首轮本轮对照出现普通 tick 中位数 +5.13%、p95 +9.10%，支援压力中位数 +5.01%、p95 +5.61%。针对每帧重复构造碰撞句柄改为按实体与能力契约复用。复测如下，单位为毫秒：
 
 | 测量范围 | 中位数（前→后） | p95（前→后） | 最大值（前→后） |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ AI 的策略/观测/执行桥已经由远端 dev 分层，本轮确认策略不�
 | 全部支援压力 tick | 0.176 → 0.185 | 0.357 → 0.400 | 1.455 → 1.888 |
 | 单人完整帧管线 | 0.060 → 0.099 | 0.174 → 0.237 | 1.568 → 1.635 |
 
-普通 tick 中位数/p95 在建议线内；压力 p95 +12.27%，单人帧管线中位数 +65.26%、p95 +36.47%，均超出 5% 建议线。绝对增量分别约 0.044ms 和 0.039/0.063ms，当前样本低于 30Hz 模拟/60Hz显示预算，但不能因此宣称性能无回退。冻结读模型与能力隔离增加成本；单人缓存已避免未变化的显示帧重复投影，继续保留只读隔离语义。本地采样不覆盖所有角色组合、真实浏览器 GPU、移动设备和网络负载；原始记录保留在 `bench/architecture-acceptance/`。
+普通 tick 中位数/p95 在建议线内；压力 p95 +12.27%，单人帧管线中位数 +65.26%、p95 +36.47%，均超出 5% 建议线。绝对增量分别约 0.044ms 和 0.039/0.063ms，当前样本低于 30Hz 模拟/60Hz显示预算，但不能因此宣称性能无回退。冻结读模型与能力隔离增加成本；单人缓存已避免未变化的显示帧重复投影，继续保留只读隔离语义。本地采样不覆盖所有角色组合、真实浏览器 GPU、移动设备和网络负载。
 
 ### 第二轮最终验收
 
@@ -106,7 +106,7 @@ AI 的策略/观测/执行桥已经由远端 dev 分层，本轮确认策略不�
 - `git diff --check` 与本轮提交格式检查通过；未改规则/公开版本、动作协议或快照字段，未推送或上线，任务开始时两份发布草稿保留。
 - 本地证据仍不覆盖物理设备、真实远程网络和人工对战感受。性能建议线的超出项如上记录，不包含在“功能门禁通过”的结论内。
 
-本轮原始日志位于本地忽略目录 `node_modules/.cache/architecture-second-all.log`、`architecture-second-build.log`、`architecture-second-final-selection.log`、`architecture-second-result.log`；性能原始样本在 `bench/architecture-acceptance/`。
+本轮原始日志位于本地忽略目录 `node_modules/.cache/architecture-second-all.log`、`architecture-second-build.log`、`architecture-second-final-selection.log`、`architecture-second-result.log`。
 
 ## 第三轮：按角色复查内部边界
 
@@ -138,7 +138,7 @@ CPU 采样显示公共深层复制和冻结是可削减的分配来源之一。`
 
 复测期间观察到同机其他编译、模拟器及计算任务明显占用 CPU，负载均值曾达到 19.81 / 38.34 / 54.72。普通 tick 最大值前/后为 111.22 / 173.92ms，压力为 139.94 / 168.62ms；离群值超过 30Hz 帧预算，全部保留。这说明采样受系统负载干扰，不能证明剩余差值全来自环境，也不能用某一指标下降声称整体性能已改善。**当前性能仍未满足 5% 建议线，需要在负载可控时继续定位和验收。** 不为此次测试中断其他任务，不反复运行挑选有利样本。
 
-两次原始日志分别为 `node_modules/.cache/role-owners-performance.log` 和 `data-walk-performance.log`，CPU 采样为 `role-owners-solo.cpuprofile`，负载记录为 `data-walk-load.json`。`bench/architecture-acceptance/*-before-role-owners.json` 保留此前结果，`*-before-data-walk.json` 保留此次首次采样，默认性能 JSON 保存第二次采样。功能验收与性能限制分别报告；实际验证步骤见[角色边界复查](character-boundary-audit.md)。
+两次原始日志分别为 `node_modules/.cache/role-owners-performance.log` 和 `data-walk-performance.log`，CPU 采样为 `role-owners-solo.cpuprofile`，负载记录为 `data-walk-load.json`。功能验收与性能限制分别报告；实际验证步骤见[角色边界复查](character-boundary-audit.md)。
 
 ## 第五轮：对局阶段中的角色消费边界
 
@@ -160,7 +160,7 @@ CPU 采样显示公共深层复制和冻结是可削减的分配来源之一。`
 
 固定实际对局状态、七轮交替、每轮 5,000 次的投影测量，中位单次耗时为 0.006782 → 0.002505ms（-63.07%）。它只证明该投影路径，不能代替整帧性能；原始样本为 `node_modules/.cache/debug-projection-performance.json`。
 
-本次五轮原始 dev/当前单人帧管线对照：中位 0.062709 → 0.111208ms（+77.34%），p95 0.189166 → 0.264459ms（+39.80%），最大值 1.689292 → 4.893958ms。每轮全部 1,800 帧摘要一致，仍未满足 5% 建议线。采样前负载均值 20.52 / 19.81 / 23.52，不能跨环境将本次绝对耗时下降归因于优化，也不能用负载解释全部相对差值。此前结果保留在 `solo-session-performance-before-debug-projection.json`，本次在默认 `solo-session-performance.json`；日志为 `node_modules/.cache/debug-projection-solo-performance.log`。
+本次五轮原始 dev/当前单人帧管线对照：中位 0.062709 → 0.111208ms（+77.34%），p95 0.189166 → 0.264459ms（+39.80%），最大值 1.689292 → 4.893958ms。每轮全部 1,800 帧摘要一致，仍未满足 5% 建议线。采样前负载均值 20.52 / 19.81 / 23.52，不能跨环境将本次绝对耗时下降归因于优化，也不能用负载解释全部相对差值。本次日志为 `node_modules/.cache/debug-projection-solo-performance.log`。
 
 后续 CPU 采样确认深冻结和只读舰船插值仍有成本。实验性私有槽读取改法只在基础速度查询微测中得到约 3.36% 差值，样本交叠，未证明足够收益，已撤回；没有为压低成本取消状态隔离或只读边界。整体性能验收仍未完成。
 
@@ -187,7 +187,7 @@ CPU 采样显示公共深层复制和冻结是可削减的分配来源之一。`
 
 本次单人采样负载均值从 8.97/15.63/31.15 变为 8.57/15.44/31.00。此前出生配置阶段采样曾从 18.09/32.26/32.90 升至 77.59/44.46/37.22，记录了单人 +3.41%/+32.61%、普通 tick +35.08%/+25.62%、支援压力 -11.59%/-13.30%；没有挑选较好轮次，也不能将差异全归因于环境。**性能仍未通过建议线，功能通过不代表性能等价。**
 
-最终原始样本在 `bench/architecture-acceptance/solo-session-performance.json` 和 `performance.json`，前两次分别保留为 `*-before-birth-config.json` 与 `*-before-claw-owner.json`；更早样本继续保留。日志在 `node_modules/.cache/solo-phase-metrics.log`、`birth-config-performance.log`、`character-config-claw-performance.log`。这些是当时的相对性能记录，不重刷行为基线或调整原始阈值。
+日志在 `node_modules/.cache/solo-phase-metrics.log`、`birth-config-performance.log`、`character-config-claw-performance.log`。这些是当时的相对性能记录，不重刷行为基线或调整原始阈值。
 
 ### 后续取舍：优先模块与内部边界
 
@@ -224,7 +224,7 @@ Ship 从 907 行降到 487 行，Team 从 1035 行降到 633 行。行数仅说�
 
 后一次普通/压力中位数分别增加 0.124583ms、0.127833ms，相对增加 68.12%、57.57%；p95 增加 52.91%、20.21%，仍超过 5% 建议线。两次绝对耗时明显不同，不能将跨次差值全部归因于代码优化。首次普通最大值 27.82→43.04ms、压力 223.69→27.41ms；后次普通 4.14→2.66ms、压力 2.22→2.54ms。离群样本全部保留，不宣称性能等价或所有设备流畅度已验收。
 
-原始结果在 `bench/architecture-acceptance/performance-before-view-cache.json` 与 `performance.json`；日志在 `.cache/final-architecture-performance.log` 和 `.cache/final-architecture-performance-cached.log`。后一次测量之后只清理格式和未使用导入，运行语义未再调整。
+日志在 `.cache/final-architecture-performance.log` 和 `.cache/final-architecture-performance-cached.log`。后一次测量之后只清理格式和未使用导入，运行语义未再调整。
 
 本轮最终本地验收全部通过：
 
@@ -410,7 +410,7 @@ AI 批量对战脚本不再覆写策略方法统计视野波暂缓和侦察重�
 
 本轮中位/p95 在 5% 建议线内：p95 分别 +0.07%/+0.49%，中位数 -7.30%/-4.31%；压力最大值有 4.99ms 离群样本，仍保留报告。累计原始基线中位数 +119.05%/+158.15%、p95 +92.04%/+108.59%，仍未满足建议线；绝对 tick 增量约 0.18/0.28ms。不能将本轮改善或低于 30Hz 帧预算理解为累计性能等价。
 
-原始样本在本地忽略目录 `bench/architecture-acceptance/performance.json`、`f1-f6/performance.json`；并行浏览器期间的诊断采样另存 `performance-during-browser.json`，不作为最终独立对照。早期未优化结果仍在 `.cache/final-performance.log` 与 `.cache/optimized-performance.log`，没有用它们替换行为基线。本次测量只覆盖模拟 tick，不包含每帧投影、网络解码、GPU 或真实移动设备。
+并行浏览器期间的诊断采样不作为最终独立对照。早期未优化结果仍在 `.cache/final-performance.log` 与 `.cache/optimized-performance.log`，没有用它们替换行为基线。本次测量只覆盖模拟 tick，不包含每帧投影、网络解码、GPU 或真实移动设备。
 
 本轮每项独立本地提交，未推送、未部署。任务开始时的两份版本草稿保留，不纳入提交。真人操作手感、真实远程网络与物理设备仍需另行验收。
 
@@ -456,7 +456,7 @@ Ship 的 `route/command/forcedKnockback/cooldown` 改为只读，不再通过 se
 | 普通 | 0.328667 → 0.317875 | 0.591916 → 0.578083 | 1.637250 → 1.588958 | 28056 → 28056 |
 | 支援压力 | 0.451083 → 0.445209 | 0.766292 → 0.758958 | 1.608792 → 4.166334 | 33015 → 33015 |
 
-本轮中位数/p95 均未回退，压力场景保留 4.17 ms 的最大单帧离群值。数据位于 `bench/architecture-acceptance/role-review/performance.json`，日志 `.cache/role-review-performance.log`；仅对照本轮起点，不替代前文记录的原始 `406c910` 累计开销，也不覆盖浏览器绘制/网络收包/每帧序列化。
+本轮中位数/p95 均未回退，压力场景保留 4.17 ms 的最大单帧离群值。日志在 `.cache/role-review-performance.log`。本轮仅对照起点，不替代前文记录的原始 `406c910` 累计开销，也不覆盖浏览器绘制/网络收包/每帧序列化。
 
 ## 资源操作约束（2026-10-11）
 
@@ -512,7 +512,7 @@ Ship 的 `route/command/forcedKnockback/cooldown` 改为只读，不再通过 se
 
 增加的普通 tick 中位成本约 0.061 ms，单人帧 p95 约 0.045 ms；超过 5% 建议线，不标记为性能无回退。此次接受有限开销以换取明确边界，未放宽指标。最大样本如表完整保留，未对离群原因作未经分析的归因。单人样本包含 840 个模拟帧及 840 个仅插值帧；模拟帧中位数 0.354208→0.386500 ms，p95 0.704375→0.741917 ms。
 
-本地详细证据：`node_modules/.cache/architecture-four-all.log`、`architecture-four-final-logic.log`、`architecture-four-final-command.log`、`architecture-four-build.log`、`architecture-four-diagrams.log`；原始性能样本位于忽略目录 `bench/architecture-acceptance/four-boundaries/`。这些证明本地固定种子、页面和回环网络行为，仍不等于远程多端、物理设备、所有阵容穷尽或线上生效。
+本地详细证据：`node_modules/.cache/architecture-four-all.log`、`architecture-four-final-logic.log`、`architecture-four-final-command.log`、`architecture-four-build.log`、`architecture-four-diagrams.log`。这些证明本地固定种子、页面和回环网络行为，仍不等于远程多端、物理设备、所有阵容穷尽或线上生效。
 
 
 ## 按职责与角色重排战斗目录（2026-10-12）

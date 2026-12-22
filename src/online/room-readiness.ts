@@ -1,4 +1,3 @@
-// 房间格式能力协商、阵营席位摘要与权威开局条件判定（纯读模型，不修改任何房间状态）。
 import {
   DEFAULT_AI_DIFFICULTY,
   isValidAiDifficulty,
@@ -10,6 +9,63 @@ import {
   seatsForSide,
 } from "../../shared/protocol/room-formats.js";
 import { roomFormatLabel, t } from "../i18n.js";
+import type { RoomFormatId } from "../../shared/protocol/room-formats.js";
+import type { Loadout } from "../profile.js";
+import type { BattleOutcome } from "../../shared/protocol/battle-state.types.js";
+
+export type RoomPlayer = Readonly<{
+  seat: string;
+  name: string;
+  sideId?: string | null;
+  playerId: string | null;
+  loadout: Loadout | null;
+  isBot: boolean;
+  ready?: boolean;
+  connected?: boolean;
+}>;
+type RoomInfo = Readonly<{
+  roomId: string;
+  kind?: "standard" | "tournament";
+  mode: "pvp" | "ai";
+  formatId?: RoomFormatId;
+  status: "waiting" | "countdown" | "running" | "finished";
+  hostName: string;
+  visibility: "private" | "public";
+  sides?: readonly string[];
+  spectatorCount: number;
+  minPlayers?: number;
+}>;
+export type LobbyRoom = RoomInfo & Readonly<{
+  count: number;
+  capacity: number;
+  combatants: readonly (Pick<RoomPlayer, "seat" | "sideId" | "name" | "isBot"> & { occupied: boolean })[];
+}>;
+export type OnlineRoom = RoomInfo & Readonly<{
+  stateSchema?: string;
+  ownerId?: string | null;
+  code?: string | null;
+  aiDifficulty?: string;
+  players: readonly RoomPlayer[];
+  outcome?: BattleOutcome | null;
+  closesAt?: number | null;
+  winnerSeat?: string | null;
+  endReason?: string;
+}>;
+export type RoomActions = {
+  onSetSide?: (sideId: string) => void;
+  onSetSeatBot?: (seat: string, enabled: boolean) => void;
+  onFillBots?: () => void;
+  onSetBotDifficulty?: (difficulty: string) => void;
+};
+type Capabilities = {
+  room?: OnlineRoom | null;
+  isOwner?: boolean;
+  isHost?: boolean;
+  roomFeatures?: readonly string[];
+  compatible?: boolean;
+};
+
+// 房间格式能力协商、阵营席位摘要与权威开局条件判定（纯读模型，不修改任何房间状态）。
 
 export const CLIENT_ROOM_FORMATS = Object.freeze([...ROOM_FORMAT_IDS]);
 export const BOT_FILL_FEATURE = "bot_fill_v1";
@@ -22,14 +78,14 @@ export const AI_DIFFICULTY_OPTIONS = Object.freeze([
   Object.freeze({ key: "master", label: "极限", sub: "AI 舰队数值 ×1.0 · 强化学习版AI" }),
 ]);
 
-export function resolveAiDifficultyKey(level) {
-  return isValidAiDifficulty(level) ? level : DEFAULT_AI_DIFFICULTY;
+export function resolveAiDifficultyKey(level: unknown) {
+  return isValidAiDifficulty(level) ? level as string : DEFAULT_AI_DIFFICULTY;
 }
 
-export function aiDifficultyMeta(level) {
+export function aiDifficultyMeta(level: unknown) {
   const key = resolveAiDifficultyKey(level);
   const option = AI_DIFFICULTY_OPTIONS.find((item) => item.key === key)
-    || AI_DIFFICULTY_OPTIONS.find((item) => item.key === DEFAULT_AI_DIFFICULTY);
+    || AI_DIFFICULTY_OPTIONS.find((item) => item.key === DEFAULT_AI_DIFFICULTY)!;
   return Object.freeze({
     key: option.key,
     label: t(option.label),
@@ -37,15 +93,15 @@ export function aiDifficultyMeta(level) {
   });
 }
 
-function isSeatEntryOccupied(entry) {
+function isSeatEntryOccupied(entry?: RoomPlayer): entry is RoomPlayer {
   return Boolean(entry && (entry.playerId || entry.isBot));
 }
 
-function isSeatEntryReady(entry) {
+function isSeatEntryReady(entry?: RoomPlayer) {
   return Boolean(entry && (entry.isBot || entry.ready));
 }
 
-export function resolveNegotiatedRoomFormats(serverFormats, clientFormats = CLIENT_ROOM_FORMATS) {
+export function resolveNegotiatedRoomFormats(serverFormats: unknown, clientFormats: readonly RoomFormatId[] = CLIENT_ROOM_FORMATS) {
   const clientSet = new Set(
     Array.isArray(clientFormats)
       ? clientFormats.filter((id) => isSupportedRoomFormat(id))
@@ -58,20 +114,20 @@ export function resolveNegotiatedRoomFormats(serverFormats, clientFormats = CLIE
   return Object.freeze(ROOM_FORMAT_IDS.filter((id) => clientSet.has(id) && serverSet.has(id)));
 }
 
-export function isRoomFormatAvailable(formatId, negotiatedFormats = CLIENT_ROOM_FORMATS) {
+export function isRoomFormatAvailable(formatId: unknown, negotiatedFormats: readonly RoomFormatId[] = CLIENT_ROOM_FORMATS) {
   const normalized = formatId || "duel";
   if (!isSupportedRoomFormat(normalized)) return false;
   return Array.isArray(negotiatedFormats) ? negotiatedFormats.includes(normalized) : false;
 }
 
-export function roomFormatDescription(formatId) {
+export function roomFormatDescription(formatId: string) {
   if (formatId === "2v2") return t("4人 · 每阵营2席 · 全员就绪后由房主开始");
   if (formatId === "3v3") return t("6人 · 每阵营3席 · 全员就绪后由房主开始");
   if (formatId === "ffa") return t("3–6人 · 各自为战 · 全员就绪后由房主开始");
   return t("2人 · 对手加入即倒计时开战");
 }
 
-export function formatRoomTitle(room) {
+export function formatRoomTitle(room: RoomInfo | null) {
   const formatId = room?.formatId || "duel";
   if (formatId === "duel") {
     const prefix = room?.kind === "tournament"
@@ -86,7 +142,7 @@ export function formatRoomTitle(room) {
   return `${base}${kindTag} · ${room?.roomId || ""}`;
 }
 
-export function canSpectateRoom(room) {
+export function canSpectateRoom(room: RoomInfo | null) {
   if (!room) return false;
   const formatId = room.formatId || "duel";
   const isMultiFleet = formatId !== "duel";
@@ -97,7 +153,7 @@ export function canSpectateRoom(room) {
   return false;
 }
 
-export function evaluateRoomStartState(room) {
+export function evaluateRoomStartState(room?: OnlineRoom | null) {
   const formatId = room?.formatId || "duel";
   const format = getRoomFormat(formatId);
   if (!room || !format) {
@@ -125,7 +181,7 @@ export function evaluateRoomStartState(room) {
   const isMultiFleet = format.formatId !== "duel";
   const isTournament = room.kind === "tournament";
   const rows = Array.isArray(room.players) ? room.players : [];
-  const rowBySeat = new Map();
+  const rowBySeat = new Map<string, RoomPlayer>();
   for (const row of rows) {
     if (row && typeof row.seat === "string") {
       rowBySeat.set(row.seat, row);
@@ -301,7 +357,7 @@ export function resolveBotFillCapabilities({
   isHost = false,
   roomFeatures = [],
   compatible = false,
-} = {}) {
+}: Capabilities = {}) {
   const startState = evaluateRoomStartState(room);
   const format = startState.format;
   const serverSupportsBotFill = Array.isArray(roomFeatures) && roomFeatures.includes(BOT_FILL_FEATURE);

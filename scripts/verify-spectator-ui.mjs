@@ -207,8 +207,8 @@ try {
   await tooltip.waitFor({ state: "hidden" });
 
   // 可用态矩阵使用同一展示模块，覆盖真实对局难以稳定触发的异常与零能量边界。
-  const states = await page.evaluate(async () => {
-    const { spectatorSkillState, createSpectatorView } = await import("/src/online/spectator-view.js");
+  const states = await page.evaluate(async (spectatorModule) => {
+    const { spectatorSkillState, createSpectatorView } = await import(spectatorModule);
     const { updateSkillButtons } = await import("/src/battle/hud.js");
     const ship = { alive: true, canControl: true, attached: false, fleetEnergy: 100, energy: 100 };
     const status = (team, changes, slot = "sub1", id = "haruhi") => spectatorSkillState(team, { ...ship, ...changes }, slot, id).status;
@@ -234,7 +234,7 @@ try {
       charges: status({ koizumiBarrier: { active: true, remainingHits: 7, maxHits: 15 } }, {}, "main", "koizumi"),
       playerCharges, playerRepair,
     };
-  });
+  }, testClientModule("src/online/spectator-view"));
   assert.deepEqual(states, { ready: "就绪", attached: "待分离", energy: "能量不足", silenced: "沉默", sealed: "已封印", dead: "已击沉", stunned: "眩晕", cooldown: "4.2s", passive: "被动", barrier: "修复3.0秒", zeroGauge: "0%", charges: "护盾 7/15", playerCharges: "旗舰技能：超能力屏障（护盾 7/15）", playerRepair: "旗舰技能：超能力屏障（修复3.0秒）" });
   // 复制正在更新的展板，构造六舰同时受控并处于冷却的布局压力夹具。
   await page.evaluate(() => {

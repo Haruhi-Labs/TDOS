@@ -4,11 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { applyStatePatch } from "../shared/network-patch.js";
 import { defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
-import { createMatchRuntime } from "../server/match-runtime.js";
-import { beginRoomMatch } from "../server/room-state.js";
 import "tsx/esm";
+
+const { applyStatePatch } = await import("../shared/network-patch.js");
+const { createMatchRuntime } = await import("../server/match-runtime.js");
+const { beginRoomMatch } = await import("../server/room-state.js");
 
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");
 const {

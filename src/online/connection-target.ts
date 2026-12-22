@@ -1,6 +1,12 @@
+type ConnectionOptions = {
+  locationObject?: Pick<Location, "protocol" | "host" | "hostname" | "search">;
+  baseUrl?: string;
+  remotePort?: number;
+};
+
 const DEFAULT_REMOTE_WS_PORT = 21246;
 
-export function isLocalHostname(hostname) {
+export function isLocalHostname(hostname: string) {
   if (!hostname) {
     return false;
   }
@@ -18,7 +24,7 @@ export function buildServerUrlCandidates({
   locationObject = window.location,
   baseUrl = import.meta.env.BASE_URL,
   remotePort = DEFAULT_REMOTE_WS_PORT,
-} = {}) {
+}: ConnectionOptions = {}) {
   // 测试构建只能访问其专属代理，禁止失败后回落到正式直连端口。
   if (baseUrl === "/test-game/" || import.meta.env?.VITE_DEPLOY_CHANNEL === "staging") {
     const protocol = locationObject.protocol === "https:" ? "wss" : "ws";
@@ -35,7 +41,7 @@ export function buildServerUrlCandidates({
   const pageHostname = locationObject.hostname || "";
   const localHost = isLocalHostname(pageHostname);
   const directProtocol = localHost ? "ws" : pageProtocol;
-  const list = [];
+  const list: string[] = [];
 
   if (pageHost) {
     // 同源入口跟随部署 base；本地或反向代理不可用时再尝试直连端口。
@@ -54,6 +60,6 @@ export function buildServerUrlCandidates({
   return list.filter((url, index) => url && list.indexOf(url) === index);
 }
 
-export function defaultServerUrl(options) {
+export function defaultServerUrl(options?: ConnectionOptions) {
   return buildServerUrlCandidates(options)[0] || "";
 }

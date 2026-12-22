@@ -13,6 +13,106 @@ import {
 } from "../battle/battle-view.js";
 import { resolveNegotiatedRoomFormats } from "./room-readiness.js";
 import { t } from "../i18n.js";
+import type { BattleState } from "../../shared/protocol/battle-state.types.js";
+import type { StatePatch } from "../../shared/network-patch.js";
+import type { RoomFormatId, StateSchema } from "../../shared/protocol/room-formats.js";
+import type { RulesetCompatibility } from "../../shared/protocol/ruleset-version.js";
+import type { BattleRadar, BattleStateValidation } from "../battle/battle-view.js";
+
+type SchemaError = Readonly<{ code: string; schema: string | null; message: string }>;
+type TransportRequest =
+  | { type: "ping"; pingId: number; clientTime: number }
+  | { type: "protocol_hello"; roomKinds: string[]; protocolVersion: 2; rulesetVersion: string; stateSchemas: string[]; roomFormats: string[] }
+  | { type: "snapshot_ack" | "snapshot_resync"; snapshotSeq: number };
+type TransportOptions = {
+  nowMs: () => number;
+  socketSend: (request: TransportRequest) => boolean;
+  updateConnectionUi: () => void;
+  updateNetworkReadout?: () => void;
+  log: (message: string) => void;
+  isConnected?: () => boolean;
+  onPlayerId?: (id: string | null) => void;
+  allowedStateSchemas?: readonly string[];
+  declaredRoomFormats?: readonly RoomFormatId[];
+  onStateSchemaError?: (error: SchemaError) => void;
+};
+type Handshake = {
+  playerId?: string;
+  build?: unknown;
+  tickRate?: unknown;
+  snapshotRate?: unknown;
+  snapshotIntervalMs?: unknown;
+  protocolVersion?: unknown;
+  rulesetVersion?: unknown;
+  stateSchemas?: unknown;
+  roomFormats?: unknown;
+  roomFeatures?: unknown;
+  serverTime?: unknown;
+};
+type Pong = { pingId?: unknown; clientTime?: unknown; serverRecvTime?: unknown; serverSendTime?: unknown; serverTime?: unknown };
+export type SnapshotMessage = {
+  roomId?: string;
+  serverFrame?: number;
+  ackSeq?: number;
+  streamTier?: number;
+  tick?: unknown;
+  simTime?: unknown;
+  serverTime?: unknown;
+  snapshotRate?: unknown;
+  snapshotSeq?: number;
+} & ({ spectating: true; radar?: never } | { spectating?: false; radar?: BattleRadar | null })
+  & ({ type: "snapshot"; state: unknown } | { type: "snapshot_delta"; baseSnapshotSeq: number; patch?: StatePatch | null });
+export type OnlineSnapshot = Readonly<{
+  tick: number;
+  simTime: number;
+  serverTimeMs: number;
+  snapshotSeq: number;
+  receivedAtMs: number;
+  state: BattleState;
+  radar: BattleRadar | null;
+}>;
+interface TransportState {
+  pendingPings: Map<number, number>;
+  pingTimer: number | null;
+  pingMs: number;
+  jitterMs: number;
+  interpDelayMs: number;
+  pingSeq: number;
+  rttVarianceMs: number;
+  bestClockRttMs: number;
+  clockOffsetMs: number;
+  clockReady: boolean;
+  serverTickRate: number;
+  serverSnapshotRate: number;
+  networkProtocolVersion: number;
+  serverRulesetVersion: string;
+  rulesetStatus: RulesetCompatibility["status"] | "pending";
+  rulesetCompatible: boolean;
+  serverStateSchemas: readonly string[];
+  serverRoomFormats: readonly string[];
+  serverRoomFeatures: readonly string[];
+  negotiatedRoomFormats: readonly RoomFormatId[];
+  snapshotIntervalMs: number;
+  snapshots: OnlineSnapshot[];
+  latestSnapshot: OnlineSnapshot | null;
+  lastSnapshotTick: number;
+  lastSnapshotSeq: number;
+  decodedSnapshotState: BattleState | null;
+  decodedSnapshotSeq: number;
+  activeStateSchema: StateSchema | null;
+  schemaCompatible: boolean;
+  schemaError: SchemaError | null;
+  lastSnapshotAckSentAt: number;
+  lastAckedSnapshotSeq: number;
+  lastSnapshotArriveAtMs: number;
+  snapshotArrivalMs: number;
+  snapshotArrivalJitterMs: number;
+  snapshotLossRatio: number;
+  snapshotReorderRatio: number;
+}
+export type Timeline = Readonly<Omit<TransportState, "pendingPings" | "pingTimer" | "decodedSnapshotState" | "snapshots"> & {
+  snapshots: readonly OnlineSnapshot[];
+}>;
 
 export const DEFAULT_INTERP_MS = 120;
 const MIN_INTERP_MS = 75;
@@ -32,10 +132,10 @@ export function createOnlineSnapshotTransport({
   allowedStateSchemas = SUPPORTED_STATE_SCHEMAS,
   declaredRoomFormats = ROOM_FORMAT_IDS,
   onStateSchemaError = () => {},
-}) {
+}: TransportOptions) {
   // 连接时钟、收包历史与差量基线只由传输模块持有。
-  const state = { pendingPings: new Map(), pingTimer: null };
-  let snapshotsView = Object.freeze([]);
+  const state = { pendingPings: new Map<number, number>(), pingTimer: null } as TransportState;
+  let snapshotsView: readonly OnlineSnapshot[] | null = Object.freeze([]);
   function invalidateSnapshotsView() {
     snapshotsView = null;
   }
@@ -123,13 +223,13 @@ export function createOnlineSnapshotTransport({
     state.pendingPings.clear();
   }
 
-  function handlePong(message) {
+  function handlePong(message: Pong) {
     const receivedClientMs = nowMs();
     const pingId = Number(message.pingId);
     const fallbackSentMs = Number(message.clientTime) || 0;
     let sentClientMs = fallbackSentMs;
     if (Number.isInteger(pingId) && state.pendingPings.has(pingId)) {
-      sentClientMs = state.pendingPings.get(pingId);
+      sentClientMs = state.pendingPings.get(pingId)!;
       state.pendingPings.delete(pingId);
     }
     if (!sentClientMs) return;
@@ -156,7 +256,7 @@ export function createOnlineSnapshotTransport({
     if (Number.isFinite(offsetSample)) {
       state.bestClockRttMs = Math.min(state.bestClockRttMs + 0.2, roundTripTime);
       if (!state.clockReady) {
-        state.clockOffsetMs = offsetSample;
+        state.clockOffsetMs = offsetSample!;
         state.clockReady = true;
       } else {
         const tightSample = roundTripTime <= state.bestClockRttMs + 8;
@@ -169,7 +269,7 @@ export function createOnlineSnapshotTransport({
     if (updateNetworkReadout !== updateConnectionUi) updateConnectionUi();
   }
 
-  function handleConnected(message) {
+  function handleConnected(message: Handshake) {
     onPlayerId(message.playerId || null);
     const build = String(message.build || "").trim();
     log(build ? t("服务器版本：{build}", { build }) : t("服务器版本信息缺失，可能仍在运行旧版服务端"));
@@ -234,13 +334,13 @@ export function createOnlineSnapshotTransport({
     if (updateNetworkReadout !== updateConnectionUi) updateConnectionUi();
   }
 
-  function handleRulesetMismatch(message) {
+  function handleRulesetMismatch(message: { serverRulesetVersion?: unknown }) {
     state.rulesetCompatible = false;
     state.rulesetStatus = "mismatch";
     state.serverRulesetVersion = String(message.serverRulesetVersion || state.serverRulesetVersion || "");
   }
 
-  function updateSnapshotStats(snapshot) {
+  function updateSnapshotStats(snapshot: OnlineSnapshot) {
     if (state.lastSnapshotArriveAtMs > 0) {
       const arrivalGap = Math.max(0, snapshot.receivedAtMs - state.lastSnapshotArriveAtMs);
       state.snapshotArrivalMs = state.snapshotArrivalMs <= 0
@@ -277,7 +377,7 @@ export function createOnlineSnapshotTransport({
     state.jitterMs = lerp(state.jitterMs, Math.max(state.rttVarianceMs, state.snapshotArrivalJitterMs), 0.16);
   }
 
-  function insertSnapshot(snapshot) {
+  function insertSnapshot(snapshot: OnlineSnapshot) {
     const list = state.snapshots;
     const len = list.length;
     if (len === 0 || snapshot.tick > list[len - 1].tick) {
@@ -310,7 +410,7 @@ export function createOnlineSnapshotTransport({
     invalidateSnapshotsView();
   }
 
-  function rejectSchemaState(validation) {
+  function rejectSchemaState(validation: BattleStateValidation) {
     const schemaError = freezePlainData({
       code: validation.code || "unsupported_state_schema",
       schema: validation.schema ?? null,
@@ -329,7 +429,7 @@ export function createOnlineSnapshotTransport({
     return null;
   }
 
-  function decodeSnapshotState(message) {
+  function decodeSnapshotState(message: SnapshotMessage): BattleState | null {
     const snapshotSeq = Number(message.snapshotSeq) || 0;
     if (message.type === "snapshot") {
       if (!message.state || typeof message.state !== "object") return null;
@@ -340,7 +440,7 @@ export function createOnlineSnapshotTransport({
       state.activeStateSchema = validation.schema;
       state.schemaCompatible = true;
       state.schemaError = null;
-      return message.state;
+      return message.state as BattleState;
     }
     if (message.type !== "snapshot_delta") return null;
 
@@ -371,7 +471,7 @@ export function createOnlineSnapshotTransport({
     }
   }
 
-  function sendSnapshotDeliveryAck(snapshotSeq, force = false) {
+  function sendSnapshotDeliveryAck(snapshotSeq: number, force = false) {
     if (state.networkProtocolVersion < 2 || !Number.isInteger(snapshotSeq) || snapshotSeq <= 0) return;
     const currentTime = nowMs();
     if (!force && currentTime - state.lastSnapshotAckSentAt < SNAPSHOT_ACK_INTERVAL_MS) return;
@@ -381,7 +481,7 @@ export function createOnlineSnapshotTransport({
     }
   }
 
-  function receiveSnapshot(message) {
+  function receiveSnapshot(message: SnapshotMessage): OnlineSnapshot | null {
     const snapshotRate = Number(message.snapshotRate);
     if (Number.isFinite(snapshotRate) && snapshotRate >= 2 && snapshotRate !== state.serverSnapshotRate) {
       state.serverSnapshotRate = snapshotRate;
@@ -418,13 +518,13 @@ export function createOnlineSnapshotTransport({
   const readState = Object.freeze(Object.defineProperties({}, Object.fromEntries(publicKeys.map((key) => [key, {
     enumerable: true,
     get: () => {
-      if (key !== "snapshots") return state[key];
+      if (key !== "snapshots") return state[key as keyof TransportState];
       if (!snapshotsView) snapshotsView = Object.freeze([...state.snapshots]);
       return snapshotsView;
     },
-  }]))));
+  }])))) as Timeline;
 
-  function pruneBefore(targetTick) {
+  function pruneBefore(targetTick: number) {
     const list = state.snapshots;
     const cutoff = targetTick - state.serverTickRate * 0.6;
     let dropCount = 0;

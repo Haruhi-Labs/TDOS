@@ -6,11 +6,23 @@ const PATCH_KEYED_ARRAY = 4;
 const NO_CHANGE = Symbol("network-patch-no-change");
 const DEFAULT_NETWORK_DECIMALS = 3;
 
-function isObject(value) {
+type EntityId = string | number;
+type Fields = Record<string, unknown>;
+type KeyedArrayInfo = { ids: EntityId[]; keys: Set<string> };
+type Changes = Record<string, StatePatch>;
+export type StatePatch =
+  | [typeof PATCH_OBJECT, Changes]
+  | [typeof PATCH_ARRAY, number, { [index: number]: StatePatch }]
+  | [typeof PATCH_REPLACE, unknown]
+  | [typeof PATCH_DELETE]
+  | [typeof PATCH_KEYED_ARRAY, EntityId[], Changes];
+type InternalPatch = StatePatch | typeof NO_CHANGE;
+
+function isObject(value: unknown): value is Fields {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasOwn(object, key) {
+function hasOwn(object: object, key: PropertyKey) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
@@ -18,12 +30,12 @@ function hasOwn(object, key) {
  * 将仅用于表现的网络状态限制到毫单位精度。权威模拟仍保留完整双精度，
  * 这里只减少 JSON 中不断变化且难以压缩的浮点尾数。
  */
-export function quantizeNetworkState(value, decimals = DEFAULT_NETWORK_DECIMALS) {
+export function quantizeNetworkState<Value>(value: Value, decimals = DEFAULT_NETWORK_DECIMALS) {
   const safeDecimals = Math.max(0, Math.min(6, Number(decimals) || 0));
-  return quantizeValue(value, 10 ** safeDecimals);
+  return quantizeValue(value, 10 ** safeDecimals) as Value;
 }
 
-function quantizeValue(value, scale) {
+function quantizeValue(value: unknown, scale: number): unknown {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || Number.isInteger(value)) return value;
     const rounded = Math.round(value * scale) / scale;
@@ -33,7 +45,7 @@ function quantizeValue(value, scale) {
     return value.map((item) => quantizeValue(item, scale));
   }
   if (isObject(value)) {
-    const result = {};
+    const result: Fields = {};
     for (const key of Object.keys(value)) {
       result[key] = quantizeValue(value[key], scale);
     }
@@ -42,7 +54,7 @@ function quantizeValue(value, scale) {
   return value;
 }
 
-function entityId(value) {
+function entityId(value: unknown): EntityId | null {
   if (!isObject(value)) {
     return null;
   }
@@ -50,16 +62,16 @@ function entityId(value) {
   return typeof id === "string" || (typeof id === "number" && Number.isFinite(id)) ? id : null;
 }
 
-function entityIdKey(id) {
+function entityIdKey(id: EntityId) {
   return typeof id === "number" ? `n:${id}` : `s:${id}`;
 }
 
-function keyedArrayInfo(values) {
+function keyedArrayInfo(values: unknown): KeyedArrayInfo | null {
   if (!Array.isArray(values)) {
     return null;
   }
   const ids = [];
-  const keys = new Set();
+  const keys = new Set<string>();
   for (const value of values) {
     const id = entityId(value);
     if (id === null) {
@@ -75,13 +87,13 @@ function keyedArrayInfo(values) {
   return { ids, keys };
 }
 
-function createKeyedArrayPatch(previous, next, previousInfo, nextInfo) {
-  const previousById = new Map();
+function createKeyedArrayPatch(previous: unknown[], next: unknown[], previousInfo: KeyedArrayInfo, nextInfo: KeyedArrayInfo): InternalPatch {
+  const previousById = new Map<string, unknown>();
   for (let index = 0; index < previous.length; index += 1) {
     previousById.set(entityIdKey(previousInfo.ids[index]), previous[index]);
   }
 
-  const changes = {};
+  const changes: Changes = {};
   let changed = previous.length !== next.length;
   for (let index = 0; index < next.length; index += 1) {
     const id = nextInfo.ids[index];
@@ -90,7 +102,7 @@ function createKeyedArrayPatch(previous, next, previousInfo, nextInfo) {
       changed = true;
     }
     const oldValue = previousById.get(key);
-    const childPatch = oldValue === undefined
+    const childPatch: InternalPatch = oldValue === undefined
       ? [PATCH_REPLACE, next[index]]
       : createPatchInternal(oldValue, next[index]);
     if (childPatch !== NO_CHANGE) {
@@ -102,7 +114,7 @@ function createKeyedArrayPatch(previous, next, previousInfo, nextInfo) {
   return changed ? [PATCH_KEYED_ARRAY, nextInfo.ids, changes] : NO_CHANGE;
 }
 
-function createArrayPatch(previous, next) {
+function createArrayPatch(previous: unknown[], next: unknown[]): InternalPatch {
   // 实体顺序稳定时，位置差量无需发送完整 ID 顺序，也无需构建 ID 索引。
   // 顺序或长度改变时沿用原有 ID 差量，避免新增/删除导致后续实体全部重传。
   let aligned = previous.length === next.length;
@@ -118,14 +130,14 @@ function createArrayPatch(previous, next) {
     const previousInfo = keyedArrayInfo(previous);
     const nextInfo = keyedArrayInfo(next);
     if (nextInfo && (previousInfo || previous.length === 0)) {
-      return createKeyedArrayPatch(previous, next, previousInfo, nextInfo);
+      return createKeyedArrayPatch(previous, next, previousInfo!, nextInfo);
     }
   }
 
-  const changes = {};
+  const changes: Changes = {};
   let changed = previous.length !== next.length;
   for (let index = 0; index < next.length; index += 1) {
-    const childPatch = index >= previous.length
+    const childPatch: InternalPatch = index >= previous.length
       ? [PATCH_REPLACE, next[index]]
       : createPatchInternal(previous[index], next[index]);
     if (childPatch !== NO_CHANGE) {
@@ -136,11 +148,11 @@ function createArrayPatch(previous, next) {
   return changed ? [PATCH_ARRAY, next.length, changes] : NO_CHANGE;
 }
 
-function createObjectPatch(previous, next) {
-  const changes = {};
+function createObjectPatch(previous: Fields, next: Fields): InternalPatch {
+  const changes: Changes = {};
   let changed = false;
   for (const key of Object.keys(next)) {
-    const childPatch = hasOwn(previous, key)
+    const childPatch: InternalPatch = hasOwn(previous, key)
       ? createPatchInternal(previous[key], next[key])
       : [PATCH_REPLACE, next[key]];
     if (childPatch !== NO_CHANGE) {
@@ -157,7 +169,7 @@ function createObjectPatch(previous, next) {
   return changed ? [PATCH_OBJECT, changes] : NO_CHANGE;
 }
 
-function createPatchInternal(previous, next) {
+function createPatchInternal(previous: unknown, next: unknown): InternalPatch {
   if (Object.is(previous, next)) {
     return NO_CHANGE;
   }
@@ -173,12 +185,12 @@ function createPatchInternal(previous, next) {
 /**
  * 生成可 JSON 序列化的结构差量。返回 null 表示状态完全未变化。
  */
-export function createStatePatch(previous, next) {
+export function createStatePatch(previous: unknown, next: unknown): StatePatch | null {
   const patch = createPatchInternal(previous, next);
   return patch === NO_CHANGE ? null : patch;
 }
 
-function applyPatchInternal(previous, patch) {
+function applyPatchInternal(previous: unknown, patch: unknown): unknown {
   if (!Array.isArray(patch) || !Number.isInteger(patch[0])) {
     throw new Error("网络状态差量格式错误");
   }
@@ -221,7 +233,7 @@ function applyPatchInternal(previous, patch) {
   if (type === PATCH_KEYED_ARRAY) {
     const order = Array.isArray(patch[1]) ? patch[1] : [];
     const changes = isObject(patch[2]) ? patch[2] : {};
-    const previousById = new Map();
+    const previousById = new Map<string, unknown>();
     if (Array.isArray(previous)) {
       for (const value of previous) {
         const id = entityId(value);
@@ -249,6 +261,6 @@ function applyPatchInternal(previous, patch) {
 /**
  * 将结构差量应用到上一帧。未变化的分支会复用旧对象，降低浏览器分配和 GC 压力。
  */
-export function applyStatePatch(previous, patch) {
+export function applyStatePatch(previous: unknown, patch: StatePatch | null): unknown {
   return patch === null ? previous : applyPatchInternal(previous, patch);
 }

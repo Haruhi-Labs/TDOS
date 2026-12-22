@@ -5,8 +5,8 @@ import { cpus, arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
-import { applyStatePatch } from "../shared/network-patch.js";
 import "tsx/esm";
+const { applyStatePatch } = await import("../shared/network-patch.js");
 
 const { getRoomFormat, ROOM_FORMAT_IDS, SUPPORTED_STATE_SCHEMAS } = await import("../shared/protocol/room-formats.js");
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");

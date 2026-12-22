@@ -7,9 +7,25 @@ import {
   resolveBotFillCapabilities,
 } from "./room-readiness.js";
 import "./tournament.css";
+import type { RoomActions, OnlineRoom } from "./room-readiness.js";
+
+type TournamentActions = RoomActions & {
+  onLoadout: () => void;
+  onReady: (ready: boolean) => void;
+  onStart: () => void;
+};
+type TournamentState = {
+  room: OnlineRoom | null;
+  seat: string | null;
+  sideId?: string | null;
+  isHost: boolean;
+  connected: boolean;
+  compatible: boolean;
+  roomFeatures?: readonly string[];
+};
 
 // 比赛准备台只消费权威房间状态，不模拟战场，也不在客户端决定开赛。
-export function createTournamentView(battleView, {
+export function createTournamentView(battleView: HTMLElement, {
   onLoadout,
   onReady,
   onSetSide = () => {},
@@ -17,9 +33,9 @@ export function createTournamentView(battleView, {
   onFillBots = () => {},
   onSetBotDifficulty = () => {},
   onStart,
-}) {
+}: TournamentActions) {
   const events = new AbortController();
-  battleView.querySelector(".game-wrap").insertAdjacentHTML("beforeend", `<section class="tournament-preparation" aria-label="${t("比赛准备")}" hidden>
+  battleView.querySelector<HTMLElement>(".game-wrap")!.insertAdjacentHTML("beforeend", `<section class="tournament-preparation" aria-label="${t("比赛准备")}" hidden>
     <p class="tournament-host"></p><h2 class="tournament-status" role="status" aria-live="polite"></h2>
     <p class="tournament-bot-meta" hidden></p>
     <p class="tournament-bot-desc" hidden></p>
@@ -41,36 +57,36 @@ export function createTournamentView(battleView, {
     <p class="tournament-error" role="alert"></p>
     <p class="tournament-hint">${t("主持人开赛后，3秒倒计时进入战斗")}</p>
   </section>`);
-  const panel = battleView.querySelector(".tournament-preparation");
-  const readyButton = panel.querySelector('[data-tournament="ready"]');
-  const loadoutButton = panel.querySelector('[data-tournament="loadout"]');
-  const startButton = panel.querySelector('[data-tournament="start"]');
-  const sideActions = panel.querySelector(".tournament-side-actions");
-  const botMeta = panel.querySelector(".tournament-bot-meta");
-  const botDesc = panel.querySelector(".tournament-bot-desc");
-  const botControls = panel.querySelector(".tournament-bot-controls");
-  const botDifficultyRow = panel.querySelector(".tournament-bot-difficulty");
-  const botDifficultyLabel = botDifficultyRow.querySelector("span");
-  const botDifficultyDropdownEl = panel.querySelector(".tournament-bot-difficulty-dropdown");
-  const botDifficultySelect = panel.querySelector('[data-tournament="bot-difficulty"]');
+  const panel = battleView.querySelector<HTMLElement>(".tournament-preparation")!;
+  const readyButton = panel.querySelector<HTMLButtonElement>('[data-tournament="ready"]')!;
+  const loadoutButton = panel.querySelector<HTMLButtonElement>('[data-tournament="loadout"]')!;
+  const startButton = panel.querySelector<HTMLButtonElement>('[data-tournament="start"]')!;
+  const sideActions = panel.querySelector<HTMLElement>(".tournament-side-actions")!;
+  const botMeta = panel.querySelector<HTMLElement>(".tournament-bot-meta")!;
+  const botDesc = panel.querySelector<HTMLElement>(".tournament-bot-desc")!;
+  const botControls = panel.querySelector<HTMLElement>(".tournament-bot-controls")!;
+  const botDifficultyRow = panel.querySelector<HTMLElement>(".tournament-bot-difficulty")!;
+  const botDifficultyLabel = botDifficultyRow.querySelector<HTMLElement>("span")!;
+  const botDifficultyDropdownEl = panel.querySelector<HTMLElement>(".tournament-bot-difficulty-dropdown")!;
+  const botDifficultySelect = panel.querySelector<HTMLSelectElement>('[data-tournament="bot-difficulty"]')!;
   const botDifficultyDropdown = enhanceCustomSelect(botDifficultyDropdownEl, {
     signal: events.signal,
     listId: "tournament-bot-difficulty-options",
     optionIdPrefix: "tournament-bot-difficulty-option",
   });
-  const fillBotsButton = panel.querySelector('[data-tournament="fill-bots"]');
-  const botSeats = panel.querySelector(".tournament-bot-seats");
-  const errorMessage = panel.querySelector(".tournament-error");
-  let activeRoomId = null;
+  const fillBotsButton = panel.querySelector<HTMLButtonElement>('[data-tournament="fill-bots"]')!;
+  const botSeats = panel.querySelector<HTMLElement>(".tournament-bot-seats")!;
+  const errorMessage = panel.querySelector<HTMLElement>(".tournament-error")!;
+  let activeRoomId: string | null = null;
   let ready = false;
   let authoritativeDifficulty = "master";
   let lastDifficultyOptionsSignature = "";
   let lastSideActionsSignature = "";
   let lastBotSeatsSignature = "";
-  function showError(message) {
+  function showError(message: string) {
     errorMessage.textContent = message;
   }
-  function onAction(action) {
+  function onAction(action: () => void) {
     return () => { showError(""); action(); };
   }
   loadoutButton.addEventListener("click", onAction(onLoadout), { signal: events.signal });
@@ -87,7 +103,7 @@ export function createTournamentView(battleView, {
   fillBotsButton.addEventListener("click", onAction(onFillBots), { signal: events.signal });
   sideActions.addEventListener("click", (event) => {
     const button = event.target instanceof Element
-      ? event.target.closest('button[data-tournament="switch-side"]')
+      ? event.target.closest<HTMLButtonElement>('button[data-tournament="switch-side"]')
       : null;
     if (!button || button.disabled || !sideActions.contains(button)) return;
     const side = button.dataset.side;
@@ -97,7 +113,7 @@ export function createTournamentView(battleView, {
   }, { signal: events.signal });
   botSeats.addEventListener("click", (event) => {
     const button = event.target instanceof Element
-      ? event.target.closest('button[data-tournament="seat-bot"]')
+      ? event.target.closest<HTMLButtonElement>('button[data-tournament="seat-bot"]')
       : null;
     if (!button || button.disabled || !botSeats.contains(button)) return;
     const seatKey = button.dataset.seat;
@@ -108,7 +124,7 @@ export function createTournamentView(battleView, {
   }, { signal: events.signal });
   startButton.addEventListener("click", onAction(onStart), { signal: events.signal });
 
-  function update({ room, seat, sideId = null, isHost, connected, compatible, roomFeatures = [] }) {
+  function update({ room, seat, sideId = null, isHost, connected, compatible, roomFeatures = [] }: TournamentState) {
     const preparing = room?.kind === "tournament" && room.status === "waiting";
     const roomId = preparing ? room.roomId : null;
     if (roomId !== activeRoomId) {
@@ -129,17 +145,17 @@ export function createTournamentView(battleView, {
     ready = Boolean(selfRow?.ready);
 
     const hostPrefix = t("主持：{name}", { name: room.hostName || "—" });
-    panel.querySelector(".tournament-host").textContent = startState.isMultiFleet
+    panel.querySelector<HTMLElement>(".tournament-host")!.textContent = startState.isMultiFleet
       ? `${roomFormatLabel(startState.formatId)} · ${hostPrefix}`
       : hostPrefix;
 
-    const statusNode = panel.querySelector(".tournament-status");
+    const statusNode = panel.querySelector<HTMLElement>(".tournament-status")!;
     if (statusNode.textContent !== startState.statusText) {
       statusNode.textContent = startState.statusText;
     }
 
     const canActAsPlayer = Boolean(seat && !isHost);
-    panel.querySelector(".tournament-player-actions").hidden = !canActAsPlayer;
+    panel.querySelector<HTMLElement>(".tournament-player-actions")!.hidden = !canActAsPlayer;
     readyButton.textContent = ready ? t("取消就绪") : t("设为就绪");
     readyButton.setAttribute("aria-pressed", String(ready));
     readyButton.disabled = !connected || !compatible;
@@ -260,12 +276,12 @@ export function createTournamentView(battleView, {
         lastBotSeatsSignature = seatSig;
         // 按席位复用已有按钮，避免心跳刷新或状态变更时打断主持人键盘焦点。
         const existingBySeat = new Map(
-          Array.from(botSeats.querySelectorAll('button[data-tournament="seat-bot"]'))
+          Array.from(botSeats.querySelectorAll<HTMLButtonElement>('button[data-tournament="seat-bot"]'))
             .map((btn) => [btn.dataset.seat, btn]),
         );
         const keepSeats = new Set(seatSpecs.map((spec) => spec.seat));
         for (const [seatKey, btn] of existingBySeat.entries()) {
-          if (!keepSeats.has(seatKey)) btn.remove();
+          if (!keepSeats.has(seatKey!)) btn.remove();
         }
         seatSpecs.forEach((spec, index) => {
           let btn = existingBySeat.get(spec.seat);

@@ -7,12 +7,26 @@ import {
   cloneRoute,
   interpolateBattleState,
 } from "../battle/state-interpolation.js";
+import type { BattleShip, BattleState, BattleTeam } from "../../shared/protocol/battle-state.types.js";
+import type { OnlineSnapshot, Timeline } from "./snapshot-transport.js";
 
-export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSeat = () => null, getRouteOverride = () => null, nowMs, worldSize, maxExtrapolateMs }) {
-  const smoothEntities = new Map();
+type StateSyncOptions = {
+  timeline: Pick<Timeline, "snapshots" | "serverTickRate" | "clockReady" | "clockOffsetMs" | "interpDelayMs">;
+  pruneBefore?: (tick: number) => void;
+  getSeat?: () => string | null;
+  getRouteOverride?: (key: string) => { readonly route: BattleShip["route"] } | null | undefined;
+  nowMs: () => number;
+  worldSize: number;
+  maxExtrapolateMs: number;
+};
+type SmoothPosition = { x: number; y: number; angle: number; seenAt: number; teamSeat?: string };
+type MovingEntity = Pick<BattleShip, "x" | "y" | "angle" | "id" | "alive">;
+
+export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSeat = () => null, getRouteOverride = () => null, nowMs, worldSize, maxExtrapolateMs }: StateSyncOptions) {
+  const smoothEntities = new Map<number, SmoothPosition>();
   let lastRenderMs = 0;
   let lastSmoothSweepMs = 0;
-  let renderTick = null;
+  let renderTick: number | null = null;
   let lastClockMs = 0;
   function reset() {
     smoothEntities.clear();
@@ -25,15 +39,15 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
   const LOGICAL = worldSize;
   const MAX_EXTRAPOLATE_MS = maxExtrapolateMs;
 
-  function clampToMapX(x, padding = 0) {
+  function clampToMapX(x: number, padding = 0) {
     return clamp(x, padding, LOGICAL - padding);
   }
 
-  function clampToMapY(y, padding = 0) {
+  function clampToMapY(y: number, padding = 0) {
     return clamp(y, padding, LOGICAL - padding);
   }
 
-  function getRouteForShip(team, ship) {
+  function getRouteForShip(team: BattleTeam | null, ship: BattleShip) {
     if (!ship) {
       return null;
     }
@@ -48,12 +62,12 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return ship.route || null;
   }
   
-  function getDisplayRouteForShip(team, ship) {
+  function getDisplayRouteForShip(team: BattleTeam | null, ship: BattleShip) {
     const route = getRouteForShip(team, ship);
     if (!route) {
       return null;
     }
-    const output = cloneRoute(route);
+    const output = cloneRoute(route)!;
     let anchor = ship;
     if (route.anchorToMain && team && team.ships && team.ships.main && team.ships.main.alive) {
       anchor = team.ships.main;
@@ -65,7 +79,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return output;
   }
   
-  function extrapolateShip(ship, dt) {
+  function extrapolateShip<Ship extends BattleShip>(ship: Ship, dt: number): Ship {
     if (!ship || !ship.alive) {
       return ship;
     }
@@ -77,7 +91,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
   
-  function extrapolateTeam(team, safeDt) {
+  function extrapolateTeam(team: BattleTeam | null, safeDt: number) {
     if (!team) {
       return team;
     }
@@ -95,14 +109,14 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
 
-  function extrapolateState(state, dt) {
+  function extrapolateState(state: BattleState, dt: number): BattleState {
     if (!state || !state.teams) {
       return state;
     }
   
     const safeDt = clamp(dt, 0, MAX_EXTRAPOLATE_MS / 1000);
     const seatOrder = resolveStateSeatOrder(state);
-    const teams = {};
+    const teams: Record<string, BattleTeam | null> = {};
     for (const seat of seatOrder) {
       teams[seat] = extrapolateTeam(teamBySeatStrict(state, seat), safeDt);
     }
@@ -138,7 +152,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
         ? state.floatingTexts.map((f) => ({ ...f, life: Math.max(0, (Number(f.life) || 0) - safeDt) }))
         : state.floatingTexts,
       teams,
-    };
+    } as BattleState;
   }
   
   function estimateServerNowMs() {
@@ -148,7 +162,9 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return nowMs() + timeline.clockOffsetMs;
   }
   
-  function smoothEntity(entity, dt, followRate, teleportDistance, teamSeat, seenAt) {
+  function smoothEntity<Entity extends MovingEntity>(
+    entity: Entity, dt: number, followRate: number, teleportDistance: number, teamSeat: string | undefined, seenAt: number,
+  ): Entity {
     if (!entity || !Number.isFinite(entity.id)) {
       return entity;
     }
@@ -201,7 +217,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
   
-  function smoothTeamState(team, isOwnTeam, dt, seenAt) {
+  function smoothTeamState(team: BattleTeam | null, isOwnTeam: boolean, dt: number, seenAt: number) {
     if (!team) {
       return team;
     }
@@ -228,7 +244,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     };
   }
   
-  function stabilizeRenderState(state, renderNowMs = nowMs()) {
+  function stabilizeRenderState(state: BattleState, renderNowMs = nowMs()): BattleState {
     if (!state || !state.teams) {
       return state;
     }
@@ -246,7 +262,7 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
   
     const controlledSeat = getSeat() || null;
     const seatOrder = resolveStateSeatOrder(state);
-    const teams = {};
+    const teams: Record<string, BattleTeam | null> = {};
     for (const seat of seatOrder) {
       teams[seat] = smoothTeamState(
         teamBySeatStrict(state, seat),
@@ -258,10 +274,10 @@ export function createOnlineStateSync({ timeline, pruneBefore = () => {}, getSea
     return {
       ...state,
       teams,
-    };
+    } as BattleState;
   }
   
-  function interpolateSnapshotState(previousSnapshot, nextSnapshot, t) {
+  function interpolateSnapshotState(previousSnapshot: OnlineSnapshot, nextSnapshot: OnlineSnapshot, t: number) {
     return interpolateBattleState(previousSnapshot.state, nextSnapshot.state, t, {
       spanSeconds: Math.max(1, nextSnapshot.tick - previousSnapshot.tick) / timeline.serverTickRate,
     });

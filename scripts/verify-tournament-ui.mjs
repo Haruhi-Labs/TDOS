@@ -98,9 +98,9 @@ try {
     };
   }
   const host = await enter("主持<评委>");
-  const labels = await host.page.evaluate(async (localeModule) => {
+  const labels = await host.page.evaluate(async ([localeModule, tournamentModule]) => {
     const { setLocale, t } = await import(localeModule);
-    const { createTournamentView } = await import("/src/online/tournament-view.js");
+    const { createTournamentView } = await import(tournamentModule);
     const results = [];
     for (const locale of ["zh", "ja", "en"]) {
       setLocale(locale, { notify: false });
@@ -115,7 +115,7 @@ try {
     }
     setLocale("zh", { notify: false });
     return results;
-  }, testClientModule("src/i18n"));
+  }, [testClientModule("src/i18n"), testClientModule("src/online/tournament-view")]);
   assert.deepEqual(labels, [["zh", "设为就绪", "设为就绪", "就绪"], ["ja", "準備完了", "準備完了", "使用可能"], ["en", "Ready", "Ready", "Ready"]], "比赛准备按钮和技能可用状态必须各自正确翻译");
   await host.page.getByRole("button", { name: "创建比赛房间", exact: true }).click();
   await host.page.locator(".tournament-preparation").waitFor({ state: "visible" });

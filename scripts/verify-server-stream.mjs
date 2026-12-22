@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { createSnapshotStream } from "../server/snapshot-stream.js";
-import { applyStatePatch } from "../shared/network-patch.js";
+import "tsx/esm";
+const { createSnapshotStream } = await import("../server/snapshot-stream.js");
+const { applyStatePatch } = await import("../shared/network-patch.js");
 let time = 1000;
 const networkStats = { snapshotMessages: 0, snapshotRawBytes: 0, keyframes: 0, deltas: 0, skippedSnapshots: 0, streamTierChanges: 0 };
 const messages = [];

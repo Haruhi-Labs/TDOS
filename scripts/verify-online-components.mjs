@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import {
+import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
+import "tsx/esm";
+
+const {
   buildServerUrlCandidates,
   defaultServerUrl,
   isLocalHostname,
-} from "../src/online/connection-target.js";
-import { createThrottleCommandState } from "../src/online/throttle-command-state.js";
-import { createStatePatch } from "../shared/network-patch.js";
-import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
-import "tsx/esm";
+} = await import("../src/online/connection-target.js");
+const { createThrottleCommandState } = await import("../src/online/throttle-command-state.js");
+const { createStatePatch } = await import("../shared/network-patch.js");
 
 const {
   createOnlineSnapshotTransport,

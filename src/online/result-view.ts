@@ -14,25 +14,47 @@ import {
   t,
   translateServerText,
 } from "../i18n.js";
+import type { OnlineRoom, RoomPlayer } from "./room-readiness.js";
+import type { Loadout, Faction } from "../profile.js";
 
-function isPlainObject(value) {
+type ResultContext = {
+  room: OnlineRoom | null;
+  seat: string | null;
+  sideId: string | null;
+  spectating: boolean;
+  playerLoadout: Loadout;
+  outcome?: unknown;
+  endReason?: string;
+  stateSchema?: string | null;
+  formatId?: string | null;
+};
+type SideOutcome = NonNullable<ReturnType<typeof resolveValidatedSideOutcome>>;
+type ResultOptions = {
+  getContext: () => ResultContext;
+  ui: { overlay: HTMLElement; overlayTitle: HTMLElement };
+  log: (text: string) => void;
+  onWinner?: (winner: SideOutcome | string | null) => void;
+  now?: () => number;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function isMultiFleetResultContext(context, winnerOrOutcome) {
+function isMultiFleetResultContext(context: ResultContext, winnerOrOutcome: unknown) {
   if (isPlainObject(winnerOrOutcome)) return true;
   if (isPlainObject(context.outcome)) return true;
   if (context.stateSchema === MULTI_FLEET_STATE_SCHEMA) return true;
   if (context.formatId && context.formatId !== "duel") return true;
   if (context.room?.stateSchema === MULTI_FLEET_STATE_SCHEMA) return true;
   if (context.room?.formatId && context.room.formatId !== "duel") return true;
-  const players = Array.isArray(context.room?.players) ? context.room.players : [];
+  const players: readonly RoomPlayer[] = Array.isArray(context.room?.players) ? context.room.players : [];
   if (players.length > 2) return true;
   if (players.some((player) => player?.seat && player.seat !== "A" && player.seat !== "B")) return true;
   return false;
 }
 
-function resolveValidatedSideOutcome(rawOutcome, players) {
+function resolveValidatedSideOutcome(rawOutcome: unknown, players: readonly RoomPlayer[]) {
   if (!isPlainObject(rawOutcome)) return null;
   const participants = Array.isArray(players)
     ? players.filter((row) => row && typeof row.seat === "string" && typeof row.sideId === "string")
@@ -54,17 +76,17 @@ function resolveValidatedSideOutcome(rawOutcome, players) {
   return null;
 }
 
-function escapeHtml(value) {
+function escapeHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     "\"": "&quot;",
     "'": "&#39;",
-  })[character]);
+  } as Record<string, string>)[character]);
 }
 
-function localizedServerName(name, isBot = false) {
+function localizedServerName(name: unknown, isBot = false) {
   const raw = String(name || "").trim();
   if (!raw || isBot || raw === "空位" || raw === "统合思念体AI" || raw.startsWith("统合思念体AI ")) {
     return translateServerText(raw || "空位");
@@ -72,18 +94,18 @@ function localizedServerName(name, isBot = false) {
   return raw;
 }
 
-function resultPlayerId(row) {
+function resultPlayerId(row?: RoomPlayer) {
   if (!row) return "-";
   if (row.isBot) return "AI";
   const raw = String(row.playerId || "").trim();
   return raw ? raw.slice(0, 8) : "-";
 }
 
-function resultSideHtml(loadout, faction, sideText, sideClass, playerIdText = "", extraBadge = "") {
-  const safe = normalizeLoadout(loadout, DEFAULT_TEAM_LOADOUT);
+function resultSideHtml(loadout: Loadout | null | undefined, faction: Faction, sideText: string, sideClass: string, playerIdText = "", extraBadge = "") {
+  const safe = normalizeLoadout(loadout!, DEFAULT_TEAM_LOADOUT);
   const cards = ["main", "sub1", "sub2"]
     .map((slot, index) => {
-      const characterId = safe[slot];
+      const characterId = safe[slot as keyof Loadout];
       const source = getPortraitAssetUrl(characterId, faction);
       const role = localizedSlotLabel(slot, "short");
       const name = characterShortName(
@@ -109,16 +131,16 @@ function resultSideHtml(loadout, faction, sideText, sideClass, playerIdText = ""
   );
 }
 
-function renderGroupedMultiFleetResult(players, context, validatedOutcome) {
-  const sideOrder = [];
-  const bySide = new Map();
+function renderGroupedMultiFleetResult(players: readonly RoomPlayer[], context: ResultContext, validatedOutcome: SideOutcome | null) {
+  const sideOrder: string[] = [];
+  const bySide = new Map<string, RoomPlayer[]>();
   for (const row of players) {
     const key = row.sideId || `seat_${row.seat}`;
     if (!bySide.has(key)) {
       sideOrder.push(key);
       bySide.set(key, []);
     }
-    bySide.get(key).push(row);
+    bySide.get(key)!.push(row);
   }
 
   const selfRow = players.find((player) => player.seat === context.seat);
@@ -164,8 +186,8 @@ function renderGroupedMultiFleetResult(players, context, validatedOutcome) {
     .join("");
 }
 
-export function createOnlineResultView({ getContext, ui, log, onWinner = () => {}, now = Date.now }) {
-  let closeCountdownTimer = null;
+export function createOnlineResultView({ getContext, ui, log, onWinner = () => {}, now = Date.now }: ResultOptions) {
+  let closeCountdownTimer: number | null = null;
   let resultSubtitle = "";
   let shown = false;
 
@@ -203,9 +225,9 @@ export function createOnlineResultView({ getContext, ui, log, onWinner = () => {
     reset();
   }
 
-  function show(winnerOrOutcome) {
+  function show(winnerOrOutcome: unknown) {
     const context = getContext();
-    const players = Array.isArray(context.room?.players) ? context.room.players : [];
+    const players: readonly RoomPlayer[] = Array.isArray(context.room?.players) ? context.room.players : [];
     const isMultiFleet = isMultiFleetResultContext(context, winnerOrOutcome);
 
     const rawOutcome = isPlainObject(winnerOrOutcome)

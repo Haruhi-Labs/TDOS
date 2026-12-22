@@ -10,8 +10,41 @@ import {
   isRoomFormatAvailable,
   resolveBotFillCapabilities,
 } from "./room-readiness.js";
+import type { OnlineRoom, LobbyRoom, RoomActions } from "./room-readiness.js";
+import type { Loadout } from "../profile.js";
+import type { RoomFormatId } from "../../shared/protocol/room-formats.js";
 
-function localizedServerName(name, isBot = false) {
+type LobbyContext = {
+  room: OnlineRoom | null;
+  connected: boolean;
+  seat: string | null;
+  sideId: string | null;
+  spectating: boolean;
+  isOwner: boolean;
+  isHost: boolean;
+  roomFeatures: readonly string[];
+  negotiatedRoomFormats: readonly RoomFormatId[];
+};
+type LobbyCommand =
+  | { type: "set_side"; sideId: string }
+  | { type: "set_ready"; ready: boolean }
+  | { type: "set_seat_bot"; seat: string; enabled: boolean }
+  | { type: "fill_bots" | "start_match" }
+  | { type: "set_bot_difficulty"; difficulty: string }
+  | { type: "join_room"; roomId: string; sideId?: string }
+  | { type: "spectate_room"; roomId: string };
+type LobbyOptions = RoomActions & {
+  getContext: () => LobbyContext;
+  ui: { roomStagingPanel?: HTMLElement | null; roomSummary: HTMLElement; roomList: HTMLElement; leaveRoomBtn: HTMLButtonElement };
+  socketSend: (message: LobbyCommand) => void;
+  syncLoadoutToServer: (force: boolean) => void;
+  isRulesetCompatible: () => boolean;
+  onOpenLoadout?: () => void;
+  onSetReady?: (ready: boolean) => void;
+  onStartMatch?: () => void;
+};
+
+function localizedServerName(name: unknown, isBot = false) {
   const raw = String(name || "").trim();
   if (!raw || isBot || raw === "空位" || raw === "统合思念体AI" || raw.startsWith("统合思念体AI ")) {
     return translateServerText(raw || "空位");
@@ -19,7 +52,7 @@ function localizedServerName(name, isBot = false) {
   return raw;
 }
 
-function roomStatusText(status) {
+function roomStatusText(status: string) {
   if (status === "waiting") return t("等待玩家");
   if (status === "running") return t("对战中");
   if (status === "countdown") return t("即将开战");
@@ -27,13 +60,13 @@ function roomStatusText(status) {
   return t("未知");
 }
 
-function loadoutSummary(loadout) {
+function loadoutSummary(loadout: Loadout | null) {
   if (!loadout) return "";
-  return ["main", "sub1", "sub2"].map((key) => characterShortName(loadout[key])).join("/");
+  return ["main", "sub1", "sub2"].map((key) => characterShortName(loadout[key as keyof Loadout])).join("/");
 }
 
-function renderMultiCombatantSummary(versus, room) {
-  const combatants = Array.isArray(room.combatants) ? room.combatants : [];
+function renderMultiCombatantSummary(versus: HTMLElement, room: LobbyRoom) {
+  const combatants: LobbyRoom["combatants"] = Array.isArray(room.combatants) ? room.combatants : [];
   if (combatants.length === 0) return;
 
   const formatId = room.formatId || "duel";
@@ -72,8 +105,8 @@ export function createOnlineLobbyView({
   onFillBots = () => socketSend({ type: "fill_bots" }),
   onSetBotDifficulty = (difficulty) => socketSend({ type: "set_bot_difficulty", difficulty }),
   onStartMatch = () => socketSend({ type: "start_match" }),
-}) {
-  let stagingDropdownAbort = null;
+}: LobbyOptions) {
+  let stagingDropdownAbort: AbortController | null = null;
 
   function clearStagingDropdown() {
     if (stagingDropdownAbort) {
@@ -82,7 +115,7 @@ export function createOnlineLobbyView({
     }
   }
 
-  function renderMultiFleetStaging(context, startState) {
+  function renderMultiFleetStaging(context: LobbyContext, startState: ReturnType<typeof evaluateRoomStartState>) {
     clearStagingDropdown();
     const panel = ui.roomStagingPanel;
     if (!panel) return;
@@ -302,7 +335,7 @@ export function createOnlineLobbyView({
           botBadge.textContent = t("AI");
           badges.append(botBadge);
         }
-        if (entry.playerId && room.ownerId && entry.playerId === room.ownerId) {
+        if (entry.playerId && room!.ownerId && entry.playerId === room!.ownerId) {
           const ownerBadge = document.createElement("span");
           ownerBadge.className = "staging-badge staging-badge-owner";
           ownerBadge.textContent = t("房主");
@@ -356,7 +389,7 @@ export function createOnlineLobbyView({
       spectateHint.textContent = t("正在观战准备阶段，开局后将自动进入观战画面");
       actionBar.append(spectateHint);
     } else if (isSeatedPlayer) {
-      const selfRow = (room.players || []).find((player) => player.seat === context.seat);
+      const selfRow = (room!.players || []).find((player) => player.seat === context.seat);
       const selfReady = Boolean(selfRow?.ready);
 
       const loadoutBtn = document.createElement("button");
@@ -468,12 +501,12 @@ export function createOnlineLobbyView({
     renderMultiFleetStaging(context, startState);
   }
 
-  function renderRooms(rooms) {
+  function renderRooms(rooms: readonly LobbyRoom[]) {
     const context = getContext();
     const negotiatedFormats = Array.isArray(context.negotiatedRoomFormats)
       ? context.negotiatedRoomFormats
       : CLIENT_ROOM_FORMATS;
-    const visibleRooms = Array.isArray(rooms)
+    const visibleRooms: readonly LobbyRoom[] = Array.isArray(rooms)
       ? rooms.filter((room) => isRoomFormatAvailable(room?.formatId || "duel", negotiatedFormats))
       : [];
 

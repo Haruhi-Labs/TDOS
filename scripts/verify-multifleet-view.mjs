@@ -14,8 +14,8 @@ import {
   defaultFfaSpawns,
   defaultTeamSpawns,
 } from "../shared/game/runtime/match-topology.js";
-import { createStatePatch } from "../shared/network-patch.js";
 import "tsx/esm";
+const { createStatePatch } = await import("../shared/network-patch.js");
 
 const { MatchSimulation } = await import("../shared/game-core.js");
 const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js");

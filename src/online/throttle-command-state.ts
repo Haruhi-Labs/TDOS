@@ -1,20 +1,27 @@
 import { normalizeThrottleToGear } from "../../shared/game/rules/throttle.js";
 
+type ThrottleIntent = { seq: number; throttle: number; createdAtMs: number; ackedAtMs: number | null };
+type Confirmation = {
+  ackSeq?: number;
+  ships?: Readonly<Record<string, { readonly throttle: number } | undefined>>;
+  nowMs?: number;
+};
+
 const DEFAULT_MAX_ACK_HOLD_MS = 1200;
 const THROTTLE_EPSILON = 1e-6;
 
-function normalizedThrottle(value, fallback = 1) {
+function normalizedThrottle(value: number, fallback = 1) {
   return normalizeThrottleToGear(value, fallback);
 }
 
 // 联机换挡采用「本地意图保持到权威快照确认」：否则高频旧快照会在指令往返期间
 // 短暂覆盖刚选择的档位，随后创建航线又会把旧档位送回服务端。
 export function createThrottleCommandState({ maxAckHoldMs = DEFAULT_MAX_ACK_HOLD_MS } = {}) {
-  const pendingByShip = new Map();
+  const pendingByShip = new Map<string, ThrottleIntent>();
   const safeMaxAckHoldMs = Math.max(0, Number(maxAckHoldMs) || 0);
 
   return {
-    record(shipKey, seq, throttle, createdAtMs = 0) {
+    record(shipKey: string, seq: number, throttle: number, createdAtMs = 0) {
       const key = String(shipKey || "");
       const sequence = Number(seq);
       if (!key || !Number.isInteger(sequence) || sequence < 0) {
@@ -35,14 +42,14 @@ export function createThrottleCommandState({ maxAckHoldMs = DEFAULT_MAX_ACK_HOLD
       return true;
     },
 
-    valueFor(shipKey, authoritativeThrottle) {
+    valueFor(shipKey: string, authoritativeThrottle: number) {
       const pending = pendingByShip.get(String(shipKey || ""));
       return pending
         ? pending.throttle
         : normalizedThrottle(authoritativeThrottle);
     },
 
-    reconcile({ ackSeq, ships, nowMs = 0 } = {}) {
+    reconcile({ ackSeq, ships, nowMs = 0 }: Confirmation = {}) {
       const acknowledgedSequence = Number(ackSeq);
       const currentTime = Number(nowMs) || 0;
 

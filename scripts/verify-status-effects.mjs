@@ -102,7 +102,7 @@ try {
   await page.goto(vite.resolvedUrls.local[0], { waitUntil: "networkidle" });
   await page.evaluate(async (state) => {
     const { battleViewTemplate } = await import("/src/battle/template.js");
-    const { createSpectatorView } = await import("/src/online/spectator-view.js");
+    const { createSpectatorView } = await import("/src/online/spectator-view.ts");
     const { createStatusEffectTooltip } = await import("/src/battle/status-effects.ts");
     const hud = await import("/src/battle/hud.js");
     document.querySelector("#app").innerHTML = battleViewTemplate({ shellClass: "online-shell" });

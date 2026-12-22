@@ -3,9 +3,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { createStatePatch, applyStatePatch, quantizeNetworkState } from "../shared/network-patch.js";
 import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-definitions.js";
 import "tsx/esm";
+
+const { createStatePatch, applyStatePatch, quantizeNetworkState } = await import("../shared/network-patch.js");
 
 const { isShipSelectable } = await import("../src/battle/ship-selection.js");
 const { BUNNY_MESSAGES } = await import("../src/i18n/bunny-haruhi-text.js");
