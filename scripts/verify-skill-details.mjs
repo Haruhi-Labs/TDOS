@@ -3,8 +3,9 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { BUNNY_VIEW_PARAMS } from "../shared/game/characters/bunny-haruhi/view-params.js";
 import "tsx/esm";
+
+const { BUNNY_VIEW_PARAMS } = await import("../shared/game/characters/bunny-haruhi/view-params.js");
 
 const { setLocale, skillText } = await import("../src/i18n.js");
 const { CHARACTER_TEXT } = await import("../src/i18n/catalog.js");

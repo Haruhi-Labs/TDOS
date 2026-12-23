@@ -1,9 +1,10 @@
-import { applyHaruhiHeroPowerShock, resetHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero-power.js";
+import "tsx/esm";
+
+const { applyHaruhiHeroPowerShock, resetHaruhiHeroPowerShock } = await import("../shared/game/characters/haruhi/hero-power.js");
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import "tsx/esm";
 
 const { isShipSelectable, resolveSelectedShipKey } = await import("../src/battle/ship-selection.js");
 

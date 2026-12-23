@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { CHARACTER_DEFS, CHARACTER_ORDER, MatchSimulation } from "../shared/game-core.js";
-import { Ship } from "../shared/game/model/ship.js";
+import "tsx/esm";
+
+const { CHARACTER_DEFS, CHARACTER_ORDER, MatchSimulation } = await import("../shared/game-core.js");
+const { Ship } = await import("../shared/game/model/ship.js");
 
 assert.throws(() => { CHARACTER_ORDER.reverse(); }, TypeError, "消费方排序不得改写共享角色目录");
 

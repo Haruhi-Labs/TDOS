@@ -1,6 +1,8 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 import assert from "node:assert/strict";
-import { resolveVisionWavePurges } from "../shared/game/systems/vision-wave-purge.js";
+const { resolveVisionWavePurges } = await import("../shared/game/systems/vision-wave-purge.js");
 
 
 // 编号是阶段中的不透明目标，阶段无需取得真实舰船或其组件。

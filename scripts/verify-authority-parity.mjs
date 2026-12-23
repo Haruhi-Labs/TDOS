@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { createFixedStepClock } from "../shared/game/runtime/fixed-step-clock.js";
-import { applyHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero-power.js";
-import { LOADOUTS, authorityActions, applyFlightControlScenario } from "./fixtures/authority-scenario.mjs";
 import "tsx/esm";
+
+const { createFixedStepClock } = await import("../shared/game/runtime/fixed-step-clock.js");
+const { applyHaruhiHeroPowerShock } = await import("../shared/game/characters/haruhi/hero-power.js");
+import { LOADOUTS, authorityActions, applyFlightControlScenario } from "./fixtures/authority-scenario.mjs";
 
 const { createInputQueue } = await import("../server/input-queue.js");
 

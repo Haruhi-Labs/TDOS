@@ -1,24 +1,26 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   DEFAULT_WORLD_SIZE,
   MatchSimulation,
   TICK_DT,
-} from "../shared/game-core.js";
-import { createSeededRng } from "../shared/game/foundation/rng.js";
-import { buildZones, clamp } from "../shared/game/foundation/math.js";
-import { CHARACTER_ASSEMBLY } from "../shared/game/characters/assembly/character-assembly.js";
-import { Team } from "../shared/game/model/team.js";
-import { Ship } from "../shared/game/model/ship.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Wingman } from "../shared/game/model/wingman.js";
-import { Projectile } from "../shared/game/model/projectile.js";
-import { normalizeMatchTopology, defaultLegacySpawns } from "../shared/game/runtime/match-topology.js";
-import { createFleetRegistry } from "../shared/game/runtime/fleet-registry.js";
-import { BattleRuntime } from "../shared/game/runtime/battle-runtime.js";
-import { createHostileView } from "../shared/game/adapters/combat-targets.js";
-import { createHullCollisionPort } from "../shared/game/adapters/collision-port.js";
-import { HullCollisionSystem, COLLISION_SLOW_DURATION } from "../shared/game/systems/collision-system.js";
-import { setScenarioField } from "./core-tests/ship-fixture.mjs";
+} = await import("../shared/game-core.js");
+const { createSeededRng } = await import("../shared/game/foundation/rng.js");
+const { buildZones, clamp } = await import("../shared/game/foundation/math.js");
+const { CHARACTER_ASSEMBLY } = await import("../shared/game/characters/assembly/character-assembly.js");
+const { Team } = await import("../shared/game/model/team.js");
+const { Ship } = await import("../shared/game/model/ship.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Wingman } = await import("../shared/game/model/wingman.js");
+const { Projectile } = await import("../shared/game/model/projectile.js");
+const { normalizeMatchTopology, defaultLegacySpawns } = await import("../shared/game/runtime/match-topology.js");
+const { createFleetRegistry } = await import("../shared/game/runtime/fleet-registry.js");
+const { BattleRuntime } = await import("../shared/game/runtime/battle-runtime.js");
+const { createHostileView } = await import("../shared/game/adapters/combat-targets.js");
+const { createHullCollisionPort } = await import("../shared/game/adapters/collision-port.js");
+const { HullCollisionSystem, COLLISION_SLOW_DURATION } = await import("../shared/game/systems/collision-system.js");
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 
 function makeLoadout(index = 0) {
   const presets = [

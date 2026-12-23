@@ -1,39 +1,41 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   DEFAULT_WORLD_SIZE,
   MatchSimulation,
   TICK_DT,
   __resetEntityIds,
-} from "../shared/game-core.js";
-import { createSeededRng } from "../shared/game/foundation/rng.js";
-import { buildZones, clamp } from "../shared/game/foundation/math.js";
-import { CHARACTER_ASSEMBLY } from "../shared/game/characters/assembly/character-assembly.js";
-import { Team } from "../shared/game/model/team.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Wingman } from "../shared/game/model/wingman.js";
-import { Projectile } from "../shared/game/model/projectile.js";
-import { ProjectileSystem } from "../shared/game/systems/projectile-system.js";
-import { nextEntityId } from "../shared/game/model/model-support.js";
-import { normalizeMatchTopology } from "../shared/game/runtime/match-topology.js";
-import { createFleetRegistry } from "../shared/game/runtime/fleet-registry.js";
-import { createMatchFeedback } from "../shared/game/runtime/match-feedback.js";
-import { createHostileView } from "../shared/game/adapters/combat-targets.js";
-import { resolveShipDestruction } from "../shared/game/characters/interactions/ship-destruction.js";
-import { convertZoneSupport } from "../shared/game/characters/interactions/support-conversion.js";
-import {
-  BUNNY_HARUHI_CONFIG as C,
-} from "../shared/game/characters/bunny-haruhi/config.js";
-import {
+} = await import("../shared/game-core.js");
+const { createSeededRng } = await import("../shared/game/foundation/rng.js");
+const { buildZones, clamp } = await import("../shared/game/foundation/math.js");
+const { CHARACTER_ASSEMBLY } = await import("../shared/game/characters/assembly/character-assembly.js");
+const { Team } = await import("../shared/game/model/team.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Wingman } = await import("../shared/game/model/wingman.js");
+const { Projectile } = await import("../shared/game/model/projectile.js");
+const { ProjectileSystem } = await import("../shared/game/systems/projectile-system.js");
+const { nextEntityId } = await import("../shared/game/model/model-support.js");
+const { normalizeMatchTopology } = await import("../shared/game/runtime/match-topology.js");
+const { createFleetRegistry } = await import("../shared/game/runtime/fleet-registry.js");
+const { createMatchFeedback } = await import("../shared/game/runtime/match-feedback.js");
+const { createHostileView } = await import("../shared/game/adapters/combat-targets.js");
+const { resolveShipDestruction } = await import("../shared/game/characters/interactions/ship-destruction.js");
+const { convertZoneSupport } = await import("../shared/game/characters/interactions/support-conversion.js");
+const {
+  BUNNY_HARUHI_CONFIG: C,
+} = await import("../shared/game/characters/bunny-haruhi/config.js");
+const {
   createBunnyStageExposure,
   resolveBunnyStageExposure,
   selectBunnyStageSource,
-} from "../shared/game/characters/bunny-haruhi/rules.js";
-import {
+} = await import("../shared/game/characters/bunny-haruhi/rules.js");
+const {
   createBunnyCompanionState,
   bunnyOwnerDamageBlocked,
-} from "../shared/game/characters/bunny-haruhi/companion-rules.js";
-import { BunnyStageRuntime } from "../shared/game/characters/bunny-haruhi/stage-runtime.js";
-import {
+} = await import("../shared/game/characters/bunny-haruhi/companion-rules.js");
+const { BunnyStageRuntime } = await import("../shared/game/characters/bunny-haruhi/stage-runtime.js");
+const {
   initializeBunnyBattle,
   resolveBunnyStages,
   advanceBunnyRules,
@@ -42,8 +44,8 @@ import {
   bunnyStageEnabled,
   sampleBunnyStages,
   bunnyStageSourceInfo,
-} from "../shared/game/characters/bunny-haruhi/stage-port.js";
-import {
+} = await import("../shared/game/characters/bunny-haruhi/stage-port.js");
+const {
   bunnyCompanions,
   bunnyCompanionOwner,
   bunnyCompanionForm,
@@ -51,18 +53,18 @@ import {
   convertBunnyCompanion,
   prepareBunnyCompanions,
   cleanupBunnyCompanions,
-} from "../shared/game/characters/bunny-haruhi/companion-runtime.js";
-import {
+} = await import("../shared/game/characters/bunny-haruhi/companion-runtime.js");
+const {
   refreshBunnyVisibility,
-} from "../shared/game/characters/bunny-haruhi/form-port.js";
-import {
+} = await import("../shared/game/characters/bunny-haruhi/form-port.js");
+const {
   serializeBunnyShip,
   projectBunnyStageExposureSource,
   projectBunnyCompanionOwnership,
-} from "../shared/game/characters/bunny-haruhi/projection.js";
-import { projectTeam } from "../shared/game/projection/team-projection.js";
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
-import { setScenarioField } from "./core-tests/ship-fixture.mjs";
+} = await import("../shared/game/characters/bunny-haruhi/projection.js");
+const { projectTeam } = await import("../shared/game/projection/team-projection.js");
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 import { sampleVisibility } from "./core-tests/visibility-fixture.mjs";
 
 const near = (a, b, eps = 1e-7) => assert.ok(Math.abs(a - b) < eps, `${a} 应接近 ${b}`);

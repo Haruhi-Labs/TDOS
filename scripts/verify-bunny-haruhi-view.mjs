@@ -3,8 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-definitions.js";
 import "tsx/esm";
+
+const { STATUS_EFFECT_DEFS } = await import("../shared/game/projection/status-effect-definitions.js");
 
 const { createStatePatch, applyStatePatch, quantizeNetworkState } = await import("../shared/network-patch.js");
 

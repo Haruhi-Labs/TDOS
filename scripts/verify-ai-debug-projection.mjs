@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 714931, aiDifficulty: "master" });
 for (let tick = 0; tick < 120; tick += 1) match.update();

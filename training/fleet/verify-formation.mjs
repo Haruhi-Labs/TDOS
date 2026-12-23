@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { perceive } from "./sensing.mjs";
-import { createSeededRng } from "../../shared/game/foundation/rng.js";
 import "tsx/esm";
+
+const { perceive } = await import("./sensing.mjs");
+const { createSeededRng } = await import("../../shared/game/foundation/rng.js");
 
 const { battle, formats, scenario } = await import("./arena.mjs");
 const { adapter, createExperiment, validateModel } = await import("./runtime.mjs");

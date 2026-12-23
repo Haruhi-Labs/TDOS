@@ -1,5 +1,6 @@
-import { runHaruhiSupportSuite } from "./core-tests/haruhi-support-suite.mjs";
 import "tsx/esm";
+
+const { runHaruhiSupportSuite } = await import("./core-tests/haruhi-support-suite.mjs");
 
 const { runAiSuite } = await import("./core-tests/ai-suite.mjs");
 const { runRulesSuite } = await import("./core-tests/rules-suite.mjs");

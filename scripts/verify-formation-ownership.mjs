@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { FleetFormation } from "../shared/game/systems/fleet-formation.js";
-import { createFormationPort } from "../shared/game/adapters/formation-port.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { FleetFormation } = await import("../shared/game/systems/fleet-formation.js");
+const { createFormationPort } = await import("../shared/game/adapters/formation-port.js");
 
 const match = new MatchSimulation({ seed: 67 });
 const team = match.teamA;

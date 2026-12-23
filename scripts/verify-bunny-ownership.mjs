@@ -1,8 +1,10 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
-import { spawnBunnyCompanion } from "../shared/game/characters/bunny-haruhi/form-port.js";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+const { spawnBunnyCompanion } = await import("../shared/game/characters/bunny-haruhi/form-port.js");
 import assert from "node:assert/strict";
-import { prepareBunnyCompanions, convertBunnyCompanion, cleanupBunnyCompanions } from "../shared/game/characters/bunny-haruhi/companion-runtime.js";
-import { initializeBunnyBattle, resolveBunnyStages, advanceBunnyRules, cleanupBunnySources } from "../shared/game/characters/bunny-haruhi/stage-port.js";
+const { prepareBunnyCompanions, convertBunnyCompanion, cleanupBunnyCompanions } = await import("../shared/game/characters/bunny-haruhi/companion-runtime.js");
+const { initializeBunnyBattle, resolveBunnyStages, advanceBunnyRules, cleanupBunnySources } = await import("../shared/game/characters/bunny-haruhi/stage-port.js");
 
 const sim = new ScenarioSimulation({ seed: 188, teamLoadouts: { A: { main: "kyon", sub1: "bunny_haruhi", sub2: "yuki" } } });
 const team = sim.teamA;

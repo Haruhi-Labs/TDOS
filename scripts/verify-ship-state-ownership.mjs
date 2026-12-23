@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { Ship } from "../shared/game/model/ship.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { Ship } = await import("../shared/game/model/ship.js");
 
 const match = new MatchSimulation({ mode: "pvp", seed: 911 });
 const a = match.teamA;

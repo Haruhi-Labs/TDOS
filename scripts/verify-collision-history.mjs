@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { HullCollisionSystem } from "../shared/game/systems/collision-system.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { HullCollisionSystem } = await import("../shared/game/systems/collision-system.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 function hull(id, x) {
   return { id, x, y: 0, radius: 10, seat: id, participates: true, attached: false, slows: [],

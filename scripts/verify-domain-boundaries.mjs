@@ -1,8 +1,9 @@
-import { setScenarioField, assignScenario } from './core-tests/ship-fixture.mjs';
-import { convertZoneSupport } from "../shared/game/characters/interactions/support-conversion.js";
+import "tsx/esm";
+
+const { setScenarioField, assignScenario } = await import("./core-tests/ship-fixture.mjs");
+const { convertZoneSupport } = await import("../shared/game/characters/interactions/support-conversion.js");
 import { sampleVisibility } from "./core-tests/visibility-fixture.mjs";
 import assert from "node:assert/strict";
-import "tsx/esm";
 
 const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 await import("./verify-attribute-facts.mjs");

@@ -1,7 +1,9 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
-import { updateRadarPassive } from "../shared/game/characters/yuki/radar-port.js";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+const { updateRadarPassive } = await import("../shared/game/characters/yuki/radar-port.js");
 import assert from "node:assert/strict";
-import { activateVisionWaveSkill, cancelVisionWaveSkill } from "../shared/game/characters/asakura/vision-wave.js";
+const { activateVisionWaveSkill, cancelVisionWaveSkill } = await import("../shared/game/characters/asakura/vision-wave.js");
 
 const match = new ScenarioSimulation({ seed: 76, teamLoadouts: { A: { main: "yuki", sub1: "koizumi", sub2: "kyon" } } });
 const team = match.teamA;

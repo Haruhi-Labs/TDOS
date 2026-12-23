@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { ShipStatus } from "../shared/game/systems/ship-status.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { ShipStatus } = await import("../shared/game/systems/ship-status.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const status = new ShipStatus();
 status.activate("reliableUntil", 15, 3);

@@ -11,7 +11,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const POLICY_DIR = "shared/game/ai/policy";
 function walk(dir) {
   return readdirSync(resolve(ROOT, dir), { withFileTypes: true }).flatMap((entry) => (
-    entry.isDirectory() ? walk(`${dir}/${entry.name}`) : entry.name.endsWith(".js") ? [`${dir}/${entry.name}`] : []
+    entry.isDirectory() ? walk(`${dir}/${entry.name}`) : /\.[jt]s$/.test(entry.name) ? [`${dir}/${entry.name}`] : []
   ));
 }
 const FILES = walk(POLICY_DIR).sort();

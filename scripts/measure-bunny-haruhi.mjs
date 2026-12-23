@@ -1,4 +1,6 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
+import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 // 离线验收：只在内存模拟和本地缓存目录输出，不连接游戏、身份或统计服务。
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
@@ -8,9 +10,8 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { BUNNY_HARUHI_CONFIG as C } from "../shared/game/characters/bunny-haruhi/config.js";
-import { DAMAGE_KIND } from "../shared/game/rules/damage.js";
-import "tsx/esm";
+const { BUNNY_HARUHI_CONFIG: C } = await import("../shared/game/characters/bunny-haruhi/config.js");
+const { DAMAGE_KIND } = await import("../shared/game/rules/damage.js");
 
 const { installBalanceScenario, observeHullTransactions } = await import("./core-tests/balance-scenario-driver.mjs");
 const { withSeededRandom } = await import("./core-tests/helpers.mjs");
@@ -33,7 +34,7 @@ async function measureWorker(moduleRoot, worst) {
   const core = await import(pathToFileURL(join(moduleRoot, "shared/game-core.js")));
   // 旧版普通阵容基线早于支援模块抽取，只有压力场景需要这项装配能力。
   const supportModule = worst
-    ? (await import(pathToFileURL(join(moduleRoot, existsSync(join(moduleRoot, "shared/game/characters/haruhi/support.js"))
+    ? (await import(pathToFileURL(join(moduleRoot, ["js", "ts"].some((ext) => existsSync(join(moduleRoot, `shared/game/characters/haruhi/support.${ext}`)))
       ? "shared/game/characters/haruhi/support.js" : "shared/game/haruhi-support.js")))) : null;
   return withSeededRandom(20261003, () => {
     core.__resetEntityIds(1);

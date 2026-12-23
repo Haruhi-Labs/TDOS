@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { BunnyStageRuntime } from "../shared/game/characters/bunny-haruhi/stage-runtime.js";
+import "tsx/esm";
+
+const { BunnyStageRuntime } = await import("../shared/game/characters/bunny-haruhi/stage-runtime.js");
 let now = 0, valid = true;
 const calls = [];
 const runtime = new BunnyStageRuntime({

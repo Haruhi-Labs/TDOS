@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 function retire(team) { for (const ship of team.getAllShips()) ship.retireWithoutLoss(); }
 for (const winner of ["A", "B", null]) {

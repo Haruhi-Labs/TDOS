@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
 import "tsx/esm";
+
+const { evaluateSideEliminationOutcome } = await import("../shared/game/rules/side-outcome.js");
 
 const {
   buildServerUrlCandidates,

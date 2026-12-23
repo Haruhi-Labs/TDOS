@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { defaultFfaSpawns } from "../shared/game/runtime/match-topology.js";
 import "tsx/esm";
+
+const { defaultFfaSpawns } = await import("../shared/game/runtime/match-topology.js");
 
 const { beginRoomMatch, startRoomRunning, finishRoomMatch } = await import("../server/room-state.js");
 const { createInputQueue } = await import("../server/input-queue.js");

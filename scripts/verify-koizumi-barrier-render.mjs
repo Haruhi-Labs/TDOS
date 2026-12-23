@@ -1,6 +1,7 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
-import assert from "node:assert/strict";
 import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
+import assert from "node:assert/strict";
 
 const {
   drawKoizumiBarrier,

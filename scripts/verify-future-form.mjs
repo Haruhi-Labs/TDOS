@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { FutureFlagshipForm } from "../shared/game/characters/future1096/flagship-form.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { FutureFlagshipForm } = await import("../shared/game/characters/future1096/flagship-form.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 let enabled = true;
 const transitions = [];

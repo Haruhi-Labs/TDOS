@@ -1,7 +1,9 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 import assert from "node:assert/strict";
-import { HaruhiFlagshipRuntime } from "../shared/game/characters/haruhi/flagship-runtime.js";
-import { HARUHI_SUPPORTS, createSupportState, initializeSupport, readSupportState, unlockSupport } from "../shared/game/characters/haruhi/support.js";
+const { HaruhiFlagshipRuntime } = await import("../shared/game/characters/haruhi/flagship-runtime.js");
+const { HARUHI_SUPPORTS, createSupportState, initializeSupport, readSupportState, unlockSupport } = await import("../shared/game/characters/haruhi/support.js");
 
 
 let now = 0, tick = 1, enabled = true, rolls = 0;

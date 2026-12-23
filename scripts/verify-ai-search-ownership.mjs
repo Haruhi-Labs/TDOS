@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { SearchNavigation } from "../shared/game/ai/policy/state/search-navigation.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { SearchNavigation } = await import("../shared/game/ai/policy/state/search-navigation.js");
 
 const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 912 });
 const bot = match.bot;

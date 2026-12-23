@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { resolveAiParams } from "../shared/game/ai/params/index.js";
-import { contactHpRatio, contactCombatValue, enemyThreatAround, shipThreatSnapshot, friendlyPowerAround } from "../shared/game/ai/policy/algorithms/evaluation.js";
-import { safeRoutePadding, zoneCenter } from "../shared/game/ai/policy/algorithms/geometry.js";
-import { planMode } from "../shared/game/ai/policy/algorithms/mode.js";
-import { freezePlainData } from "../shared/data/plain-data.js";
-import { POLICY_PROGRAM_INPUTS } from "../shared/game/ai/policy/policy-inputs.js";
+import "tsx/esm";
+
+const { resolveAiParams } = await import("../shared/game/ai/params/index.js");
+const { contactHpRatio, contactCombatValue, enemyThreatAround, shipThreatSnapshot, friendlyPowerAround } = await import("../shared/game/ai/policy/algorithms/evaluation.js");
+const { safeRoutePadding, zoneCenter } = await import("../shared/game/ai/policy/algorithms/geometry.js");
+const { planMode } = await import("../shared/game/ai/policy/algorithms/mode.js");
+const { freezePlainData } = await import("../shared/data/plain-data.js");
+const { POLICY_PROGRAM_INPUTS } = await import("../shared/game/ai/policy/policy-inputs.js");
 const params = resolveAiParams();
 const contact = freezePlainData({ id: 2, kind: "ship", characterId: "kyon", slotKey: "main", x: 100, y: 100, hp: 50, maxHp: 100, confidence: 1, visible: true });
 assert.equal(contactHpRatio(params.value, contact), 0.5);

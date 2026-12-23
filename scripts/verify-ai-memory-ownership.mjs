@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { IntelTracker } from "../shared/game/ai/policy/state/intel-tracker.js";
-import { resolveAiParams } from "../shared/game/ai/params/index.js";
-import { SearchBelief } from "../shared/game/ai/policy/state/belief.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { IntelTracker } = await import("../shared/game/ai/policy/state/intel-tracker.js");
+const { resolveAiParams } = await import("../shared/game/ai/params/index.js");
+const { SearchBelief } = await import("../shared/game/ai/policy/state/belief.js");
 
 const match = new MatchSimulation({ aiPolicy: "rules", mode: "ai", seed: 9142 });
 const bot = match.botBySeat("B");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { TICK_DT } from "../shared/game/foundation/constants.js";
 import "tsx/esm";
+
+const { TICK_DT } = await import("../shared/game/foundation/constants.js");
 
 const { createSoloSession } = await import("../src/solo/session.js");
 const { matchActions } = await import("../shared/protocol/match-actions.js");

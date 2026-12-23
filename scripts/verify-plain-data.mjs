@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { copyPlainData, freezePlainData } from "../shared/data/plain-data.js";
+import "tsx/esm";
+
+const { copyPlainData, freezePlainData } = await import("../shared/data/plain-data.js");
 
 const original = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"id":4},"nested":[null,{"x":3}]}');
 original.optional = undefined;

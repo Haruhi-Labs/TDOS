@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { RadarRuntime } from "../shared/game/characters/yuki/radar-runtime.js";
-import { freezePlainData } from "../shared/data/plain-data.js";
+import "tsx/esm";
+
+const { RadarRuntime } = await import("../shared/game/characters/yuki/radar-runtime.js");
+const { freezePlainData } = await import("../shared/data/plain-data.js");
 
 // 不构造实体、舰队或对局，直接验证扫描输入输出与状态生命周期。
 const source = { x: 200, y: 400 };

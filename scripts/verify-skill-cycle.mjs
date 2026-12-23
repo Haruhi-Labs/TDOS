@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { SkillCycle } from "../shared/game/systems/skill-cycle.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { SkillCycle } = await import("../shared/game/systems/skill-cycle.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const calls = [];
 let succeed = false;

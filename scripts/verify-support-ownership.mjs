@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { createSupportState, initializeSupport, readSupportState, unlockSupport, tickSupportSource,
-  suspendSupportSchedule, resumeSupportSchedule, triggerSupportOtherworlder } from "../shared/game/characters/haruhi/support.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { createSupportState, initializeSupport, readSupportState, unlockSupport, tickSupportSource,
+  suspendSupportSchedule, resumeSupportSchedule, triggerSupportOtherworlder } = await import("../shared/game/characters/haruhi/support.js");
 
 const initial = createSupportState();
 const owner = {};

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AI_DIFFICULTY_IDS, aiHandicapFor, isValidAiDifficulty } from "../shared/game/ai/params/difficulty.js";
 import "tsx/esm";
+
+const { AI_DIFFICULTY_IDS, aiHandicapFor, isValidAiDifficulty } = await import("../shared/game/ai/params/difficulty.js");
 
 const { MatchSimulation } = await import("../shared/game/runtime/match-simulation.js");
 const { selectedModel } = await import("../shared/game/ai/policy/fleet/selected.js");

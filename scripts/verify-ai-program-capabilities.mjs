@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { createPolicyProgram, POLICY_PROGRAM_EFFECTS } from "../shared/game/ai/policy/policy-program.js";
-import { resolveAiParams } from "../shared/game/ai/params/index.js";
-import { freezePlainData } from "../shared/data/plain-data.js";
+import "tsx/esm";
+
+const { createPolicyProgram, POLICY_PROGRAM_EFFECTS } = await import("../shared/game/ai/policy/policy-program.js");
+const { resolveAiParams } = await import("../shared/game/ai/params/index.js");
+const { freezePlainData } = await import("../shared/data/plain-data.js");
 
 const calls = [];
 const ship = freezePlainData({ id: 1, key: "main", alive: true, attached: false, throttle: 1.4,

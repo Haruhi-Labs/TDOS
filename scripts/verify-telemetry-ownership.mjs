@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { MatchTelemetry } from "../shared/game/runtime/match-telemetry.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchTelemetry } = await import("../shared/game/runtime/match-telemetry.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const telemetry = new MatchTelemetry();
 const initial = telemetry.serialize();

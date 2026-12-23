@@ -1,5 +1,7 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 import assert from "node:assert/strict";
 
 

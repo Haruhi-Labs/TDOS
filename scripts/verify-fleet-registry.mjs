@@ -1,30 +1,32 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   DEFAULT_WORLD_SIZE,
   MatchSimulation,
   TICK_DT,
   __resetEntityIds,
-} from "../shared/game-core.js";
+} = await import("../shared/game-core.js");
 import { matchActions } from "../shared/protocol/match-actions.js";
-import { createSeededRng } from "../shared/game/foundation/rng.js";
-import { buildZones, clamp } from "../shared/game/foundation/math.js";
-import { CHARACTER_ASSEMBLY } from "../shared/game/characters/assembly/character-assembly.js";
-import {
+const { createSeededRng } = await import("../shared/game/foundation/rng.js");
+const { buildZones, clamp } = await import("../shared/game/foundation/math.js");
+const { CHARACTER_ASSEMBLY } = await import("../shared/game/characters/assembly/character-assembly.js");
+const {
   TEAM_COLORS,
   TEAM_HUNT_COLORS,
   TEAM_PROJECTILE_COLORS,
-} from "../shared/game/model/model-support.js";
-import { Team } from "../shared/game/model/team.js";
-import { normalizeMatchTopology, defaultLegacySpawns } from "../shared/game/runtime/match-topology.js";
-import {
+} = await import("../shared/game/model/model-support.js");
+const { Team } = await import("../shared/game/model/team.js");
+const { normalizeMatchTopology, defaultLegacySpawns } = await import("../shared/game/runtime/match-topology.js");
+const {
   BATTLE_UPDATE_PHASES,
   createFleetRegistry,
   createSeatAiRngMap,
   createSeatSwitchBoard,
   dispatchSeatAction,
   runBattleUpdatePhases,
-} from "../shared/game/runtime/fleet-registry.js";
-import { createActionPort } from "../shared/game/ai/bridge/action-port.js";
+} = await import("../shared/game/runtime/fleet-registry.js");
+const { createActionPort } = await import("../shared/game/ai/bridge/action-port.js");
 
 function sampleLoadout(index = 0) {
   const presets = [

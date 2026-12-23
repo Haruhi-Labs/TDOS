@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MULTI_FLEET_OBSERVATION_SCHEMA } from "../shared/game/ai/bridge/observation.js";
-import { isNonContactPrior } from "../shared/game/ai/policy/algorithms/evaluation.js";
 import "tsx/esm";
+
+const { MULTI_FLEET_OBSERVATION_SCHEMA } = await import("../shared/game/ai/bridge/observation.js");
+const { isNonContactPrior } = await import("../shared/game/ai/policy/algorithms/evaluation.js");
 
 const { HistoricalRuleSimulation } = await import("./core-tests/rule-simulation.mjs");
 const { TICK_DT, __resetEntityIds } = await import("../shared/game-core.js");

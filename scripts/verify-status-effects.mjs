@@ -1,16 +1,17 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
-import { selectShamisenHuntTarget } from "../shared/game/characters/shamisen/hunt.js";
-import { unlockSupport } from "../shared/game/characters/haruhi/support.js";
+import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
+const { selectShamisenHuntTarget } = await import("../shared/game/characters/shamisen/hunt.js");
+const { unlockSupport } = await import("../shared/game/characters/haruhi/support.js");
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { STATUS_EFFECT_DEFS } from "../shared/game/projection/status-effect-definitions.js";
-import { serializeShipStatusEffects } from "../shared/game/projection/status-effects.js";
-import { activateKoizumiOrb, beginKoizumiOrbReturn } from "../shared/game/characters/koizumi/orb.js";
-import { applyHaruhiHeroPowerShock } from "../shared/game/characters/haruhi/hero-power.js";
-import "tsx/esm";
+const { STATUS_EFFECT_DEFS } = await import("../shared/game/projection/status-effect-definitions.js");
+const { serializeShipStatusEffects } = await import("../shared/game/projection/status-effects.js");
+const { activateKoizumiOrb, beginKoizumiOrbReturn } = await import("../shared/game/characters/koizumi/orb.js");
+const { applyHaruhiHeroPowerShock } = await import("../shared/game/characters/haruhi/hero-power.js");
 
 const { advanceStatusEffects, interpolateStatusEffects } = await import("../src/battle/status-effect-timing.js");
 const { EN_MESSAGES } = await import("../src/i18n/messages-en.js");

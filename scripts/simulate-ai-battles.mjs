@@ -1,7 +1,8 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
-import { observeEnemyEntity } from "../shared/game/ai/bridge/observation.js";
-import { unlockSupport } from "../shared/game/characters/haruhi/support.js";
 import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
+const { observeEnemyEntity } = await import("../shared/game/ai/bridge/observation.js");
+const { unlockSupport } = await import("../shared/game/characters/haruhi/support.js");
 
 const { HistoricalRuleSimulation } = await import("./core-tests/rule-simulation.mjs");
 const {

@@ -2,35 +2,37 @@ import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MatchSimulation, DEFAULT_WORLD_SIZE, TICK_DT } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchSimulation, DEFAULT_WORLD_SIZE, TICK_DT } = await import("../shared/game-core.js");
 import { GAME_VERSION } from "../shared/game-version.js";
 import { RULESET_VERSION } from "../shared/protocol/ruleset-version.js";
-import {
+const {
   BATTLE_MODE_CAPABILITIES,
   hasLivingFleetUnits,
   resolveBattleMode,
-} from "../shared/game/runtime/battle-mode.js";
-import { MatchTelemetry } from "../shared/game/runtime/match-telemetry.js";
-import {
+} = await import("../shared/game/runtime/battle-mode.js");
+const { MatchTelemetry } = await import("../shared/game/runtime/match-telemetry.js");
+const {
   defaultFfaSpawns,
   defaultLegacySpawns,
   defaultTeamSpawns,
-} from "../shared/game/runtime/match-topology.js";
-import {
+} = await import("../shared/game/runtime/match-topology.js");
+const {
   MULTI_FLEET_STATE_SCHEMA,
   OUTCOME_SHAPES,
   buildVictoryFacts,
   evaluateSideEliminationOutcome,
   participantOutcomeForSeat,
   validateModeOutcome,
-} from "../shared/game/rules/side-outcome.js";
-import { Ship } from "../shared/game/model/ship.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Wingman } from "../shared/game/model/wingman.js";
-import { convertBunnyCompanion } from "../shared/game/characters/bunny-haruhi/companion-runtime.js";
+} = await import("../shared/game/rules/side-outcome.js");
+const { Ship } = await import("../shared/game/model/ship.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Wingman } = await import("../shared/game/model/wingman.js");
+const { convertBunnyCompanion } = await import("../shared/game/characters/bunny-haruhi/companion-runtime.js");
 import { buildMultiFleetStatisticsRecord, buildServerMatchStatisticsRecord } from "../server/statistics-records.js";
 import { createStatisticsStore } from "../server/statistics-store.js";
-import { nextEntityId, __resetEntityIds } from "../shared/game/model/model-support.js";
+const { nextEntityId, __resetEntityIds } = await import("../shared/game/model/model-support.js");
 
 const SAMPLE_LOADOUTS = [
   { main: "haruhi", sub1: "yuki", sub2: "koizumi" },

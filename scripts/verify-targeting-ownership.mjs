@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { FleetPerception } from "../shared/game/systems/visibility.js";
-import { FleetFireControl } from "../shared/game/systems/targeting-system.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { FleetPerception } = await import("../shared/game/systems/visibility.js");
+const { FleetFireControl } = await import("../shared/game/systems/targeting-system.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const perception = new FleetPerception();
 const input = {

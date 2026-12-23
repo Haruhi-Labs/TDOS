@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const ship = new MatchSimulation({ seed: 84 }).teamA.ships.main;
 assert.equal(ship.applyResourcePlan, undefined, "不能用最终数值覆盖资源");

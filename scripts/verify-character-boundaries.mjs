@@ -1,6 +1,8 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
+import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 import assert from "node:assert/strict";
-import { MatchSimulation, CHARACTER_ORDER } from "../shared/game-core.js";
+const { MatchSimulation, CHARACTER_ORDER } = await import("../shared/game-core.js");
 
 // 九个角色轮换旗舰与副舰；重复消费能力不能推进计时或改写组件。
 const roster = [...new Set([...CHARACTER_ORDER, "bunny_haruhi"])];

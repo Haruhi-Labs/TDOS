@@ -1,8 +1,10 @@
-import { initializeShamisenHunt, selectShamisenHuntTarget } from "../shared/game/characters/shamisen/hunt.js";
+import "tsx/esm";
+
+const { initializeShamisenHunt, selectShamisenHuntTarget } = await import("../shared/game/characters/shamisen/hunt.js");
 import assert from "node:assert/strict";
-import { createMatchFeedback } from "../shared/game/runtime/match-feedback.js";
-import { resolveShipDestruction } from "../shared/game/characters/interactions/ship-destruction.js";
-import { MatchSimulation } from "../shared/game-core.js";
+const { createMatchFeedback } = await import("../shared/game/runtime/match-feedback.js");
+const { resolveShipDestruction } = await import("../shared/game/characters/interactions/ship-destruction.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 let now = 0;
 let ids = 0;

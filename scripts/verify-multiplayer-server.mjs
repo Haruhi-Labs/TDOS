@@ -4,8 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
 import "tsx/esm";
+
+const { defaultTeamSpawns } = await import("../shared/game/runtime/match-topology.js");
 
 const { applyStatePatch } = await import("../shared/network-patch.js");
 const { createMatchRuntime } = await import("../server/match-runtime.js");

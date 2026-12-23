@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { createActionPort } from "../shared/game/ai/bridge/action-port.js";
-import { ObservationView } from "../shared/game/ai/policy/observation-view.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { createActionPort } = await import("../shared/game/ai/bridge/action-port.js");
+const { ObservationView } = await import("../shared/game/ai/policy/observation-view.js");
 
 for (const strict of [false, true]) {
   const match = new MatchSimulation({ mode: "pvp", seed: 910, aiSeats: [] });

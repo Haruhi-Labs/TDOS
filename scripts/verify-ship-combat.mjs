@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { resolveHullDamage } from "../shared/game/systems/hull-damage.js";
-import { WeaponCycle } from "../shared/game/systems/weapon-cycle.js";
+import "tsx/esm";
+
+const { resolveHullDamage } = await import("../shared/game/systems/hull-damage.js");
+const { WeaponCycle } = await import("../shared/game/systems/weapon-cycle.js");
 
 let hp = 10, multiplier = 1;
 const order = [];

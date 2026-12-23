@@ -4,8 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
 import "tsx/esm";
+
+const { defaultFfaSpawns, defaultTeamSpawns } = await import("../shared/game/runtime/match-topology.js");
 const { createMatchRuntime } = await import("../server/match-runtime.js");
 const { beginRoomMatch } = await import("../server/room-state.js");
 const { UNCONTROLLED_ROOM_CLOSE_DELAY_MS } = await import("../server/config.js");

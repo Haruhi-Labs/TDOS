@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { compileHooks, compileBattle, composeCapabilities, projectExtensions } from "../shared/game/characters/assembly/extension-contract.js";
-import { CHARACTER_EXTENSIONS } from "../shared/game/characters/assembly/registry.js";
-import { createTeamCharacters } from "../shared/game/characters/assembly/character-team.js";
-import { createBattleCharacters } from "../shared/game/characters/assembly/character-battle.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { compileHooks, compileBattle, composeCapabilities, projectExtensions } = await import("../shared/game/characters/assembly/extension-contract.js");
+const { CHARACTER_EXTENSIONS } = await import("../shared/game/characters/assembly/registry.js");
+const { createTeamCharacters } = await import("../shared/game/characters/assembly/character-team.js");
+const { createBattleCharacters } = await import("../shared/game/characters/assembly/character-battle.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 const calls = [];
 const extra = {
   id: "验证角色",

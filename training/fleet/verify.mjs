@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { perceive, encode } from "./sensing.mjs";
-import { readFileSync } from "node:fs";
 import "tsx/esm";
+
+const { perceive, encode } = await import("./sensing.mjs");
+import { readFileSync } from "node:fs";
 
 const { MatchSimulation } = await import("../../shared/game-core.js");
 const { battle, formats, splits, pool, scenario } = await import("./arena.mjs");

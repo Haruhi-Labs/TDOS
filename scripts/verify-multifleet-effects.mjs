@@ -1,50 +1,52 @@
 import assert from "node:assert/strict";
-import {
+import "tsx/esm";
+
+const {
   DEFAULT_WORLD_SIZE,
   MatchSimulation,
   TICK_DT,
-} from "../shared/game-core.js";
-import { createSeededRng } from "../shared/game/foundation/rng.js";
-import { buildZones, clamp } from "../shared/game/foundation/math.js";
-import { CHARACTER_ASSEMBLY } from "../shared/game/characters/assembly/character-assembly.js";
-import { Team } from "../shared/game/model/team.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Wingman } from "../shared/game/model/wingman.js";
-import { Projectile } from "../shared/game/model/projectile.js";
-import { normalizeMatchTopology, defaultLegacySpawns } from "../shared/game/runtime/match-topology.js";
-import { createFleetRegistry } from "../shared/game/runtime/fleet-registry.js";
-import { createMatchFeedback } from "../shared/game/runtime/match-feedback.js";
-import { createHostileView } from "../shared/game/adapters/combat-targets.js";
-import { createTeamBeamPort } from "../shared/game/adapters/beam-port.js";
-import { createTeamSkillPort } from "../shared/game/adapters/team-skill-port.js";
-import { createProjectilePhase } from "../shared/game/characters/interactions/projectile-phase.js";
-import {
+} = await import("../shared/game-core.js");
+const { createSeededRng } = await import("../shared/game/foundation/rng.js");
+const { buildZones, clamp } = await import("../shared/game/foundation/math.js");
+const { CHARACTER_ASSEMBLY } = await import("../shared/game/characters/assembly/character-assembly.js");
+const { Team } = await import("../shared/game/model/team.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Wingman } = await import("../shared/game/model/wingman.js");
+const { Projectile } = await import("../shared/game/model/projectile.js");
+const { normalizeMatchTopology, defaultLegacySpawns } = await import("../shared/game/runtime/match-topology.js");
+const { createFleetRegistry } = await import("../shared/game/runtime/fleet-registry.js");
+const { createMatchFeedback } = await import("../shared/game/runtime/match-feedback.js");
+const { createHostileView } = await import("../shared/game/adapters/combat-targets.js");
+const { createTeamBeamPort } = await import("../shared/game/adapters/beam-port.js");
+const { createTeamSkillPort } = await import("../shared/game/adapters/team-skill-port.js");
+const { createProjectilePhase } = await import("../shared/game/characters/interactions/projectile-phase.js");
+const {
   resolveHaruhiOtherworlderContacts,
   resolveBladeQueenContacts,
-} from "../shared/game/characters/interactions/character-contacts.js";
-import { resolveShipDestruction } from "../shared/game/characters/interactions/ship-destruction.js";
-import {
+} = await import("../shared/game/characters/interactions/character-contacts.js");
+const { resolveShipDestruction } = await import("../shared/game/characters/interactions/ship-destruction.js");
+const {
   resolveKoizumiBarrierRamContacts,
   koizumiBarrierGeometry,
   koizumiBarrierProjectileImpact,
   consumeKoizumiBarrierHit,
   KOIZUMI_BARRIER_MAX_HITS,
-} from "../shared/game/characters/koizumi/barrier.js";
-import {
+} = await import("../shared/game/characters/koizumi/barrier.js");
+const {
   activateKoizumiOrb,
   resolveKoizumiOrbContacts,
   updateKoizumiImpactWaves,
   sampleKoizumiOrbMotion,
-} from "../shared/game/characters/koizumi/orb.js";
-import { createHeroPowerRuntime } from "../shared/game/characters/haruhi/hero-power-runtime.js";
-import { activateHaruhiFlagship, haruhiEsperOrb } from "../shared/game/characters/haruhi/flagship.js";
-import { createVisionWavePurgePort } from "../shared/game/characters/asakura/vision-wave-port.js";
-import { resolveVisionWavePurges } from "../shared/game/systems/vision-wave-purge.js";
-import { ensureShamisenHuntTarget } from "../shared/game/characters/shamisen/hunt.js";
-import { updateRadarPassive, serializeRadarSweep } from "../shared/game/characters/yuki/radar-port.js";
-import { BeamSystem } from "../shared/game/systems/beam-system.js";
-import { nextEntityId } from "../shared/game/model/model-support.js";
-import { setScenarioField } from "./core-tests/ship-fixture.mjs";
+} = await import("../shared/game/characters/koizumi/orb.js");
+const { createHeroPowerRuntime } = await import("../shared/game/characters/haruhi/hero-power-runtime.js");
+const { activateHaruhiFlagship, haruhiEsperOrb } = await import("../shared/game/characters/haruhi/flagship.js");
+const { createVisionWavePurgePort } = await import("../shared/game/characters/asakura/vision-wave-port.js");
+const { resolveVisionWavePurges } = await import("../shared/game/systems/vision-wave-purge.js");
+const { ensureShamisenHuntTarget } = await import("../shared/game/characters/shamisen/hunt.js");
+const { updateRadarPassive, serializeRadarSweep } = await import("../shared/game/characters/yuki/radar-port.js");
+const { BeamSystem } = await import("../shared/game/systems/beam-system.js");
+const { nextEntityId } = await import("../shared/game/model/model-support.js");
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 
 function makeFleetConfig(seat, sideId, loadout, spawn) {
   return {

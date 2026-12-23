@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { ProjectileSystem } from "../shared/game/systems/projectile-system.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Wingman } from "../shared/game/model/wingman.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { ProjectileSystem } = await import("../shared/game/systems/projectile-system.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Wingman } = await import("../shared/game/model/wingman.js");
 
 // 不使用任何角色、领域实体或模拟对象，仍可验证通用阶段的消费顺序。
 const first = { id: 1, alive: true };

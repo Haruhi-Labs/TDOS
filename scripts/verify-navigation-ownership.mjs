@@ -1,7 +1,9 @@
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
+import "tsx/esm";
+
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 import assert from "node:assert/strict";
-import { ShipNavigation } from "../shared/game/systems/ship-navigation.js";
-import { createShipNavigationPort } from "../shared/game/adapters/navigation-port.js";
+const { ShipNavigation } = await import("../shared/game/systems/ship-navigation.js");
+const { createShipNavigationPort } = await import("../shared/game/adapters/navigation-port.js");
 
 const match = new ScenarioSimulation({ seed: 61 });
 const ship = match.teamA.ships.main;

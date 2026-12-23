@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { SimulationTime } from "../shared/game/runtime/simulation-time.js";
-import { ScenarioSimulation, sampleScenarioTime } from "./core-tests/scenario-simulation.mjs";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { SimulationTime } = await import("../shared/game/runtime/simulation-time.js");
+const { ScenarioSimulation, sampleScenarioTime } = await import("./core-tests/scenario-simulation.mjs");
 
 const time = new SimulationTime();
 const initial = time.frame;

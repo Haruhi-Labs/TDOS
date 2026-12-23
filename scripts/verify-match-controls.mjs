@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { MatchSimulation, TICK_DT } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { MatchSimulation, TICK_DT } = await import("../shared/game-core.js");
 
 const match = new MatchSimulation({ seed: 19 });
 const combatBefore = match.combatEnabled;

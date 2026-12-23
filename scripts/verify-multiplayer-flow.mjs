@@ -8,9 +8,10 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import WebSocket from "ws";
-import { evaluateSideEliminationOutcome } from "../shared/game/rules/side-outcome.js";
-import { defaultFfaSpawns, defaultTeamSpawns } from "../shared/game/runtime/match-topology.js";
 import "tsx/esm";
+
+const { evaluateSideEliminationOutcome } = await import("../shared/game/rules/side-outcome.js");
+const { defaultFfaSpawns, defaultTeamSpawns } = await import("../shared/game/runtime/match-topology.js");
 const { applyStatePatch } = await import("../shared/network-patch.js");
 
 const { DEFAULT_WORLD_SIZE, MatchSimulation } = await import("../shared/game-core.js");

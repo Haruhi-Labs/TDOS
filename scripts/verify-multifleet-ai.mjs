@@ -1,61 +1,63 @@
-import { RuleSimulation } from "./core-tests/rule-simulation.mjs";
+import "tsx/esm";
+
+const { RuleSimulation } = await import("./core-tests/rule-simulation.mjs");
 import assert from "node:assert/strict";
-import {
+const {
   DEFAULT_WORLD_SIZE,
   TICK_DT,
   throttleForGear,
   __resetEntityIds,
-} from "../shared/game-core.js";
-import { createSeededRng } from "../shared/game/foundation/rng.js";
-import { buildZones, clamp } from "../shared/game/foundation/math.js";
-import { CHARACTER_ASSEMBLY } from "../shared/game/characters/assembly/character-assembly.js";
-import { Team } from "../shared/game/model/team.js";
-import { Scout } from "../shared/game/model/scout.js";
-import { Projectile } from "../shared/game/model/projectile.js";
-import { ProjectileSystem } from "../shared/game/systems/projectile-system.js";
-import {
+} = await import("../shared/game-core.js");
+const { createSeededRng } = await import("../shared/game/foundation/rng.js");
+const { buildZones, clamp } = await import("../shared/game/foundation/math.js");
+const { CHARACTER_ASSEMBLY } = await import("../shared/game/characters/assembly/character-assembly.js");
+const { Team } = await import("../shared/game/model/team.js");
+const { Scout } = await import("../shared/game/model/scout.js");
+const { Projectile } = await import("../shared/game/model/projectile.js");
+const { ProjectileSystem } = await import("../shared/game/systems/projectile-system.js");
+const {
   normalizeAiSeats,
   isSupportedAiTopology,
   assertSupportedAiSeatsForTopology,
-} from "../shared/game/model/model-support.js";
-import {
+} = await import("../shared/game/model/model-support.js");
+const {
   defaultFfaSpawns,
   defaultTeamSpawns,
   normalizeMatchTopology,
-} from "../shared/game/runtime/match-topology.js";
-import {
+} = await import("../shared/game/runtime/match-topology.js");
+const {
   createFleetRegistry,
   createSeatAiRngMap,
-} from "../shared/game/runtime/fleet-registry.js";
-import { createHostileView } from "../shared/game/adapters/combat-targets.js";
-import { BATTLE_MODE_CAPABILITIES, resolveBattleMode } from "../shared/game/runtime/battle-mode.js";
+} = await import("../shared/game/runtime/fleet-registry.js");
+const { createHostileView } = await import("../shared/game/adapters/combat-targets.js");
+const { BATTLE_MODE_CAPABILITIES, resolveBattleMode } = await import("../shared/game/runtime/battle-mode.js");
 import { ROOM_FORMATS } from "../shared/protocol/room-formats.js";
-import { isNonContactPrior } from "../shared/game/ai/policy/algorithms/evaluation.js";
-import { buildShamisenHuntTactics } from "../shared/game/ai/policy/tactics/shamisen-hunt.js";
-import {
+const { isNonContactPrior } = await import("../shared/game/ai/policy/algorithms/evaluation.js");
+const { buildShamisenHuntTactics } = await import("../shared/game/ai/policy/tactics/shamisen-hunt.js");
+const {
   OBSERVATION_SCHEMA,
   MULTI_FLEET_OBSERVATION_SCHEMA,
   buildObservation,
   buildMultiFleetObservation,
   observeEnemySpawn,
   observeEnemySpawns,
-} from "../shared/game/ai/bridge/observation.js";
-import { createActionPort } from "../shared/game/ai/bridge/action-port.js";
-import { createAiRunner } from "../shared/game/ai/bridge/runner.js";
-import { aiActions } from "../shared/game/ai/actions.js";
-import {
+} = await import("../shared/game/ai/bridge/observation.js");
+const { createActionPort } = await import("../shared/game/ai/bridge/action-port.js");
+const { createAiRunner } = await import("../shared/game/ai/bridge/runner.js");
+const { aiActions } = await import("../shared/game/ai/actions.js");
+const {
   resolveAiParams,
   validateAiParamsForSeats,
   resolveSeatAiParams,
-} from "../shared/game/ai/params/index.js";
-import { ObservationView } from "../shared/game/ai/policy/observation-view.js";
-import {
+} = await import("../shared/game/ai/params/index.js");
+const { ObservationView } = await import("../shared/game/ai/policy/observation-view.js");
+const {
   createPolicyProgram,
   POLICY_PROGRAM_EFFECTS,
-} from "../shared/game/ai/policy/policy-program.js";
-import { updateRadarPassive } from "../shared/game/characters/yuki/radar-port.js";
-import { ensureShamisenHuntTarget } from "../shared/game/characters/shamisen/hunt.js";
-import { setScenarioField } from "./core-tests/ship-fixture.mjs";
+} = await import("../shared/game/ai/policy/policy-program.js");
+const { updateRadarPassive } = await import("../shared/game/characters/yuki/radar-port.js");
+const { ensureShamisenHuntTarget } = await import("../shared/game/characters/shamisen/hunt.js");
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 
 function makeFleetConfig(seat, sideId, loadout, spawn) {
   return {

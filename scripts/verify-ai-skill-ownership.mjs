@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { SkillDecisionCycle } from "../shared/game/ai/policy/state/skill-decision-cycle.js";
-import { resolveAiParams } from "../shared/game/ai/params/index.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { SkillDecisionCycle } = await import("../shared/game/ai/policy/state/skill-decision-cycle.js");
+const { resolveAiParams } = await import("../shared/game/ai/params/index.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const params = resolveAiParams();
 const cycle = new SkillDecisionCycle({ flagship: 0, sub1: 0, sub2: 0, now: 0 });

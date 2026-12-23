@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import { MatchSimulation, DEFAULT_WORLD_SIZE, DEFAULT_TEAM_LOADOUT, DEFAULT_AI_LOADOUT } from "../shared/game-core.js";
-import { resolveBattleMode } from "../shared/game/runtime/battle-mode.js";
-import {
+import "tsx/esm";
+
+const { MatchSimulation, DEFAULT_WORLD_SIZE, DEFAULT_TEAM_LOADOUT, DEFAULT_AI_LOADOUT } = await import("../shared/game-core.js");
+const { resolveBattleMode } = await import("../shared/game/runtime/battle-mode.js");
+const {
   TEAM_COLORS,
   TEAM_PROJECTILE_COLORS,
   FLEET_PRESENTATION_PALETTE,
   normalizeAiSeats,
   nextEntityId,
   __resetEntityIds,
-} from "../shared/game/model/model-support.js";
-import { normalizeMatchTopology, defaultLegacySpawns } from "../shared/game/runtime/match-topology.js";
-import { createTeamRelations } from "../shared/game/rules/team-relations.js";
+} = await import("../shared/game/model/model-support.js");
+const { normalizeMatchTopology, defaultLegacySpawns } = await import("../shared/game/runtime/match-topology.js");
+const { createTeamRelations } = await import("../shared/game/rules/team-relations.js");
 
 function sampleLoadout(index = 0) {
   const presets = [

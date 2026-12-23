@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { MatchSimulation } from "../shared/game-core.js";
-import { sampleAttributeFacts, sampleControlFacts, sampleImmunityFacts, sampleDamageFacts } from "../shared/game/characters/abilities/attribute-facts.js";
-import { evaluateAttribute, evaluateControl, evaluateDamageTaken } from "../shared/game/characters/abilities/attribute-evaluation.js";
-import { compileTimedAttributes } from "../shared/game/characters/assembly/extension-contract.js";
-import { CHARACTER_EXTENSIONS } from "../shared/game/characters/assembly/registry.js";
+import "tsx/esm";
+
+const { MatchSimulation } = await import("../shared/game-core.js");
+const { sampleAttributeFacts, sampleControlFacts, sampleImmunityFacts, sampleDamageFacts } = await import("../shared/game/characters/abilities/attribute-facts.js");
+const { evaluateAttribute, evaluateControl, evaluateDamageTaken } = await import("../shared/game/characters/abilities/attribute-evaluation.js");
+const { compileTimedAttributes } = await import("../shared/game/characters/assembly/extension-contract.js");
+const { CHARACTER_EXTENSIONS } = await import("../shared/game/characters/assembly/registry.js");
 
 const timedAttributes = compileTimedAttributes(CHARACTER_EXTENSIONS);
 

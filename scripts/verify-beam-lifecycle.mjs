@@ -1,7 +1,9 @@
-import { setScenarioField } from './core-tests/ship-fixture.mjs';
+import "tsx/esm";
+
+const { setScenarioField } = await import("./core-tests/ship-fixture.mjs");
 import assert from "node:assert/strict";
-import { BeamSystem } from "../shared/game/systems/beam-system.js";
-import { MatchSimulation } from "../shared/game-core.js";
+const { BeamSystem } = await import("../shared/game/systems/beam-system.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const caster = { key: "来源", alive: true, attached: false, controlLocked: false, x: 10, y: 20 };
 const calls = [];

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { resolveBattleMode } from "../shared/game/runtime/battle-mode.js";
-import { MatchSimulation } from "../shared/game-core.js";
+import "tsx/esm";
+
+const { resolveBattleMode } = await import("../shared/game/runtime/battle-mode.js");
+const { MatchSimulation } = await import("../shared/game-core.js");
 
 const standard = resolveBattleMode();
 assert.deepEqual(standard.aiSeats, []);
