@@ -4,7 +4,7 @@
 
 ## 指定阵容AI与公开入口
 
-`shared/game/ai/policy/tactics/bunny-stage.js` 只被 AI 策略调用，输入的本舰状态来自观测。`shouldTransformBunny(ship,estimate,context)` 先使用既有领域资格校验；输入为本舰权威状态、已有可见/记忆接触及可为空的战术上下文。首次攻击形态支付后保留20%生命余量，健康时推进首次激奏；击杀窗口保留攻击形态，短距离且低血/低能量时才争取短暂免伤，健康且阿虚仍在己方时保留激奏。它不抽随机数、不写状态，施放仍经 `Team.castSubSkill`。变身决策不读取广播范围：knows 仅广播来源自身、bless 广播己方全部玩家舰位，这一差别只通过规则层的可见性结算影响双方 AI 的观测。
+`shared/game/ai/policy/tactics/bunny-stage.ts` 只被 AI 策略调用，输入的本舰状态来自观测。`shouldTransformBunny(ship,estimate,context)` 先使用既有领域资格校验；输入为本舰权威状态、已有可见/记忆接触及可为空的战术上下文。首次攻击形态支付后保留20%生命余量，健康时推进首次激奏；击杀窗口保留攻击形态，短距离且低血/低能量时才争取短暂免伤，健康且阿虚仍在己方时保留激奏。它不抽随机数、不写状态，施放仍经 `Team.castSubSkill`。变身决策不读取广播范围：knows 仅广播来源自身、bless 广播己方全部玩家舰位，这一差别只通过规则层的可见性结算影响双方 AI 的观测。
 
 `bunnyStageRoute(ship,target,estimate,now)` 只在含新角色的对局中修正既有导航目标。可见接触快照按需追加 `bunnyStageRadius` 与 `bunnyStagePhase`，雷达不产生这两个字段；超过3秒的记忆不用于精确舞台走位。己方舞台只在敌人接近时迎击，可见敌人入迷后拉开；敌方舞台优先绕开，健康且已接近入迷的舰船可继续停留。最终仍走地图约束、原航线和权威锁档。
 
@@ -14,7 +14,7 @@
 
 ## 共享视图与前端合同
 
-`characters/bunny-haruhi/view-params.js` 从冻结配置和支援常量派生文案数值；`src/battle/bunny-haruhi-view.ts` 提供三个模式共用的技能展示元数据、原因和舰况。选角简介保持简短，完整规则与倍率放入可滚动技能详情。单人、联机及观战终局也通过统一素材地址复用原皮春日，身份仍为 `bunny_haruhi`。
+`characters/bunny-haruhi/view-params.ts` 从冻结配置和支援常量派生文案数值；`src/battle/bunny-haruhi-view.ts` 提供三个模式共用的技能展示元数据、原因和舰况。选角简介保持简短，完整规则与倍率放入可滚动技能详情。单人、联机及观战终局也通过统一素材地址复用原皮春日，身份仍为 `bunny_haruhi`。
 
 `serializeBunnyShip()` 在既有可选 `bunnyHaruhi` 内追加以下只读字段：
 
@@ -44,13 +44,13 @@
 
 | 文件                                        | 职责                                                                         |
 | ------------------------------------------- | ---------------------------------------------------------------------------- |
-| `shared/game/characters/bunny-haruhi/config.js`        | 深冻结的独立基础值、技能ID、三项支援池、形态/舞台枚举、所有新倍率和时长      |
-| `shared/game/characters/bunny-haruhi/rules.js`               | 状态工厂、成功施放序列、资源方案、舞台状态转换、纯属性查询、持续区间计算     |
-| `shared/game/characters/bunny-haruhi/companion-rules.js`     | 伴随舰基础值派生、独立状态、可靠技能周期、策反/归还/退场意图及接收者生命周期 |
-| `shared/game/characters/haruhi/support.js`             | 共用支援状态、有限池抽取、旧节拍调度、光球几何与碰撞冷却                     |
-| `shared/game/characters/bunny-haruhi/support.js`       | 显式副舰来源、三项池以及新来源封印/恢复策略                                  |
-| `shared/game/characters/bunny-haruhi/form-port.js`       | 内部构造定义、施放提交、舞台采样、持续资源、广播、来源清理及白名单摘要       |
-| `shared/game/characters/bunny-haruhi/companion-runtime.js`    | 注入实体工厂、跟随、死亡清理、自动技能、临时换队、母舰形态查询及公开摘要     |
+| `shared/game/characters/bunny-haruhi/config.ts`        | 深冻结的独立基础值、技能ID、三项支援池、形态/舞台枚举、所有新倍率和时长      |
+| `shared/game/characters/bunny-haruhi/rules.ts`               | 状态工厂、成功施放序列、资源方案、舞台状态转换、纯属性查询、持续区间计算     |
+| `shared/game/characters/bunny-haruhi/companion-rules.ts`     | 伴随舰基础值派生、独立状态、可靠技能周期、策反/归还/退场意图及接收者生命周期 |
+| `shared/game/characters/haruhi/support.ts`             | 共用支援状态、有限池抽取、旧节拍调度、光球几何与碰撞冷却                     |
+| `shared/game/characters/bunny-haruhi/support.ts`       | 显式副舰来源、三项池以及新来源封印/恢复策略                                  |
+| `shared/game/characters/bunny-haruhi/form-port.ts`       | 内部构造定义、施放提交、舞台采样、持续资源、广播、来源清理及白名单摘要       |
+| `shared/game/characters/bunny-haruhi/companion-runtime.ts`    | 注入实体工厂、跟随、死亡清理、自动技能、临时换队、母舰形态查询及公开摘要     |
 | `scripts/core-tests/bunny-haruhi-suite.mjs` | 上述规则的边界测试，默认随 `test:core` 执行                                  |
 
 纯规则依赖仅为配置、共用支援及已有推进/数学叶模块。运行时适配层可读取角色目录、调用注入的Ship工厂，但不反向导入战斗入口、服务端或显示模块，不新增依赖包。配置完全独立于普通春日，不能通过修改旧角色对象构造变体。普通春日和兔女郎的状态工厂调用同一个 `createSupportState`，各自持有独立容器。
@@ -143,7 +143,7 @@ bless要求 `hp > maxHp*0.15`，直接扣除最大生命15%，能量补至至少
 
 ## 支援有限抽取合同
 
-`characters/haruhi/flagship.js` 保留全部24个旧导出、普通春日旗舰身份判断、主动增益、吸弹线段算法及原快照结构。仅把状态工厂、池抽取、定时调度、环绕几何和异世界人冷却委托给 `characters/haruhi/support.js`。旧 `hasHaruhiSupport` 不识别兔女郎，不替换 `team.haruhiFlagship`，不改旧碰撞/屏障调用方。
+`characters/haruhi/flagship.ts` 保留全部24个旧导出、普通春日旗舰身份判断、主动增益、吸弹线段算法及原快照结构。仅把状态工厂、池抽取、定时调度、环绕几何和异世界人冷却委托给 `characters/haruhi/support.ts`。旧 `hasHaruhiSupport` 不识别兔女郎，不替换 `team.haruhiFlagship`，不改旧碰撞/屏障调用方。
 
 | 接口                                                                              | 输入、更新与边界                                                                                                            |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |

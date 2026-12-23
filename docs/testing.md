@@ -6,7 +6,7 @@
 
 | 命令 | 覆盖 | 不代表什么 |
 | --- | --- | --- |
-| `npm run typecheck` | 浏览器与 Node 项目的严格 TS 检查，共享模块按两种环境检查，不生成 JS | 旧 JS 尚未全量检查，不代替外部输入校验 |
+| `npm run typecheck` | [浏览器、Node 和脚本三套工程](development.md#typescript-与脚本入口)的严格 TS 检查，不生成 JS | 不覆盖所有 JS 脚本，不代替运行时输入校验或构建 |
 | `npm run test:typescript` | 错误类型反例、混合依赖图、索引、循环、反向依赖和重复绘制的隔离夹具 | 不启动浏览器，不等于业务回归 |
 | `npm run test:typescript:runtime` | Node 子进程与回环 Vite 服务在 Chromium 中加载 JS/TS、动态导入、热更新和生产预览；编译合成对局的真实投影样本 | 不证明仅装生产依赖的服务端可运行 |
 | `npm run test:node:package -- <通道>` | 解包本机候选，验证静态深链与脚本、仅生产依赖的联机握手、游客建房和首帧 | 依赖已构建的本地发布包，不上传或部署 |
@@ -18,18 +18,32 @@
 | `npm run test:ai:fleet` | 内存核对极限档的强化学习权重、同阵容血量与伤害、开关、教程隔离和七种赛制前 24 秒的决策帧，随逻辑回归执行 | 不证明长期胜率或跨设备一致性 |
 | `npm run test:ai:simulation` | 18 局固定种子的历史规则 AI 对抗回归 | 不证明所有阵容平衡 |
 | `npm run test:ai:multifleet` | 2v2、3v3、3～6 席混战的混合/全 AI 历史规则固定种子自然终局与逐帧确定性仿真 | 不代表房间控制协议或浏览器交互验收 |
-| `npm run test:all` | 以上各层的完整回归 | 不包含生产构建、独立容量压测或人工验收 |
+| `npm run test:all` | 静态检查、逻辑回归、两项 AI 模拟、浏览器和集成测试，按顺序执行，失败即停 | 不含 `typecheck`、TS 专项、选舰专项、迁移对照、构建、制品回环或容量压测 |
 | `npm run build` | 模块/表现守卫与 Vite 生产构建 | 不替代行为测试或浏览器验收 |
+| `npm run build:node` | 编译服务端和共享模块，准备独立 Node 运行目录 | 不含前端资源，不验证仅生产依赖的启动路径 |
 
 既有细分命令保留。`test:ui:cooldown`、`test:ui:koizumi` 和 `test:mobile:scout` 实际是 Node 逻辑/绘制调用检查，归入 `test:logic`，不能因名称含 UI/mobile 就算浏览器或真机证据。
 
-**CI 执行范围：** 目标为 `dev` 的 PR 执行静态检查、完整逻辑回归、回环联机协议检查，以及正式和测试基路径的构建。AI 对抗、浏览器安装与整套浏览器测试在 `dev/main` 推送、目标为 `main` 的 PR，以及手动触发工作流时执行。各项测试沿用相同断言；完整回归通过后，`dev` 推送才进入测试服部署步骤。手动校验只运行检查与构建。
+## CI 执行范围
+
+| 触发条件 | 通过前序检查后执行的任务 | 部署 |
+| --- | --- | --- |
+| [项目校验](../.github/workflows/ci.yml)：目标为 `dev` 的 PR | Node 22：`typecheck`、`check:static`、`test:logic`、`test:integration`、双基路径构建。CI 不安装浏览器，界面改动由开发者补跑对应专项 | 不部署 |
+| 项目校验：目标为 `main` 的 PR、推送到 `dev` 或 `main`、手动校验 | Node 22：`typecheck`、`test:all`、双基路径构建；目标为 `main` 的 PR 还校验晋级来源 | 仅推送到 `dev` 且仍为最新提交时部署测试服 |
+| [迁移校验](../.github/workflows/typescript-migration.yml)：目标为 `migration/typescript` 的 PR、推送到该分支、手动校验 | Node 20.19.0 和 22：`typecheck`、`test:typescript`、`test:typescript:runtime`。Node 22 另跑下述回归和制品检查 | 不部署 |
+| [正式发布](../.github/workflows/production.yml)：手动指定已审批的 `main` 提交 | Node 22：核对 SHA、发布类型和晋级清单，执行 `typecheck`、`test:all`、正式通道打包 | 按[发布流程](operations.md)部署审批范围 |
+
+双基路径分别为 `VITE_BASE=/` 配合 `VITE_DEPLOY_CHANNEL=production` 和 `VITE_BASE=/test-game/` 配合 `VITE_DEPLOY_CHANNEL=staging`。两次构建共用 `dist/`，需要留证时先保存第一份产物。
+
+迁移校验的 Node 22 作业对 PR 执行 `check:static`、`test:logic`、`test:integration`、`test:ui:command`，对推送和手动触发执行 `test:all`。两条路径都另跑 `test:ui:selection`，再按正式、测试两个通道逐一[打包并回环验证](#测试环境与运行边界)。
+
+## 专项覆盖
 
 `test:core:bunny-haruhi` 验证兔女郎春日配置、独立注册与状态、形态序列、倍率、资源边界、舞台和伴随舰生命周期，默认随 `test:core` 执行。全部采用内存夹具，不连接服务或读写身份/统计存储；单独通过不代表界面及多端验收。调用合同见[兔女郎春日规则](bunny-haruhi-rules.md)。
 
 `test:core:rng` 验证对局随机源：种子序列、子流独立、环境模式随全局随机源替换即时生效，以及带种子的对局不依赖全局状态即可逐帧复现。`test:core:ai-observation` 验证 AI 观测层：观测可 JSON 往返、视野外敌舰的实体与坐标不进入观测、雷达接触保留带误差的位置、猎杀标记只暴露编号与位置、越过迷雾的读取只有 `privileged` 中的四项，以及 AI 门面在外部调用时刷新观测。`test:core:ai-actions` 验证 AI 动作层：扩展侦察动作不能通过对局动作协议校验、端口在动作提交后重建观测、标准执行链下禁控期间的换挡被拒绝并计数、旧路径仅供对照。`test:core:ai-params` 验证 AI 参数层：参数是可 JSON 往返的纯数据且解析结果深冻结、四档难度的覆盖层与让分表、`legacy` 预设、未知键与类型不符的覆盖被拒绝、让分由对局写入舰队，以及每个参数分节各改一项后带种子的对局结果确实改变。`test:core:ai-policy` 验证 AI 策略层：每个角色都有档案、档案里的施放条件与瞄准可以只用纯数据夹具测试、规则策略不经对外门面也能凭端口独立运行且不持有对局或舰队对象。五者都使用内存模拟，默认随 `test:core` 执行。
 
-`test:core:haruhi-support` 单独验证支援抽取及调度的随机次序、消费次数、旧状态结构、副舰来源隔离和封印恢复，不启动外部服务，默认随 `test:core` 执行。`test:api` 同时锁定 `haruhi-flagship.js` 的全部旧导出；副舰适配通过不等于新来源已接入实际战斗。
+`test:core:haruhi-support` 单独验证支援抽取及调度的随机次序、消费次数、旧状态结构、副舰来源隔离和封印恢复，不启动外部服务，默认随 `test:core` 执行。`test:api` 同时锁定 [春日旗舰模块](../shared/game/characters/haruhi/flagship.ts) 的全部旧导出；副舰适配通过不等于新来源已接入实际战斗。
 
 `test:core:bunny-haruhi-integration` 验证正常阵容入口、舞台和变身的实际接入：资源支付/持续积分、广播、入场禁控与移动后开火顺序、驱散、锁档、支援来源、破盾共用冷却、白名单快照及伪造动作拒绝。330tick新角色场景同时比较直接输入与服务端队列，并验证每帧快照差量往返。全部采用内存模拟，不启动服务；默认随 `test:core` 执行。阿虚实体由下述专项验证，前端展示另行验收。
 
@@ -55,9 +69,7 @@
 
 `test:ui:status` 是角色卡状态专项：Node 验证完整目录、权威寿命、净化/涤除、续期、叠层、死亡及显示不写回；Chromium 用权威模拟快照验证桌面对战/观战一致、绿红边框、时间环、禁用选舰仍可查看效果、悬停/键盘/点击、移动端隐藏、六种视口的空栏与状态变化布局稳定及卸载。自建回环前端，身份与统计使用夹具，可设置 `STATUS_EFFECT_SCREENSHOT_DIR` 保存画面。真实单人技能由 `test:ui:command` 补充，本地 WebSocket 收发由 `test:ui:spectator` 补充；不代表物理设备或远程网络验收。
 
-`test:all` 按静态、逻辑、AI 模拟、浏览器、网络集成顺序执行，首个失败即停止。后续未执行项目应明确标注；修复后先重跑失败及受影响检查，发布前补齐完整候选结果。
-
-**迁移分支**：`migration/typescript` 的 PR 与推送由独立的 [迁移校验](../.github/workflows/typescript-migration.yml) 处理，只做检查，不部署。Node 20.19.0 和 22 都运行类型与混编专项；Node 22 另跑 PR 定向回归或集成分支完整回归、选舰专项与双基路径构建。常规和正式发布工作流在安装依赖后也会做类型检查。`test:all` 不包含新增的类型和混编专项。
+整套回归遇错即停。后续未执行项目应明确标注；修复后先重跑失败及受影响检查，发布前补齐完整候选结果。
 
 ## 按改动选择
 
@@ -68,7 +80,7 @@
 | 纯开发文档 | `git diff --check`，核对本地链接、路径、npm 命令 | 不要求游戏构建或浏览器；修改测试编排需展开核对成员并实际运行 |
 | 提交规范或 CI 门禁 | `test:commits`、`check:commits -- --range <基线> HEAD`；工作流改动检查 YAML/Actions 语法 | 验证拒绝不合规标题、中间提交及合并消息；格式校验不能证明工作项划分正确 |
 | 模块拆分、导入或稳定导出 | `check:static`、`test:api`、受影响模块测试、构建 | 跨页面生命周期改动检查挂载与卸载 |
-| TS 工具链或首个混编入口 | `typecheck`、`test:typescript`、`test:typescript:runtime`，再跑模块检查和对应业务回归 | 先安装 Playwright Chromium。临时夹具位于仓库根目录，结束后自动清理；不连接已有服务 |
+| TS 工具链或源码与脚本加载入口 | `typecheck`、`test:typescript`、`test:typescript:runtime`，再跑模块检查和对应业务回归 | 先安装 Playwright Chromium。临时夹具位于仓库根目录，结束后自动清理；不连接已有服务 |
 | 规则、角色数值、AI、教程 | 对应 `test:core:rules` / `test:core:ai` / `test:core:tutorial`；权威行为加 `test:authority`、`test:ruleset`，AI 加 `test:ai:simulation`；构建 | 规则语义变化更新版本；检查受影响技能和模式，模拟统计不替代平衡判断 |
 | 动作、固定时钟、服务端执行链 | `test:actions`、`test:authority`、`test:server:runtime`，协议变化加 `test:ruleset`、`test:network:guards`；构建 | 真实多客户端输入、倒计时、结算及退出 |
 | 快照、房间、网络协议 | `test:network`、`test:online:components`、`test:server:rooms`、`test:server:runtime`、`test:network:guards`；构建 | 断连、观战、乱序/恢复；容量参数变化另做隔离压测 |
@@ -79,13 +91,13 @@
 | 身份链路 | `test:identity`、`test:ui:identity`，服务端接入变化加 `test:network:guards`；构建 | 修改 SSO 流程时使用隔离身份环境走真实登录及游客降级 |
 | 统计采集、存储或榜单 | `test:statistics`、`test:network:guards`，页面变化加 `test:ui:statistics`；构建 | 去重、跨版本隔离、热更新同桶、旧记录恢复、公开字段及一次性上报 |
 | 发布流程与版本 | `test:release`、`test:changelog`；涉及测试隔离加 `test:ui:staging`、`test:online:components` | 检查择取来源、额外改动拒绝、发版/热更新差异；CI 与服务器配置需另行实际验证 |
-| 发布候选 | `test:all`、目标基路径构建、受影响页面回归 | [运维门禁](operations.md)及上线后实测 |
+| 发布候选 | `typecheck`、`test:all`、目标基路径构建、受影响页面回归 | [运维门禁](operations.md)及上线后实测 |
 
 表中缩写均使用 `npm run <命令>`。日常通过针对性验证即可交付；共享入口大改、影响范围无法可靠界定时扩大到 `test:all`。
 
 ## 测试环境与运行边界
 
-制品专项在干净检出依次执行 `node scripts/release/package.mjs production`、`npm run test:node:package -- production`，再将两条命令的通道换为 `staging`。打包会重建 `dist/` 和 `release.tgz`；测试在系统临时目录执行 `npm ci --omit=dev`（缓存缺失时需联网），清空加载器环境，以动态端口、回环监听和独立统计目录启动原始入口。`/test-game/` 校验按反代剥离前缀后的静态路径请求。同端口再启动一份隔离进程，确认绑定失败且没有就绪日志。只检查本地已知来源的制品。
+制品专项要求工作区干净且已提交，构建机先执行 `npm ci` 安装开发依赖。依次执行 `node scripts/release/package.mjs production`、`npm run test:node:package -- production`，再将两条命令的通道换为 `staging`。打包会重建 `dist/` 和 `release.tgz`；测试在系统临时目录执行 `npm ci --omit=dev`（缓存缺失时需联网），清空加载器环境，以动态端口、回环监听和独立统计目录启动原始入口。`/test-game/` 校验按反代剥离前缀后的静态路径请求。同端口再启动一份隔离进程，确认绑定失败且没有就绪日志。只检查本地已知来源的制品。
 
 `test:ui:bunny-haruhi` 随浏览器层执行，验证权威摘要、差量与插值、三语单人/联机/观战HUD、桌面/窄屏锁档与舰况、附着、免伤到期、阿虚死亡、终局、原皮占位、迷雾、主图/小地图几何、WebGL2/WebGL1/Canvas2D及 `/game/` 素材缓存；验证404不逐帧重试及预热后提交/字形缓存稳定。自建回环Vite，API与WebSocket均由本地夹具接管，不访问现有游戏/身份/统计服务。设置 `BUNNY_VIEW_SCREENSHOT_DIR` 可保存截图和 `render-stats.json`。
 

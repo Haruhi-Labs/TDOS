@@ -1,6 +1,6 @@
 # 游戏模块架构图与状态所有权
 
-行为基线：`9139545`；边界与路径更新于 2026-10-22，与本文件同提交的源码对应。原始问题及探针保留在 Git 提交 `c30d1a2`；本图展示落实后的结构，实施和验收见 [重构记录](architecture-refactor.md)。
+行为基线：`9139545`。原始问题及探针保留在 Git 提交 `c30d1a2`；本图使用当前 TypeScript 源码路径，实施和验收见[重构记录](architecture-refactor.md)。
 
 这份地图包含一张开发总览和十张详细视图。图中的箭头按标签表示调用、数据流或状态持有，不等同于 import；模块名省略共同目录时在图前注明。`F1`～`F6` 对应后面的完成对照。目录选择与任务定位见 [战斗代码导航](../shared/game/README.md)，静态模块全量索引见 [模块索引](architecture-module-index.md)。
 
@@ -13,9 +13,9 @@
 ```mermaid
 flowchart TB
   ENTRY["页面 / Room / 输入队列<br/>入口与生命周期"]
-  MODE["runtime/battle-mode.js<br/>默认配置、初始化、纯胜负求值"]
+  MODE["runtime/battle-mode.ts<br/>默认配置、初始化、纯胜负求值"]
   RUNTIME["MatchSimulation / BattleRuntime<br/>权威时间、固定帧序、终局提交"]
-  CHARACTER["characters/角色/extension.js<br/>主动技能、生命周期、定时倍率与投影声明"]
+  CHARACTER["characters/角色/extension.ts<br/>主动技能、生命周期、定时倍率与投影声明"]
   OWNER["Ship / Team / systems / 角色运行时<br/>各自持有状态，只通过领域操作提交"]
   FACTS["characters/abilities / rules<br/>明确事实、纯求值、固定计算顺序"]
   VIEW["projection / AI observation<br/>只读数据与可见性边界"]
@@ -53,9 +53,9 @@ flowchart TB
     solo["src/solo.ts<br/>单人页面编排"]
     online["src/online.ts<br/>玩家与观战页面编排"]
     input["battle/input.ts / scout-joystick.ts<br/>ship-selection.ts / throttle.ts"]
-    actions["shared/protocol/match-actions.js<br/>标准动作数据"]
-    local["battle/action-transport.js<br/>createLocalBattleActionTransport"]
-    remote["battle/action-transport.js<br/>createRemoteBattleActionTransport"]
+    actions["shared/protocol/match-actions.ts<br/>标准动作数据"]
+    local["battle/action-transport.ts<br/>createLocalBattleActionTransport"]
+    remote["battle/action-transport.ts<br/>createRemoteBattleActionTransport"]
     session["solo/session.ts<br/>私有模拟、时钟、前后权威帧"]
     transport["online/snapshot-transport.ts<br/>差量基线、收包历史、时钟偏移"]
     sync["online/state-sync.ts<br/>online/throttle-command-state.ts"]
@@ -63,9 +63,9 @@ flowchart TB
   subgraph authority[同一套权威规则，两个运行位置]
     localMatch["浏览器 MatchSimulation"]
     serverMatch["服务端 MatchSimulation"]
-    core["shared/game-core.js<br/>兼容导出，不承载规则实现"]
-    clock["shared/game/runtime/fixed-step-clock.js<br/>固定 30Hz 步进"]
-    dispatch["shared/game/runtime/action-dispatcher.js<br/>动作与领域资格校验"]
+    core["shared/game-core.ts<br/>兼容导出，不承载规则实现"]
+    clock["shared/game/runtime/fixed-step-clock.ts<br/>固定 30Hz 步进"]
+    dispatch["shared/game/runtime/action-dispatcher.ts<br/>动作与领域资格校验"]
   end
   subgraph server[回环或远程服务]
     ws["server/server-main.ts / protocol.ts<br/>连接、握手、消息分发"]
@@ -120,26 +120,26 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  S["model/ship.js · Ship<br/>实体身份、生命周期、领域操作"]
+  S["model/ship.ts · Ship<br/>实体身份、生命周期、领域操作"]
   subgraph owned[真正独立的私有组件]
-    N["systems/ship-navigation.js<br/>ShipNavigation<br/>目标、航线、击退、路径推进"]
-    W["systems/weapon-cycle.js<br/>WeaponCycle<br/>射击冷却、瞄准、开火周期"]
-    ST["systems/ship-status.js<br/>ShipStatus<br/>定时效果、生效帧、下发充能"]
+    N["systems/ship-navigation.ts<br/>ShipNavigation<br/>目标、航线、击退、路径推进"]
+    W["systems/weapon-cycle.ts<br/>WeaponCycle<br/>射击冷却、瞄准、开火周期"]
+    ST["systems/ship-status.ts<br/>ShipStatus<br/>定时效果、生效帧、下发充能"]
   end
   subgraph ports[受限能力适配]
-    NP["adapters/navigation-port.js<br/>只读运动参数与飞行提交操作"]
-    CP["adapters/ship-combat-port.js<br/>武器端口与承伤端口"]
-    COL["adapters/collision-port.js<br/>实时只读几何与位移操作"]
+    NP["adapters/navigation-port.ts<br/>只读运动参数与飞行提交操作"]
+    CP["adapters/ship-combat-port.ts<br/>武器端口与承伤端口"]
+    COL["adapters/collision-port.ts<br/>实时只读几何与位移操作"]
   end
   subgraph rules[规则与角色扩展]
-    HD["systems/hull-damage.js<br/>攻击增幅、分摊、扣血、死亡顺序"]
-    CR["characters/abilities/character-rules.js<br/>属性、资格、伤害、控制、广播"]
-    SE["characters/assembly/ship-effects.js<br/>初始化、净化、专属移动、命中扩展"]
-    DEST["characters/interactions/ship-destruction.js<br/>伴随清理、猎杀后继效果"]
+    HD["systems/hull-damage.ts<br/>攻击增幅、分摊、扣血、死亡顺序"]
+    CR["characters/abilities/character-rules.ts<br/>属性、资格、伤害、控制、广播"]
+    SE["characters/assembly/ship-effects.ts<br/>初始化、净化、专属移动、命中扩展"]
+    DEST["characters/interactions/ship-destruction.ts<br/>伴随清理、猎杀后继效果"]
     ROLE["角色运行时<br/>光球、震慑、抓痕、形态、可靠效果"]
   end
   PUB["F2 · Ship 私有基础状态<br/>资源、运动、归属、存活、偏移<br/>getter 发布，无原始导航 setter<br/>资源比例意图校验后提交"]
-  PROJ["projection/ship-projection.js<br/>projection/status-effects.js<br/>独立协议数据"]
+  PROJ["projection/ship-projection.ts<br/>projection/status-effects.ts<br/>独立协议数据"]
   TEAM["Team / MatchSimulation<br/>成员、世界、生成与退场"]
   S ==>|独占实例| N & W & ST
   N --> NP
@@ -154,7 +154,7 @@ flowchart LR
   S -->|阶段扩展| SE
   SE --> ROLE
   CR -.->|读角色状态| ROLE
-  CR -->|F4：即时采样，求值器不接收实体| FACTS["characters/abilities/attribute-facts.js<br/>characters/abilities/attribute-evaluation.js"]
+  CR -->|F4：即时采样，求值器不接收实体| FACTS["characters/abilities/attribute-facts.ts<br/>characters/abilities/attribute-evaluation.ts"]
   ROLE -->|调用领域操作| S
   HD -->|死亡端口| DEST
   DEST --> TEAM
@@ -168,36 +168,36 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  T["model/team.js · Team<br/>通用编队、资源、成员协调与领域门面"]
-  MEM["F2 · systems/fleet-roster.js<br/>私有成员与不可变发布<br/>唯一性、归属、转移预检"]
+  T["model/team.ts · Team<br/>通用编队、资源、成员协调与领域门面"]
+  MEM["F2 · systems/fleet-roster.ts<br/>私有成员与不可变发布<br/>唯一性、归属、转移预检"]
   subgraph generic[私有通用组件]
-    F["systems/fleet-formation.js<br/>FleetFormation<br/>分离层级、编队规则、资源分摊"]
-    SK["systems/skill-cycle.js<br/>SkillCycle<br/>冷却与成功事务"]
-    AC["systems/aircraft-operations.js<br/>AircraftOperations<br/>侦察机、僚机集合与生产周期"]
-    BM["systems/beam-system.js<br/>BeamSystem<br/>蓄力光线与命中生命周期"]
-    V["systems/visibility.js<br/>FleetPerception<br/>可见集合的不可变采样"]
-    FC["systems/targeting-system.js<br/>FleetFireControl<br/>当轮集火分配"]
+    F["systems/fleet-formation.ts<br/>FleetFormation<br/>分离层级、编队规则、资源分摊"]
+    SK["systems/skill-cycle.ts<br/>SkillCycle<br/>冷却与成功事务"]
+    AC["systems/aircraft-operations.ts<br/>AircraftOperations<br/>侦察机、僚机集合与生产周期"]
+    BM["systems/beam-system.ts<br/>BeamSystem<br/>蓄力光线与命中生命周期"]
+    V["systems/visibility.ts<br/>FleetPerception<br/>可见集合的不可变采样"]
+    FC["systems/targeting-system.ts<br/>FleetFireControl<br/>当轮集火分配"]
   end
   subgraph adapters[各组件能力端口]
-    FP["adapters/formation-port.js"]
-    SP["adapters/team-skill-port.js<br/>characters/assembly/active-skills.js"]
-    AP["adapters/aircraft-port.js"]
-    BP["adapters/beam-port.js"]
-    VP["adapters/visibility-port.js<br/>常规探测、波纹覆盖与广播采样"]
-    FCP["adapters/fire-control.js<br/>候选 DTO 与实体映射"]
+    FP["adapters/formation-port.ts"]
+    SP["adapters/team-skill-port.ts<br/>characters/assembly/active-skills.ts"]
+    AP["adapters/aircraft-port.ts"]
+    BP["adapters/beam-port.ts"]
+    VP["adapters/visibility-port.ts<br/>常规探测、波纹覆盖与广播采样"]
+    FCP["adapters/fire-control.ts<br/>候选 DTO 与实体映射"]
   end
   subgraph specific[队级角色组件与运行时]
-    HF["characters/haruhi/flagship-port.js<br/>characters/haruhi/flagship-runtime.js<br/>characters/haruhi/flagship.js / characters/haruhi/support.js"]
-    SF["characters/tsuruya/sponsor-port.js<br/>characters/tsuruya/sponsor-effect.js"]
-    FF["characters/future1096/form-port.js<br/>characters/future1096/flagship-form.js"]
-    VW["characters/asakura/vision-wave.js<br/>波纹持有与发波周期"]
-    KB["characters/koizumi/barrier.js / characters/koizumi/orb.js<br/>护盾与冲击波队级状态"]
-    RP["characters/yuki/radar-port.js<br/>实体采样与识别编号消费"]
-    RR["characters/yuki/radar-runtime.js<br/>私有相位、序号与回波"]
-    SH["characters/shamisen/hunt.js<br/>猎杀目标与后继选择"]
-    BH["characters/bunny-haruhi/form-port.js<br/>队伍支援阶段"]
+    HF["characters/haruhi/flagship-port.ts<br/>characters/haruhi/flagship-runtime.ts<br/>characters/haruhi/flagship.ts / characters/haruhi/support.ts"]
+    SF["characters/tsuruya/sponsor-port.ts<br/>characters/tsuruya/sponsor-effect.ts"]
+    FF["characters/future1096/form-port.ts<br/>characters/future1096/flagship-form.ts"]
+    VW["characters/asakura/vision-wave.ts<br/>波纹持有与发波周期"]
+    KB["characters/koizumi/barrier.ts / characters/koizumi/orb.ts<br/>护盾与冲击波队级状态"]
+    RP["characters/yuki/radar-port.ts<br/>实体采样与识别编号消费"]
+    RR["characters/yuki/radar-runtime.ts<br/>私有相位、序号与回波"]
+    SH["characters/shamisen/hunt.ts<br/>猎杀目标与后继选择"]
+    BH["characters/bunny-haruhi/form-port.ts<br/>队伍支援阶段"]
   end
-  M["runtime/battle-runtime.js<br/>由 MatchSimulation 推进"]
+  M["runtime/battle-runtime.ts<br/>由 MatchSimulation 推进"]
   S["Ship / Scout / Wingman<br/>各自提交实体状态"]
   T ==>|成员关系| MEM
   T ==>|私有实例| F & SK & AC & BM & V & FC
@@ -208,9 +208,9 @@ flowchart LR
   V -->|消费采样输入| VP
   FC -->|消费候选数据| FCP
   FP & SP & AP & BP & FCP -->|提交领域操作| S
-  ASSEMBLY["characters/assembly/character-assembly.js<br/>characters/assembly/character-team.js<br/>装配并独占队级角色组件"]
-  EXT["characters/assembly/registry.js<br/>九角色统一声明"]
-  CONTRACT["characters/assembly/extension-contract.js<br/>校验能力、钩子、技能、阶段与投影冲突"]
+  ASSEMBLY["characters/assembly/character-assembly.ts<br/>characters/assembly/character-team.ts<br/>装配并独占队级角色组件"]
+  EXT["characters/assembly/registry.ts<br/>九角色统一声明"]
+  CONTRACT["characters/assembly/extension-contract.ts<br/>校验能力、钩子、技能、阶段与投影冲突"]
   EXT --> CONTRACT --> ASSEMBLY
   T -->|装配与领域操作| ASSEMBLY
   ASSEMBLY ==>|角色组件| HF & SF & FF
@@ -220,12 +220,12 @@ flowchart LR
   RP -->|本方阶段内同步识别| S
   T -->|装配能力读取私有雷达投影| ASSEMBLY
   TP -.->|仅公开扫线| RP
-  LAUNCH["characters/interactions/character-launch.js<br/>技能机群、随机支援与光线规则"]
+  LAUNCH["characters/interactions/character-launch.ts<br/>技能机群、随机支援与光线规则"]
   ASSEMBLY & SP & BH --> LAUNCH
   LAUNCH -->|统一接收成员及入队光线| T
   M -->|A 后 B 固定顺序| T
   T -->|逐实体推进、立即开火| S
-  TP["projection/team-projection.js<br/>角色与通用状态的协议投影"]
+  TP["projection/team-projection.ts<br/>角色与通用状态的协议投影"]
   T -->|只读序列化| TP
   TP -.->|消费状态| VW & KB & SH & HF
 ```
@@ -238,40 +238,40 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  DEF["characters/catalog.js<br/>冻结角色定义、技能元数据"]
-  AS["characters/assembly/active-skills.js<br/>消费角色声明中的主动技能"]
-  SE["characters/assembly/ship-effects.js<br/>专属技能、净化广播和命中挂接"]
-  CR["characters/abilities/character-rules.js<br/>跨角色属性及资格组合"]
-  PROJ["projection/ship-projection.js / projection/status-effects.js<br/>AI bridge/observation.js<br/>消费角色状态投影声明<br/>分别生成表现与策略读模型"]
-  PH["F5 · characters/assembly/character-assembly.js<br/>characters/assembly/registry.js / extension-contract.js<br/>统一声明、冲突校验、固定阶段装配"]
+  DEF["characters/catalog.ts<br/>冻结角色定义、技能元数据"]
+  AS["characters/assembly/active-skills.ts<br/>消费角色声明中的主动技能"]
+  SE["characters/assembly/ship-effects.ts<br/>专属技能、净化广播和命中挂接"]
+  CR["characters/abilities/character-rules.ts<br/>跨角色属性及资格组合"]
+  PROJ["projection/ship-projection.ts / projection/status-effects.ts<br/>AI bridge/observation.ts<br/>消费角色状态投影声明<br/>分别生成表现与策略读模型"]
+  PH["F5 · characters/assembly/character-assembly.ts<br/>characters/assembly/registry.ts / extension-contract.ts<br/>统一声明、冲突校验、固定阶段装配"]
   subgraph haruhi[普通春日]
-    H["characters/haruhi/flagship-runtime.js<br/>强化到期与同帧保护"]
-    HS["characters/haruhi/support.js<br/>来源私有调度、支援池、冲撞冷却"]
-    HP["characters/haruhi/hero-power.js<br/>characters/haruhi/hero-power-runtime.js<br/>勇者之力事件、震慑"]
+    H["characters/haruhi/flagship-runtime.ts<br/>强化到期与同帧保护"]
+    HS["characters/haruhi/support.ts<br/>来源私有调度、支援池、冲撞冷却"]
+    HP["characters/haruhi/hero-power.ts<br/>characters/haruhi/hero-power-runtime.ts<br/>勇者之力事件、震慑"]
   end
   subgraph bunny[兔女郎春日与伴随阿虚]
-    BC["characters/bunny-haruhi/config.js"]
-    BP["characters/bunny-haruhi/rules.js<br/>纯形态、舞台、资源意图"]
-    BR["characters/bunny-haruhi/form-port.js<br/>受限形态事务能力适配"]
-    FORM["characters/bunny-haruhi/form-runtime.js<br/>形态历史与同步事务"]
-    STAGEPORT["characters/bunny-haruhi/stage-port.js<br/>实体到编号、事实与有限命令"]
-    STAGE["characters/bunny-haruhi/stage-runtime.js<br/>舞台区域、接收者、持续游标"]
-    BPROJ["characters/bunny-haruhi/projection.js<br/>只读协议投影"]
-    BS["characters/bunny-haruhi/support.js<br/>显式副舰支援来源"]
-    BCP["characters/bunny-haruhi/companion-rules.js<br/>纯伴随与策反计划、资格"]
-    BCR["characters/bunny-haruhi/companion-runtime.js<br/>伴随关系、可靠效果、归还与跟随"]
+    BC["characters/bunny-haruhi/config.ts"]
+    BP["characters/bunny-haruhi/rules.ts<br/>纯形态、舞台、资源意图"]
+    BR["characters/bunny-haruhi/form-port.ts<br/>受限形态事务能力适配"]
+    FORM["characters/bunny-haruhi/form-runtime.ts<br/>形态历史与同步事务"]
+    STAGEPORT["characters/bunny-haruhi/stage-port.ts<br/>实体到编号、事实与有限命令"]
+    STAGE["characters/bunny-haruhi/stage-runtime.ts<br/>舞台区域、接收者、持续游标"]
+    BPROJ["characters/bunny-haruhi/projection.ts<br/>只读协议投影"]
+    BS["characters/bunny-haruhi/support.ts<br/>显式副舰支援来源"]
+    BCP["characters/bunny-haruhi/companion-rules.ts<br/>纯伴随与策反计划、资格"]
+    BCR["characters/bunny-haruhi/companion-runtime.ts<br/>伴随关系、可靠效果、归还与跟随"]
   end
   subgraph other[其他角色]
-    K["阿虚：characters/kyon/extension.js<br/>ShipStatus / FleetFormation<br/>被动编队倍率、可靠增益"]
-    Y["长门：characters/yuki/radar-port.js<br/>characters/yuki/radar-runtime.js<br/>雷达；AircraftOperations + Scout 负责侦察"]
-    KO["古泉：characters/koizumi/barrier.js<br/>characters/koizumi/orb.js<br/>护盾、光球、接触与冲击波"]
-    FU["未来1096：characters/future1096/flagship-form.js<br/>BeamSystem<br/>队级形态与副舰蓄力光线"]
-    TS["鹤屋：characters/tsuruya/sponsor-effect.js<br/>characters/interactions/support-conversion.js<br/>赞助与战区策反事务"]
-    A["朝仓：characters/asakura/vision-wave.js<br/>systems/vision-wave-purge.js<br/>ShipStatus / characters/interactions/character-contacts.js"]
-    SH["三味线：characters/shamisen/hunt.js<br/>characters/shamisen/claw.js<br/>猎杀、抓痕、猫爪弹体"]
+    K["阿虚：characters/kyon/extension.ts<br/>ShipStatus / FleetFormation<br/>被动编队倍率、可靠增益"]
+    Y["长门：characters/yuki/radar-port.ts<br/>characters/yuki/radar-runtime.ts<br/>雷达；AircraftOperations + Scout 负责侦察"]
+    KO["古泉：characters/koizumi/barrier.ts<br/>characters/koizumi/orb.ts<br/>护盾、光球、接触与冲击波"]
+    FU["未来1096：characters/future1096/flagship-form.ts<br/>BeamSystem<br/>队级形态与副舰蓄力光线"]
+    TS["鹤屋：characters/tsuruya/sponsor-effect.ts<br/>characters/interactions/support-conversion.ts<br/>赞助与战区策反事务"]
+    A["朝仓：characters/asakura/vision-wave.ts<br/>systems/vision-wave-purge.ts<br/>ShipStatus / characters/interactions/character-contacts.ts"]
+    SH["三味线：characters/shamisen/hunt.ts<br/>characters/shamisen/claw.ts<br/>猎杀、抓痕、猫爪弹体"]
   end
-  EX["systems/expanding-wave.js<br/>通用波前命中与历史"]
-  CONTACT["characters/interactions/character-contacts.js<br/>rules/contact-geometry.js<br/>角色接触及几何资格"]
+  EX["systems/expanding-wave.ts<br/>通用波前命中与历史"]
+  CONTACT["characters/interactions/character-contacts.ts<br/>rules/contact-geometry.ts<br/>角色接触及几何资格"]
   BR --> FORM
   STAGEPORT --> STAGE
   STAGE -->|有限命令| STAGEPORT
@@ -309,37 +309,37 @@ flowchart LR
 
 ## 图五：AI 的实际内部结构
 
-相对路径位于 `shared/game/ai/`，BotController 位于该目录的 `bot-controller.js`。
+相对路径位于 `shared/game/ai/`，BotController 位于该目录的 `bot-controller.ts`。
 
 ```mermaid
 flowchart LR
   MATCH["MatchSimulation"]
-  RUN["bridge/runner.js<br/>每席随机流与驱动"]
-  BOT["bot-controller.js<br/>Proxy 数据参数校验<br/>不发布端口或随机流，链式返回留在门面"]
-  RP["policy/rule-policy.js<br/>RulePolicy：私有调度、模式与计划提交"]
-  OBSBUILD["bridge/observation.js<br/>实体到有权知道的纯数据"]
-  PORT["bridge/action-port.js<br/>观察缓存、提交动作、失效"]
+  RUN["bridge/runner.ts<br/>每席随机流与驱动"]
+  BOT["bot-controller.ts<br/>Proxy 数据参数校验<br/>不发布端口或随机流，链式返回留在门面"]
+  RP["policy/rule-policy.ts<br/>RulePolicy：私有调度、模式与计划提交"]
+  OBSBUILD["bridge/observation.ts<br/>实体到有权知道的纯数据"]
+  PORT["bridge/action-port.ts<br/>观察缓存、提交动作、失效"]
   OBS["F1 · 深只读观测缓存<br/>普通与 strict 模式一致隔离"]
-  INDEX["F1 · policy/observation-view.js<br/>私有 Map、冻结数组、只读 ID 集合"]
-  PARAM["params/index.js<br/>default.js / difficulty.js / presets.js<br/>冻结参数"]
+  INDEX["F1 · policy/observation-view.ts<br/>私有 Map、冻结数组、只读 ID 集合"]
+  PARAM["params/index.ts<br/>default.ts / difficulty.ts / presets.ts<br/>冻结参数"]
   subgraph private[真正私有的状态组件]
-    INTEL["policy/state/intel-tracker.js<br/>已确认记忆、反应延迟队列"]
-    BELIEF["policy/state/belief.js<br/>搜索概率网格"]
-    SCOUT["policy/tactics/yuki-scout.js<br/>ScoutDoctrine：缓存、承诺、重编组"]
-    SKILL["policy/state/skill-decision-cycle.js<br/>技能时钟、历史决策"]
+    INTEL["policy/state/intel-tracker.ts<br/>已确认记忆、反应延迟队列"]
+    BELIEF["policy/state/belief.ts<br/>搜索概率网格"]
+    SCOUT["policy/tactics/yuki-scout.ts<br/>ScoutDoctrine：缓存、承诺、重编组"]
+    SKILL["policy/state/skill-decision-cycle.ts<br/>技能时钟、历史决策"]
   end
   subgraph heuristics[受限能力启发式]
-    READ["policy/view.js<br/>policy/heuristics/energy.js / context.js<br/>逐方法声明事实及查询输入"]
-    PURE["policy/algorithms/<br/>geometry.js / evaluation.js / mode.js<br/>显式数据计算，无策略回调"]
-    SAMPLE["policy/fact-calculations.js<br/>按需采样当前观测与接触"]
-    PLAN["policy/heuristics/<br/>split.js / detached.js<br/>targets.js / movement.js"]
-    ACT["policy/commands.js / debug-state.js<br/>policy/heuristics/scout.js / skills.js"]
+    READ["policy/view.ts<br/>policy/heuristics/energy.ts / context.ts<br/>逐方法声明事实及查询输入"]
+    PURE["policy/algorithms/<br/>geometry.ts / evaluation.ts / mode.ts<br/>显式数据计算，无策略回调"]
+    SAMPLE["policy/fact-calculations.ts<br/>按需采样当前观测与接触"]
+    PLAN["policy/heuristics/<br/>split.ts / detached.ts<br/>targets.ts / movement.ts"]
+    ACT["policy/commands.ts / debug-state.ts<br/>policy/heuristics/scout.ts / skills.ts"]
   end
-  SEARCH["F3 · policy/state/search-navigation.js<br/>私有区域、游标、方向、推进时间<br/>候选凭证与版本校验，显式消费"]
-  TACTIC["policy/tactics/bunny-stage.js<br/>character-counterplay.js / shamisen-hunt.js"]
-  FACT["policy/characters/decision-view.js<br/>复制并冻结事实和输入"]
-  PROFILE["policy/characters/index.js + 九个角色档案<br/>冻结注册表、纯角色决策"]
-  DISPATCH["../runtime/action-dispatcher.js<br/>标准动作；侦察扩展由桥适配"]
+  SEARCH["F3 · policy/state/search-navigation.ts<br/>私有区域、游标、方向、推进时间<br/>候选凭证与版本校验，显式消费"]
+  TACTIC["policy/tactics/bunny-stage.ts<br/>character-counterplay.ts / shamisen-hunt.ts"]
+  FACT["policy/characters/decision-view.ts<br/>复制并冻结事实和输入"]
+  PROFILE["policy/characters/index.ts + 九个角色档案<br/>冻结注册表、纯角色决策"]
+  DISPATCH["../runtime/action-dispatcher.ts<br/>标准动作；侦察扩展由桥适配"]
   MATCH --> RUN
   RUN --> BOT --> RP
   RUN --> PORT
@@ -350,7 +350,7 @@ flowchart LR
   READ --> OBS & INDEX
   RP --> PARAM
   RP ==>|私有实例| INTEL & BELIEF & SCOUT & SKILL
-  PROGRAM["policy/policy-program.js / policy-inputs.js<br/>每算法独立输入清单<br/>动作后事实显式重读"]
+  PROGRAM["policy/policy-program.ts / policy-inputs.ts<br/>每算法独立输入清单<br/>动作后事实显式重读"]
   RP -->|执行计算| PROGRAM
   PROGRAM --> READ & PLAN & ACT
   PROGRAM --> SAMPLE --> PURE
@@ -406,12 +406,12 @@ flowchart TB
 ```mermaid
 flowchart TB
   S["Ship 属性与资格查询"]
-  R["characters/abilities/character-rules.js<br/>实体读取适配边界"]
+  R["characters/abilities/character-rules.ts<br/>实体读取适配边界"]
   M["Team / FleetFormation<br/>只返回编队成员关系"]
-  A["characters/abilities/attribute-facts.js<br/>sampleAttributeFacts / sampleControlFacts<br/>sampleImmunityFacts / sampleDamageFacts"]
+  A["characters/abilities/attribute-facts.ts<br/>sampleAttributeFacts / sampleControlFacts<br/>sampleImmunityFacts / sampleDamageFacts"]
   REL["伴随、可靠与舞台来源关系<br/>创建或授予时登记 WeakMap<br/>即时校验存活、归属、成员资格"]
   FACT["冻结普通事实<br/>时间、效果、形态、数值<br/>不含实体、世界、回调"]
-  E["characters/abilities/attribute-evaluation.js<br/>纯属性、控制、免伤、承伤和航速求值"]
+  E["characters/abilities/attribute-evaluation.ts<br/>纯属性、控制、免伤、承伤和航速求值"]
   OUT["能力结果<br/>供导航、武器、伤害等系统消费"]
   S --> R
   R -->|仅航速需要成员| M
@@ -428,7 +428,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   SERVER["server/server-main.ts<br/>组合根、协议路由、快照帧装配"]
-  PROTOCOL["protocol.js / config.js<br/>载荷校验、规则握手、限流配置"]
+  PROTOCOL["protocol.ts / config.ts<br/>载荷校验、规则握手、限流配置"]
   ID["game-identity.ts<br/>身份验签，不持有签名私钥"]
   REG["room-registry.ts<br/>查找、成员/观战集合、对外视图"]
   LIFE["room-lifecycle.ts<br/>加入、离开、换阵容、就绪、主持行为"]
@@ -439,7 +439,7 @@ flowchart LR
   INPUT["input-queue.ts<br/>连接私有输入队列与确认"]
   STREAM["snapshot-stream.ts<br/>连接私有差量/拥塞/确认状态"]
   MATCH["MatchSimulation"]
-  TELEMETRY["runtime/match-telemetry.js<br/>MatchTelemetry 私有计数<br/>动作、攻击、伤害、舰损事件"]
+  TELEMETRY["runtime/match-telemetry.ts<br/>MatchTelemetry 私有计数<br/>动作、攻击、伤害、舰损事件"]
   RECORD["statistics-records.ts<br/>结果到统计记录"]
   STORE["statistics-store.ts<br/>持久化、聚合、公开榜单投影"]
   SERVER --> PROTOCOL & ID & REG & LIFE & RUNTIME & INPUT & STREAM
@@ -473,7 +473,7 @@ flowchart LR
 | F5 角色接入 | CHARACTER_EXTENSIONS 统一声明主动技能、规则、钩子、队级/对局工厂及投影；装配器校验 | 独立声明直接接入；未知阶段、重复顺序、能力/投影冲突与覆盖生命周期均拒绝 |
 | F6 房间多写 | Room 聚合；SnapshotSchedule | 重复席位、冒名就绪、外部赋值拒绝；倒计时/运行/完成及快照顺序保持 |
 
-对应源码分别见 [观测端口](../shared/game/ai/bridge/action-port.js)、[舰船](../shared/game/model/ship.js)、[搜索所有者](../shared/game/ai/policy/state/search-navigation.js)、[属性事实](../shared/game/characters/abilities/attribute-facts.js)、[角色装配](../shared/game/characters/assembly/character-assembly.js)、[房间聚合](../server/room.ts)。测试入口为 `scripts/verify-domain-boundaries.mjs`，完整证据记录在重构记录中。
+对应源码分别见 [观测端口](../shared/game/ai/bridge/action-port.ts)、[舰船](../shared/game/model/ship.ts)、[搜索所有者](../shared/game/ai/policy/state/search-navigation.ts)、[属性事实](../shared/game/characters/abilities/attribute-facts.ts)、[角色装配](../shared/game/characters/assembly/character-assembly.ts)、[房间聚合](../server/room.ts)。测试入口为 `scripts/verify-domain-boundaries.mjs`，完整证据记录在重构记录中。
 
 ## 保留的合理耦合与验收边界
 
@@ -526,9 +526,9 @@ flowchart TB
   end
 ```
 
-资源校验失败不会部分扣费或发放同次资源奖励；角色事务仍在既有同步调用栈中完成。需要同步观察双方的舞台只统一采样区域；伤害、死亡、分离和后续 AI 观察仍按图六的顺序即时消费。协议字段顺序由 `projection-order.js` 保留，角色自行贡献投影字段，投影不能推进状态。
+资源校验失败不会部分扣费或发放同次资源奖励；角色事务仍在既有同步调用栈中完成。需要同步观察双方的舞台只统一采样区域；伤害、死亡、分离和后续 AI 观察仍按图六的顺序即时消费。协议字段顺序由 `projection-order.ts` 保留，角色自行贡献投影字段，投影不能推进状态。
 
-四项工作的源码入口分别为 `model/ship.js`、`characters/bunny-haruhi/form-runtime.js` 与 `characters/bunny-haruhi/stage-runtime.js`、`characters/<角色>/extension.js` 与 `characters/assembly/extension-contract.js`、`ai/policy/fact-calculations.js` 与 `policy-inputs.js`。剩余实体引用集中在需要同步领域操作的适配器；纯状态机与数值算法不取得世界对象。该边界约束合作代码的职责，不宣称 JavaScript 模块是对恶意代码的安全沙箱。
+四项工作的源码入口分别为 `model/ship.ts`、`characters/bunny-haruhi/form-runtime.ts` 与 `characters/bunny-haruhi/stage-runtime.ts`、`characters/<角色>/extension.ts` 与 `characters/assembly/extension-contract.ts`、`ai/policy/fact-calculations.ts` 与 `policy-inputs.ts`。剩余实体引用集中在需要同步领域操作的适配器；纯状态机与数值算法不取得世界对象。该边界约束合作代码的职责，不宣称 JavaScript 模块是对恶意代码的安全沙箱。
 
 ## 2026-10-13 复查：已落实与下一层边界
 
@@ -543,14 +543,14 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph production[生产权威入口与战斗能力]
-    MATCH["runtime/match-simulation.js<br/>MatchSimulation.update"]
-    TIME["runtime/simulation-time.js<br/>SimulationTime 私有时间<br/>只能逐步 advance，无跳时/重置"]
-    WORLD["runtime/battle-runtime.js<br/>BattleRuntime 基类<br/>只读取时间，按固定阶段消费"]
-    MODE["runtime/battle-mode.js<br/>模式配置与初始化<br/>纯胜负求值"]
+    MATCH["runtime/match-simulation.ts<br/>MatchSimulation.update"]
+    TIME["runtime/simulation-time.ts<br/>SimulationTime 私有时间<br/>只能逐步 advance，无跳时/重置"]
+    WORLD["runtime/battle-runtime.ts<br/>BattleRuntime 基类<br/>只读取时间，按固定阶段消费"]
+    MODE["runtime/battle-mode.ts<br/>模式配置与初始化<br/>纯胜负求值"]
     OUTCOME["私有 outcome<br/>phase + winnerSeat + 可选原因 原子提交<br/>checkVictory 只提交一次"]
-    COLLISION["systems/collision-system.js<br/>HullCollisionSystem<br/>私有接触 Set + 迟滞判定"]
-    SHOTS["systems/projectile-system.js<br/>ProjectileSystem 私有活数组<br/>创建、来源清理、遍历与存活发布"]
-    PHASE["characters/interactions/projectile-phase.js<br/>拦截、推进/命中、护盾恢复"]
+    COLLISION["systems/collision-system.ts<br/>HullCollisionSystem<br/>私有接触 Set + 迟滞判定"]
+    SHOTS["systems/projectile-system.ts<br/>ProjectileSystem 私有活数组<br/>创建、来源清理、遍历与存活发布"]
+    PHASE["characters/interactions/projectile-phase.ts<br/>拦截、推进/命中、护盾恢复"]
     READ["成员只读视图 / 序列化副本<br/>AI、角色与表现消费者"]
     MATCH ==>|私有实例及唯一推进入口| TIME
     TIME -.->|冻结时间样本，只读能力| WORLD

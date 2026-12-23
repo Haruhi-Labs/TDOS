@@ -32,7 +32,7 @@ npm run release:prepare -- hotfix hotfix/fix-input full '测试服评估记录�
 
 main 前进后重新基于最新 main 准备候选并更新评估。发布后把 main 的发版元数据通过同步 PR 合回 dev；同步 PR 使用 merge commit 保留历史，不再次择取已发布补丁。所有后续业务 PR 仍 squash 合并。
 
-`scope=web` 只更新前端。服务端、共享规则/版本或依赖变化强制 `scope=full`，同时部署前端与对应联机服务；完整发布可能中断正在进行的对局，评估记录应说明重启窗口。
+`scope=web` 只更新前端。[晋级检查](../scripts/release/promotion.mjs)对 `server/`、`shared/`、`package.json` 或 `package-lock.json` 的改动强制要求 `scope=full`，同时部署前端与对应联机服务；完整发布可能中断正在进行的对局，评估记录应说明重启窗口。
 
 ## 目标环境
 
@@ -64,11 +64,13 @@ GitHub 的环境保护和分支保护原理分别见[部署环境](https://docs.
 
 ## 每次部署的证据
 
-[项目校验工作流](../.github/workflows/ci.yml)检查 dev/main PR，执行完整测试和两个基路径构建；dev 合并后打包并部署。旧 dev SHA 已被新提交取代时停止旧候选部署。同一环境的部署串行，不中途取消正在切换的作业。
+[项目校验工作流](../.github/workflows/ci.yml)对目标为 `dev` 的 PR 执行定向回归，对目标为 `main` 的 PR 和两个分支的推送执行完整回归，均包含类型检查和双基路径构建。只有最新 `dev` 推送通过校验后才进入测试服部署。手动项目校验和迁移校验均不部署。各分支的检查项见 [CI 执行范围](testing.md#ci-执行范围)。
 
-[正式发布工作流](../.github/workflows/production.yml)只接受明确手动指令，重新核对 main、晋级清单和类型，运行完整门禁，打包精确提交。打包器拒绝未提交改动；产物包含公开版本、通道、基路径、SHA 的 `build-info.json`。
+[正式发布工作流](../.github/workflows/production.yml)只接受明确手动指令，在安装依赖前核对 `main`、晋级清单和发布类型。通过审批与校验后，按精确提交和审批范围部署；切换前再次确认 `main` 未前进。
 
-发布目录为 `/srv/tdos/<环境>/releases/<SHA>`，不覆盖已存在版本。服务端安装锁文件依赖，只更新指定环境和范围。切换时显式删除并重建目标 PM2 进程，核对实际脚本路径与工作目录；不能只依据可被环境变量更新的构建号判断代码已切换。同名 `startOrReload` 会保留旧入口，禁止用于跨发布目录切换。服务在替换时会短暂中断；本地 HTTP 与 WS 身份检查失败时恢复已登记的上一进程配置。CI 再验证公开地址。外网验证失败仍需维护者排查代理并决定回滚，不把本地握手成功当作完整上线证据。
+构建机通过 `npm ci` 安装开发依赖，再执行 `node scripts/release/package.mjs <通道>`（`staging` 或 `production`）。[打包器](../scripts/release/package.mts)拒绝未提交改动，先编译 `server/` 和 `shared/`，再用 Vite 构建前端，写入 `dist/build-info.json`（SHA、通道、基路径、公开版本），生成 `release.tgz`。压缩包还包含工具等源码；只有服务端运行目录要求不含 TS 源码。不能用源码检出或单独的 `dist/` 代替完整发布包。
+
+发布目录为 `/srv/tdos/<环境>/releases/<SHA>`，不覆盖已存在版本。部署主机解包后执行 `npm ci --omit=dev`，由 PM2 启动 `serve.cjs` 和（`full` 时）`server/server.js`，无需在主机上安装 TypeScript、`tsx` 或 Vite。切换时显式删除并重建目标 PM2 进程，核对实际脚本路径与工作目录；不能只依据可被环境变量更新的构建号判断代码已切换。同名 `startOrReload` 会保留旧入口，禁止用于跨发布目录切换。服务在替换时会短暂中断；本地 HTTP 与 WS 身份检查失败时恢复已登记的上一进程配置。CI 再验证公开地址。外网验证失败仍需维护者排查代理并决定回滚，不把本地握手成功当作完整上线证据。
 
 验证至少记录候选 SHA、公开版本、类型、选择来源、评估记录、构建/测试结果、实际部署范围及公开验证结果。确认深链、资源哈希、缓存策略，必要时验证真实对局与统计追加。
 

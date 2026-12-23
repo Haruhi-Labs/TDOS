@@ -18,15 +18,15 @@
 
 ## TypeScript 与脚本入口
 
-页面入口和共享实现使用严格 TypeScript。脚本与训练工具由 `tsconfig.scripts.json` 单独检查，`.mts` 实现沿用 `.mjs` 调用名；需要启动加载器的命令先注册 `tsx/esm` 再动态导入实现。浏览器内运行的预览模块由 Vite 直接转译。联机服务制品不依赖这些开发入口。
+`npm run typecheck` 依次运行三套严格检查，不生成文件。浏览器工程 [tsconfig.web.json](../tsconfig.web.json) 和 Node 工程 [tsconfig.node.json](../tsconfig.node.json) 分别在两种环境下检查 `shared/`；[脚本工程](../tsconfig.scripts.json) 检查 `scripts/`、`training/fleet/` 下的 `.mts`、训练类型声明、`vite.config.ts` 和 `_scale.mts`。未迁移的 `.mjs`（包括部分浏览器专项）不在严格检查范围内，仍须运行对应测试。
 
-提交钩子 `scripts/check-commits.mjs` 和安装依赖前的晋级检查 `scripts/release/promotion.mjs` 仅依赖 Node 内置模块。部署健康检查 `scripts/release/verify-deployment.mjs` 在仅装生产依赖时也要可运行。`serve.cjs`、`scripts/release/pm2-config.cjs` 与 `scripts/release/activate-process.cjs` 由生产环境按原路径直接启动，保留 CommonJS。
+查找实现时，业务源码看 `.ts`，已迁移的 ESM 工具看 `.mts`。运行时相对导入保留 `.js` 或 `.mjs`，类型引用使用 `import type` 或 `export type`。不要维护同名的两份实现。新增或改名业务模块后运行 `node scripts/generate-architecture-index.mjs` 更新[架构模块索引](architecture-module-index.md)，并复查文档中的源码链接。
 
-迁移期间保持原有 ESM 和运行时相对路径（例如 `./module.js`），不要同时保留同名 JS 与 TS 实现。类型引用用 `import type` 或 `export type`。`npm run typecheck` 分别检查浏览器与 Node 项目，`shared/` 同时进入两套检查。新 TS 使用严格模式和可擦除语法，旧 JS 参与解析但暂不全量报错。Vite 转译不代替类型检查。
+运行脚本优先用 `npm run` 或原 `.mjs` 命令。例如 [verify-core.mjs](../scripts/verify-core.mjs) 先注册 `tsx/esm`，再动态导入 [verify-core.mts](../scripts/verify-core.mts)。只做再导出的内部模块依赖调用方提供加载器；独立加载时用 `node --import tsx <脚本>`。子进程和 worker 也要从兼容入口启动或显式加载，不设置全局 `NODE_OPTIONS`。浏览器由 Vite 转译，`npm run build` 不代替 `typecheck`。
 
-`npm run start:server` 与 `node server/server.js` 共用薄引导。源码目录存在 `server-main.ts` 时先注册 `tsx/esm`，再动态导入 `./server-main.js`；纯 JS 制品直接加载编译后的主体。保留直接调用的脚本在入口加载 `tsx/esm` 后动态导入业务依赖；静态导入会在注册前解析。独立子进程和 worker 也要显式加载，不设置全局 `NODE_OPTIONS`。单独调用套件内的非入口模块时用 `node --import tsx <脚本>`。浏览器继续由 Vite 解析，不向浏览器或生产服务引入加载器。
+`npm run start:server` 运行 [server/server.js](../server/server.js)。源码目录有 `server-main.ts` 时，引导先注册 `tsx/esm` 再导入 `./server-main.js`；生产制品直接加载已编译的 JS，不依赖开发加载器。提交检查 `scripts/check-commits.mjs` 和晋级检查 `scripts/release/promotion.mjs` 需要在安装依赖前运行。部署健康检查 `scripts/release/verify-deployment.mjs` 只需生产依赖；`serve.cjs`、`scripts/release/pm2-config.cjs` 和 `scripts/release/activate-process.cjs` 保留 CommonJS 入口。
 
-`npm run build:node` 输出到新的临时目录（可用 `-- --outDir <不存在的目录>` 指定位置）。只采纳 `server/` 和 `shared/` 中 TS 实现生成的 ESM JS，原样复制未迁 JS、版本、模型和安装清单，不写源码或前端 `dist/`。打包器先构建该目录，再从中读取公开版本。生产入口仍为 `node server/server.js`，不得依赖开发加载器。服务端可达改动需做[制品回环验证](testing.md#测试环境与运行边界)。
+`npm run build:node` 通过 [tsconfig.emit.json](../tsconfig.emit.json) 编译服务端与共享模块，复制 JS 引导、版本、模型和安装清单到新的临时目录。可用 `npm run build:node -- --outDir <不存在的目录>` 指定输出位置。它不生成前端 `dist/` 或完整发布包。服务端可达改动还需做[制品回环验证](testing.md#测试环境与运行边界)。
 
 `*.types.ts` 仅放接口、类型别名及显式类型导入导出。模块检查仍校验其依赖方向，单独统计并禁止运行时引用。Node 制品不生成对应的空模块。
 
