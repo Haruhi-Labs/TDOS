@@ -492,7 +492,7 @@ function createDesktopCharacterSelect(onLaunch: Launch, opts: SelectOptions = {}
   // 视觉：往右翻 = "prev" 动画；往左翻 = "next" 动画
   function switchTo(charId: string) {
     finishFlip(); // 翻页途中点别的角色：先把当前页收尾，再从落定的当前角色翻过去
-    if (!CHARACTER_DEFS[charId]) return;
+    if (!CHARACTER_DEFS[charId as keyof typeof CHARACTER_DEFS]) return;
     if (charId === state.currentChar) return;
     const fromIdx = getCharIndex(state.currentChar);
     const toIdx = getCharIndex(charId);

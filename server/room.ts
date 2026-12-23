@@ -19,7 +19,7 @@ export type PlayerRow = {
   isBot: boolean; ready?: boolean; connected?: boolean;
 };
 export type RoomResult = {
-  roomId: string; finishedAt: number; winnerSeat: string | null; players: PlayerRow[]; endReason?: string;
+  roomId: string; finishedAt: number; winnerSeat: string | null; players: readonly PlayerRow[]; endReason?: string;
   formatId?: RoomFormatId; battleMode?: RoomFormat["battleMode"]; outcome?: BattleOutcome | null;
 };
 type RunningMatch = Omit<MatchSimulation, "phase"> & {
@@ -57,13 +57,13 @@ class SnapshotSchedule {
   }
 }
 
-function buildSeatRecord<Value>(
+function buildSeatRecord<Value extends Bot | string | boolean | null>(
   seatOrder: readonly string[], source: SeatMap<Value> | null | undefined, defaultValue: Value, freezeValue = false,
 ): SeatMap<Value> {
   const record: Record<string, Value> = {};
   for (const seat of seatOrder) {
     const value = source && Object.hasOwn(source, seat) ? source[seat] : defaultValue;
-    record[seat] = freezeValue && value ? freezePlainData(copyPlainData(value)) : value;
+    record[seat] = freezeValue && value ? freezePlainData(copyPlainData<Bot | string | boolean>(value)) as Value : value;
   }
   return Object.freeze(record);
 }

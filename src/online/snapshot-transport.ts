@@ -260,7 +260,7 @@ export function createOnlineSnapshotTransport({
         state.clockReady = true;
       } else {
         const tightSample = roundTripTime <= state.bestClockRttMs + 8;
-        state.clockOffsetMs = lerp(state.clockOffsetMs, offsetSample, tightSample ? 0.2 : 0.06);
+        state.clockOffsetMs = lerp(state.clockOffsetMs, offsetSample!, tightSample ? 0.2 : 0.06);
       }
     }
 
@@ -435,7 +435,7 @@ export function createOnlineSnapshotTransport({
       if (!message.state || typeof message.state !== "object") return null;
       const validation = validateBattleStateSchema(message.state, { allowedSchemas: allowedStateSchemas });
       if (!validation.ok) return rejectSchemaState(validation);
-      state.decodedSnapshotState = freezePlainData(message.state);
+      state.decodedSnapshotState = freezePlainData(message.state as BattleState);
       state.decodedSnapshotSeq = snapshotSeq;
       state.activeStateSchema = validation.schema;
       state.schemaCompatible = true;
@@ -457,7 +457,7 @@ export function createOnlineSnapshotTransport({
       const patched = applyStatePatch(state.decodedSnapshotState, message.patch ?? null);
       const validation = validateBattleStateSchema(patched, { allowedSchemas: allowedStateSchemas });
       if (!validation.ok) return rejectSchemaState(validation);
-      state.decodedSnapshotState = freezePlainData(patched);
+      state.decodedSnapshotState = freezePlainData(patched as BattleState);
       state.decodedSnapshotSeq = snapshotSeq;
       state.activeStateSchema = validation.schema;
       state.schemaCompatible = true;

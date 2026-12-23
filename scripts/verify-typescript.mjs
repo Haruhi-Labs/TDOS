@@ -21,6 +21,14 @@ function check(script, expectedError) {
 function checkTypeErrors() {
   const header = `
     import { cooldownProgressRatio, setCooldownProgress } from "../src/battle/cooldown-progress.js";
+    import { readonlyIdSet } from "../shared/data/readonly-id-set.js";
+    import { copyPlainData, freezePlainData } from "../shared/data/plain-data.js";
+    import { createSeededRng } from "../shared/game/foundation/rng.js";
+    const ids = readonlyIdSet([1, 2]);
+    const hasId: boolean = ids.has(1);
+    const frozen = freezePlainData({ seats: [{ name: "A" }] });
+    copyPlainData(frozen).seats[0].name = "B";
+    const sample: number = createSeededRng(123).fork("A").next();
     import { isMatchAction, matchActions, type MatchAction } from "../shared/protocol/match-actions.js";
     import { createRemoteBattleActionTransport } from "../src/battle/action-transport.js";
     import { ROOM_FORMATS, type RoomFormatId, type RoomSeat } from "../shared/protocol/room-formats.js";
@@ -59,6 +67,10 @@ function checkTypeErrors() {
   `.trim();
   const cases = [
     ["const wrong: string = cooldownProgressRatio(1, 2);", 2322],
+    ["ids.add(3);", 2339],
+    ['frozen.seats[0].name = "B";', 2540],
+    ["copyPlainData(new Set<number>());", 2345],
+    ["createSeededRng(123).fork(1);", 2345],
     ["setCooldownProgress(missingStyle, 1, 2);", 2345],
     ["matchActions.split(3);", 2345],
     ["matchActions.setRoute({ endX: 1 });", 2345],

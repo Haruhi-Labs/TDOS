@@ -254,7 +254,7 @@ function buildMultiFleetSetup(room: Room) {
       const { seat, sideId, isBot, bot, player } = entry;
       const index = sideIndices.get(sideId) || 0;
       sideIndices.set(sideId, index + 1);
-      const spawn = spawnsBySide[sideId][index];
+      const spawn = spawnsBySide[sideId as keyof typeof spawnsBySide][index];
       const loadout = isBot
         ? (cloneLoadout as CloneLoadout)(bot.loadout)
         : (cloneLoadout as CloneLoadout)(player.loadout || DEFAULT_TEAM_LOADOUT);
@@ -471,7 +471,7 @@ function buildSnapshotFrame(room: Room, advanceSeq = true): (SnapshotFrame & { r
     // 战区保留原始精度，不参与网络浮点量化。
     zones,
     selectedShips: selectedShipsForRoom(room),
-  } as SnapshotFrame["state"];
+  } satisfies SnapshotFrame["state"] & { selectedShips: ReturnType<typeof selectedShipsForRoom> };
   const stateText = JSON.stringify(state);
   const activeSeats = Array.isArray(room.match.seatOrder) && room.match.seatOrder.length > 0
     ? room.match.seatOrder

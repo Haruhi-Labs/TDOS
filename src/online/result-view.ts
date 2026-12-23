@@ -110,7 +110,7 @@ function resultSideHtml(loadout: Loadout | null | undefined, faction: Faction, s
       const role = localizedSlotLabel(slot, "short");
       const name = characterShortName(
         characterId,
-        CHARACTER_DEFS[characterId] ? CHARACTER_DEFS[characterId].shortName : characterId,
+        CHARACTER_DEFS[characterId as keyof typeof CHARACTER_DEFS] ? CHARACTER_DEFS[characterId as keyof typeof CHARACTER_DEFS].shortName : characterId,
       );
       return (
         `<div class="rl-card${slot === "main" ? " rl-main" : ""}" style="--i:${index}">` +

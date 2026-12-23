@@ -28,7 +28,7 @@ const localized = new Map<string, CharacterPresentation>();
 export function characterPresentation(id: CharacterId): CharacterPresentation;
 export function characterPresentation(id: string): CharacterPresentation | undefined;
 export function characterPresentation(id: string) {
-  const definition: CharacterPresentation | undefined = CHARACTER_DEFS[id];
+  const definition: CharacterPresentation | undefined = CHARACTER_DEFS[id as keyof typeof CHARACTER_DEFS];
   if (!definition) return undefined;
   const key = `${getLocale()}:${id}`;
   if (!localized.has(key)) {

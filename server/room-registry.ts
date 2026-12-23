@@ -339,7 +339,7 @@ export function createRoomRegistry({
 
   function displayPlayerRows(room: Room): PlayerRow[] {
     if (room && room.result && Array.isArray(room.result.players)) {
-      return copyPlainData(room.result.players);
+      return copyPlainData<readonly PlayerRow[]>(room.result.players);
     }
     return seatPlayerRows(room);
   }

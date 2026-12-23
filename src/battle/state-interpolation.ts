@@ -153,7 +153,7 @@ function interpolateUnitList<Unit extends Aircraft>(
       y: lerp(previous.y, current.y, ratio),
       angle: previousAngle + shortestAngleDelta(previousAngle, currentAngle) * ratio,
       hp: Number.isFinite(previous.hp) && Number.isFinite(current.hp)
-        ? lerp(previous.hp, current.hp, ratio)
+        ? lerp(previous.hp!, current.hp!, ratio)
         : current.hp,
       life: Number.isFinite(previous.life) && Number.isFinite(current.life)
         ? lerp(previous.life, current.life, ratio)
@@ -280,7 +280,7 @@ function interpolateVisualList<Effect extends Visual & Point>(
       x: lerp(previous.x, current.x, ratio),
       y: lerp(previous.y, current.y, ratio),
       radius: Number.isFinite(previous.radius) && Number.isFinite(current.radius)
-        ? lerp(previous.radius, current.radius, ratio)
+        ? lerp(previous.radius!, current.radius!, ratio)
         : current.radius,
       life: Number.isFinite(previous.life) && Number.isFinite(current.life)
         ? lerp(previous.life, current.life, ratio)
