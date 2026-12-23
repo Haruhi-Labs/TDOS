@@ -9,14 +9,18 @@
 | 问题 | 事实来源 |
 | --- | --- |
 | 命令、依赖版本 | [package.json](../package.json)、[锁文件](../package-lock.json) |
-| 开发代理、构建基路径 | [vite.config.js](../vite.config.js) |
+| 开发代理、构建基路径 | [vite.config.ts](../vite.config.ts) |
 | 规则、动作与兼容版本 | [架构](architecture.md)指向的 `shared/` 模块 |
 | 验收覆盖与测试环境 | [测试与验收](testing.md)、对应 `scripts/` 文件 |
 | 进程、发布和数据边界 | [运维](operations.md)；执行前核对目标环境现状 |
 
 文档与实现不一致时，先确认这是实现缺陷还是说明过期，再修正相应一侧；不要把现有代码自动当作正确需求。运行日志、旧提交和历史评测只能证明当时状态。
 
-## JS 与 TypeScript 混编
+## TypeScript 与脚本入口
+
+页面入口和共享实现使用严格 TypeScript。脚本与训练工具由 `tsconfig.scripts.json` 单独检查，`.mts` 实现沿用 `.mjs` 调用名；需要启动加载器的命令先注册 `tsx/esm` 再动态导入实现。浏览器内运行的预览模块由 Vite 直接转译。联机服务制品不依赖这些开发入口。
+
+提交钩子 `scripts/check-commits.mjs` 和安装依赖前的晋级检查 `scripts/release/promotion.mjs` 仅依赖 Node 内置模块。部署健康检查 `scripts/release/verify-deployment.mjs` 在仅装生产依赖时也要可运行。`serve.cjs`、`scripts/release/pm2-config.cjs` 与 `scripts/release/activate-process.cjs` 由生产环境按原路径直接启动，保留 CommonJS。
 
 迁移期间保持原有 ESM 和运行时相对路径（例如 `./module.js`），不要同时保留同名 JS 与 TS 实现。类型引用用 `import type` 或 `export type`。`npm run typecheck` 分别检查浏览器与 Node 项目，`shared/` 同时进入两套检查。新 TS 使用严格模式和可擦除语法，旧 JS 参与解析但暂不全量报错。Vite 转译不代替类型检查。
 
