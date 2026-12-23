@@ -10,7 +10,7 @@
     "build:node": "node scripts/build-node.mjs",
     "preview": "vite preview",
     "start:server": "node server/server.js",
-    "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test:typescript": "node scripts/verify-typescript.mjs",
     "test:typescript:runtime": "node scripts/verify-typescript-runtime.mjs",
     "test:node:package": "node scripts/verify-node-package.mjs",

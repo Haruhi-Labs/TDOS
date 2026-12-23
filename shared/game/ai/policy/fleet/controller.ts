@@ -6,8 +6,8 @@ export type FleetPort = {
   releasable(level: number): boolean;
 };
 type Options = {
-  format: string; weights?: Model; random?: () => number; formationRandom?: () => number;
-  onFormation?: import("./formation.js").Report; onFrame?: (scene: Scene, split: number) => void;
+  format: string; weights?: Model; random?: (() => number) | null; formationRandom?: () => number;
+  onFormation?: import("./formation.js").Report | null; onFrame?: ((scene: Scene, split: number) => void) | null;
   onDecision?: (decision: ReturnType<typeof encode> & { label?: number; action: number; logp?: number }) => void;
 };
 

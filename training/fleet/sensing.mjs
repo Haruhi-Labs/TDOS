@@ -1,1 +1,1 @@
-export * from "../../shared/game/ai/policy/fleet/sensing.js";
+export * from "./sensing.mts";

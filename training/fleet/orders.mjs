@@ -1,1 +1,1 @@
-export * from "../../shared/game/ai/policy/fleet/orders.js";
+export * from "./orders.mts";

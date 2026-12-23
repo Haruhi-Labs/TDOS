@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "paths": { "/training/*": ["./training/*"], "/src/*": ["./src/*"], "/shared/*": ["./shared/*"] }
+  },
+  "include": ["training/fleet/**/*.mts", "training/fleet/**/*.d.ts", "scripts/**/*.mts"]
+}

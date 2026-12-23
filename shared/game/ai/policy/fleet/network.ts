@@ -8,7 +8,7 @@ const dot = (row: number[],x: number[]) => {
 };
 const sigmoid = (x: number) => 1/(1+Math.exp(-x));
 
-export function infer(model: import("./model.js").Model, {context, entities, mask}: ReturnType<typeof import("./sensing.js").encode>, previous?: number[], random?: () => number) {
+export function infer(model: import("./model.js").Model, {context, entities, mask}: ReturnType<typeof import("./sensing.js").encode>, previous?: number[], random?: (() => number) | null) {
   if (model.version !== 1 || !compatibleWeights(model.rules) || !entities.length || !mask.some(Boolean))
     throw Error("战术模型与规则或输入不兼容");
   const w = model.weights;

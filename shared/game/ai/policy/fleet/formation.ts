@@ -59,7 +59,7 @@ export function formationDecision(head: Formation, x: number[], count: number, r
 }
 
 // 固定周期外，首次看到敌舰时允许立即再决策。不能强制限时分离。
-export function chooseFormation(scene: Scene, mode: number, memory: Memory, head: Formation, random: (() => number) | undefined, report: Report | undefined, releasable: (level: number) => boolean) {
+export function chooseFormation(scene: Scene, mode: number, memory: Memory, head: Formation, random: (() => number) | undefined, report: Report | null | undefined, releasable: (level: number) => boolean) {
   const {obs,visible} = scene;
   const {splitLevel,ships} = obs.self;
   if (splitLevel===2 || !ships.main.alive) return 0;

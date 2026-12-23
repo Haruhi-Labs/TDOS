@@ -1,1 +1,1 @@
-export * from "../../shared/game/ai/policy/fleet/formation.js";
+export * from "./formation.mts";
