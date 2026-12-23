@@ -537,7 +537,7 @@ async function runSingleScenario({
       });
       let output = "";
       let lineBuf = "";
-      localServer.stdout.on("data", (chunk) => {
+      localServer.stdout!.on("data", (chunk) => {
         const text = String(chunk);
         output += text;
         lineBuf += text;
@@ -553,7 +553,7 @@ async function runSingleScenario({
           }
         }
       });
-      localServer.stderr.on("data", (chunk) => { output += String(chunk); });
+      localServer.stderr!.on("data", (chunk) => { output += String(chunk); });
       await Promise.race([
         new Promise<void>((resolve, reject) => {
           const check = setInterval(() => {

@@ -187,7 +187,7 @@ function renderGroupedMultiFleetResult(players: readonly RoomPlayer[], context: 
 }
 
 export function createOnlineResultView({ getContext, ui, log, onWinner = () => {}, now = Date.now }: ResultOptions) {
-  let closeCountdownTimer: number | null = null;
+  let closeCountdownTimer: ReturnType<typeof setInterval> | null = null;
   let resultSubtitle = "";
   let shown = false;
 
