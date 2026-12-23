@@ -27,7 +27,7 @@ import { refreshGameIdentity } from "./identity.js";
 initI18n();
 installInteractionFeedback();
 
-const outlet = document.getElementById("app");
+const outlet = document.getElementById("app")!;
 
 const routes = {
   "/": menu,

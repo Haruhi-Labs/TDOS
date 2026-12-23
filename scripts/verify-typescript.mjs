@@ -31,6 +31,13 @@ function checkTypeErrors() {
     const sample: number = createSeededRng(123).fork("A").next();
     import { isMatchAction, matchActions, type MatchAction } from "../shared/protocol/match-actions.js";
     import { createRemoteBattleActionTransport } from "../src/battle/action-transport.js";
+    import { createSoloSession } from "../src/solo/session.js";
+    import { createRouter } from "../src/router.js";
+    const solo = createSoloSession();
+    solo.applyAction("A", matchActions.split(1));
+    const outlet = document.createElement("main");
+    const page = { mount: () => () => {} };
+    createRouter({ routes: { "/": page, "/lazy": async () => page }, outlet, notFound: page });
     import { ROOM_FORMATS, type RoomFormatId, type RoomSeat } from "../shared/protocol/room-formats.js";
     import { evaluateRulesetCompatibility } from "../shared/protocol/ruleset-version.js";
     import { GAME_VERSION_LABELS, PUBLISHED_GAME_VERSIONS, type GameVersion } from "../shared/game-version.js";
@@ -73,6 +80,10 @@ function checkTypeErrors() {
     ["createSeededRng(123).fork(1);", 2345],
     ["setCooldownProgress(missingStyle, 1, 2);", 2345],
     ["matchActions.split(3);", 2345],
+    ['solo.applyAction("P3", matchActions.split(1));', 2345],
+    ['solo.shipControl("sub3");', 2345],
+    ['createRouter({ routes: { "/": { mount: () => 1 } }, outlet, notFound: page });', 2322],
+    ['window.__navigate?.("/", { replace: 1 });', 2322],
     ["matchActions.setRoute({ endX: 1 });", 2345],
     ["matchActions.routeControl({ endX: 1, endY: 2 });", 2353],
     ['matchActions.castSubSkill({ shipKey: "main" });', 2322],

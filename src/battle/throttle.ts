@@ -70,6 +70,6 @@ export function throttleGearFromShortcut(event: ShortcutEvent | null | undefined
   return null;
 }
 
-export function throttleValueForGear(gear: number): number {
+export function throttleValueForGear(gear: Parameters<typeof throttleForGear>[0]): number {
   return throttleForGear(gear);
 }

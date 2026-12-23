@@ -3,7 +3,7 @@ import { normalizeThrottleToGear } from "../../shared/game/rules/throttle.js";
 type ThrottleIntent = { seq: number; throttle: number; createdAtMs: number; ackedAtMs: number | null };
 type Confirmation = {
   ackSeq?: number;
-  ships?: Readonly<Record<string, { readonly throttle: number } | undefined>>;
+  ships?: Readonly<Record<string, { readonly throttle: number } | undefined>> | null;
   nowMs?: number;
 };
 

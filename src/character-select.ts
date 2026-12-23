@@ -1412,7 +1412,7 @@ export function createCharacterSelect(onLaunch: Launch, opts: SelectOptions = {}
 // ═══════════════════════════════════════════════════
 // In-game Portrait Drawing Utility
 // ═══════════════════════════════════════════════════
-export function drawInGamePortrait(ctx: CanvasRenderingContext2D, charId: string | null | undefined, canvasWidth: number, canvasHeight: number, alpha = 0.18, color: Faction = "blue", side: "left" | "right" = "right") {
+export function drawInGamePortrait(ctx: Pick<CanvasRenderingContext2D, "save" | "restore" | "globalAlpha" | "drawImage">, charId: string | null | undefined, canvasWidth: number, canvasHeight: number, alpha = 0.18, color: Faction = "blue", side: "left" | "right" = "right") {
   if (!charId || !CHARACTER_THEMES[charId]) return;
 
   // 只画原始立绘（带真实透明通道），不再合成底图、也不画边缘羽化矩形，

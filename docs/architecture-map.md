@@ -48,15 +48,15 @@ flowchart TB
 ```mermaid
 flowchart TB
   subgraph client[浏览器入口与交互]
-    menu["src/main.js / router.js / menu.ts"]
+    menu["src/main.ts / router.ts / menu.ts"]
     select["character-select.ts<br/>character-presentation.ts / i18n.ts"]
-    solo["src/solo.js<br/>单人页面编排"]
-    online["src/online.js<br/>玩家与观战页面编排"]
+    solo["src/solo.ts<br/>单人页面编排"]
+    online["src/online.ts<br/>玩家与观战页面编排"]
     input["battle/input.ts / scout-joystick.ts<br/>ship-selection.ts / throttle.ts"]
     actions["shared/protocol/match-actions.js<br/>标准动作数据"]
     local["battle/action-transport.js<br/>createLocalBattleActionTransport"]
     remote["battle/action-transport.js<br/>createRemoteBattleActionTransport"]
-    session["solo/session.js<br/>私有模拟、时钟、前后权威帧"]
+    session["solo/session.ts<br/>私有模拟、时钟、前后权威帧"]
     transport["online/snapshot-transport.ts<br/>差量基线、收包历史、时钟偏移"]
     sync["online/state-sync.ts<br/>online/throttle-command-state.ts"]
   end

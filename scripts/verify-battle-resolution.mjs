@@ -30,7 +30,7 @@ for (let i = 1; i < curve.length; i++) {
 const vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 }, plugins: [{
   name: "battle-resolution-fixture",
   transform(code, id) {
-    if (id.endsWith("/src/solo.js") || id.endsWith("/src/online.js")) return `${code}\nglobalThis.resolutionFixture = { get renderer() { return battleRenderer; }, get camera() { return camera; }, stop() { running = false; cancelAnimationFrame(rafId); camera.destroy(); } };`;
+    if ((id.endsWith("/src/solo.ts") || id.endsWith("/src/solo.js")) || (id.endsWith("/src/online.ts") || id.endsWith("/src/online.js"))) return `${code}\nglobalThis.resolutionFixture = { get renderer() { return battleRenderer; }, get camera() { return camera; }, stop() { running = false; cancelAnimationFrame(rafId); camera.destroy(); } };`;
     return null;
   },
 }] });

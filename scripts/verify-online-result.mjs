@@ -11,7 +11,7 @@ const { RULESET_VERSION } = await import("../shared/protocol/ruleset-version.js"
 const vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 }, plugins: [{
   name: "result-view-fixture",
   transform(code, id) {
-    if (id.endsWith("/src/online.js")) return `${code}\nglobalThis.resultFixture = { get timeline() { return snapshotTransport.state; }, get connected() { return app.connected && app.ws?.readyState === WebSocket.OPEN; } };`;
+    if ((id.endsWith("/src/online.ts") || id.endsWith("/src/online.js"))) return `${code}\nglobalThis.resultFixture = { get timeline() { return snapshotTransport.state; }, get connected() { return app.connected && app.ws?.readyState === WebSocket.OPEN; } };`;
     return null;
   },
 }] });

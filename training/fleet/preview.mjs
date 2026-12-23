@@ -9,8 +9,8 @@ const { selectedModel } = await import("../../shared/game/ai/policy/fleet/select
 
 const local = import.meta.dirname;
 const root = resolve(local,"../..");
-const soloEntry = normalizePath(resolve(root,"src/solo.js"));
-const soloSetup = normalizePath(resolve(root,"src/solo-setup.js"));
+const soloEntry = normalizePath(resolve(root,"src/solo.ts"));
+const soloSetup = normalizePath(resolve(root,"src/solo-setup.ts"));
 const previewSession = normalizePath(resolve(local,"preview-session.mjs"));
 const actor = "virtual:fleet-actor";
 

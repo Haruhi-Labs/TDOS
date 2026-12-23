@@ -7,7 +7,7 @@
 ## 总体依赖方向
 
 ```text
-页面编排（solo.js / online.js / server-main.ts）
+页面编排（solo.ts / online.ts / server-main.ts）
   ├─ 领域入口（game-core.js / i18n.ts / character-select.ts / battle/render.ts）
   │    └─ 单一职责模块（shared/game/*、src/i18n/*、src/character-select/*、src/battle/render/*、src/battle/webgl/*）
   └─ 基础设施（shared/protocol/*、battle/action-transport.ts、online/*、network-patch.ts、server/*）
@@ -78,7 +78,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 
 弹体创建由 `MatchSimulation.spawnProjectile` 发布，攻击者负责射击资格与冷却。`systems/projectile-system.js` 的 `ProjectileSystem` 独占弹体集合、创建发布、来源清理和活集合遍历；成员视图冻结，创建与推进不接受外部数组。它规定拦截先于移动和活集合筛选，`characters/interactions/projectile-phase.js` 适配护盾与支援防御；清理死亡弹体并发布集合后才收尾修复护盾。勇者之力由 `characters/haruhi/hero-power-runtime.js` 持有战斗事件生命周期；`runtime/match-feedback.js` 只持有护盾/猎杀表现记录及限频，不能负责伤害、控制或目标重选。死亡规则在 `characters/interactions/ship-destruction.js` 同步完成，表现消费不回写规则。
 
-`src/solo/session.js` 独立持有本地模拟、固定步时钟与前后权威帧。单人页面通过标准动作写入、通过冻结快照和即时控制投影读取；每次推进、输入尝试和教程阶段转换使投影失效，未变化的显示帧复用快照。不能只按动作返回成功与否失效，因为失败施放也可能经过扣费与退款。插值输出仍只供显示消费。
+`src/solo/session.ts` 独立持有本地模拟、固定步时钟与前后权威帧。单人页面通过标准动作写入、通过冻结快照和即时控制投影读取；每次推进、输入尝试和教程阶段转换使投影失效，未变化的显示帧复用快照。不能只按动作返回成功与否失效，因为失败施放也可能经过扣费与退款。插值输出仍只供显示消费。
 
 服务端输入队列和快照流分别用私有会话保存待处理动作、确认序号、差量基线和拥塞档位。房间生命周期通过重置操作通知它们，连接记录不再携带这些可写字段。快照流消费后冻结共享帧，补帧、协议升级和确认通过显式方法提交；大厅和结算视图只读取独立上下文，结算显示去重由视图持有，胜者变化通过事件回调通知页面。
 
@@ -118,7 +118,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `src/battle/battle-view.ts` 提供单人、联机与观战共用的只读战场视图上下文 `BattleView`：统一解析 `seatOrder`、各席阵营归属（`sideId`）、友敌关系、受控席位与只读查看席位，并在显示边界完成多舰队色板映射，不回写权威快照或修改传统 A/B 双席顺序与配色。
 - `src/battle/state-interpolation.ts` 与 `src/online/state-sync.ts` 按 `seatOrder` 遍历全部席位执行舰船、光球、护盾、视野波、激光、公开扫线、额外舰船与弹体的显示插值与平滑；跨队转移实体时重置旧队插值缓存，本地航线覆盖仅绑定受控席位。
 - `src/battle/render.ts` 及 `src/battle/render/*`、`src/battle/webgl/*` 消费 `BattleView` 在 WebGL2、WebGL1 与 Canvas2D 三端保持一致绘制，严格遵循多敌视野迷雾、仅本席可见的私有雷达回波，以及第三方迷雾猎杀标记隐私边界。
-- 联机对战页面（`src/online.js`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.ts` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
+- 联机对战页面（`src/online.ts`）仅允许玩家控制自己所在且仍存活的席位；操作前读取最新权威快照校验控制权与禁控状态。同阵营队友状态通过 `src/battle/hud.ts` 的只读队友列表查看，切换只读查看席位不得改写受控席位、选舰或发送队友指令；己方全灭后锁定控制并展示淘汰状态横幅，不自动提升为全视野观战。
 - 大厅、等待室与比赛准备台由 `src/online/room-readiness.ts`、`src/online/lobby-view.ts`、`src/online/tournament-view.ts` 与 `src/online/spectator-view.ts` 共同驱动：大厅仅开放服务端公布与客户端完整支持能力的玩法格式交集（当前覆盖 `duel`、`2v2`、`3v3`、`ffa`，多席格式禁用旧 `mode: "ai"` 快捷建房，改为在 `mode: "pvp"` 准备房中通过 `bot_fill_v1` / `bot_difficulty_v1` 填充 AI 与切换房间统一 AI 难度）；创建、加入、换阵营及 `set_seat_bot` / `fill_bots` / `set_bot_difficulty` 请求只提交意图，席位/阵营归属、AI 难度、就绪失效与开局锁定完全以服务端权威 `room_state` 刷新；普通多席房房主（占席玩家）与比赛房主持（独立观战席）权限清楚分离，退出、返回大厅、断连与房间回收按统一顺序清空本局动作入口、预测、焦点与快照并保留连接级单调递增序号。
 - 多人模式 AI 填充遵循以下契约：
   - **信息权限**：多舰队 AI 消费 `multi-fleet-ai-v1` 非特权观测（`privileged: null`、`visibleHostiles`、按来源区分的 `hostileEffects` 与有限队友摘要），不读取隐藏敌舰、敌方出生点或全场血量/存活人数，动作经 `createActionPort` 与 `applyMatchAction` 限制在本席。
@@ -220,7 +220,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 - `src/battle/render/radar.ts`：长门雷达的扫线、远近回波和移动端小地图雷达表现。
 - `src/battle/render/vision-wave.ts`：朝仓视野波与古泉撞击能量波在主战场和小地图上的共用波带表现；双方都能看到波纹，只有朝仓视野波提供真实视野。
 - `src/battle/render/koizumi-barrier.ts`：古泉能量圈、局部受击弧光与三类冲撞对应的破盾动画。
-- `src/solo.js`、`src/online.js`：只编排各模式生命周期、输入和数据来源，不复制公共战场表现。
+- `src/solo.ts`、`src/online.ts`：只编排各模式生命周期、输入和数据来源，不复制公共战场表现。
 
 ### 联机链路
 
@@ -295,7 +295,7 @@ AI 内部的 `IntelTracker` 独占已确认接触和反应延迟队列，入队�
 | 长门雷达视觉 | `src/battle/render/radar.ts` | 雷达状态生成逻辑 |
 | 朝仓视野波视觉 | `src/battle/render/vision-wave.ts` | 视野波规则与单人/联机/观战回归 |
 | 古泉能量圈视觉 | `src/battle/render/koizumi-barrier.ts` | 弹体、射线、冲撞事件与单人/联机/观战回归 |
-| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.ts` | `src/solo.js`、`src/online/state-sync.ts`、`scripts/verify-online-state-sync.mjs` |
+| 单人/联机画面抖动与状态插值 | `src/battle/state-interpolation.ts` | `src/solo.ts`、`src/online/state-sync.ts`、`scripts/verify-online-state-sync.mjs` |
 | 联机快照时间轴、外推和预测 | `src/online/state-sync.ts` | `src/online/snapshot-transport.ts`、`scripts/verify-online-state-sync.mjs` |
 | 新增或修改战斗动作 | `shared/protocol/match-actions.ts` | `shared/game/runtime/action-dispatcher.js`、本地/远程传输测试 |
 | 规则版本与兼容门禁 | `shared/protocol/ruleset-version.ts` | `src/online/snapshot-transport.ts`、`server/server-main.ts` |

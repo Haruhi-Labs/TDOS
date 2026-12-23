@@ -16,8 +16,26 @@ import { t } from "./i18n.js";
 const RAW_BASE = import.meta.env.BASE_URL || "/"; // "/" 或 "/game/"
 const BASE = RAW_BASE.replace(/\/+$/, ""); // "" 或 "/game"
 
+type Navigate = (path: string, options?: { replace?: boolean }) => void;
+type Cleanup = () => void;
+type Page = {
+  mount(root: HTMLElement, context: { navigate: Navigate }): void | Cleanup | Promise<void | Cleanup>;
+};
+type Module = (Page & { default?: Partial<Page> }) | { default: Page; mount?: never };
+type Route = Module | (() => Promise<Module>);
+type RouterOptions = {
+  routes: Record<string, Route>;
+  outlet: HTMLElement;
+  notFound: Route;
+  onNavigate?: (path: string) => void;
+};
+
+declare global {
+  interface Window { __navigate?: Navigate }
+}
+
 // location.pathname → 应用路径（剥掉 base 前缀）
-function toAppPath(pathname) {
+function toAppPath(pathname: string) {
   let p = pathname || "/";
   if (BASE && (p === BASE || p.startsWith(BASE + "/"))) {
     p = p.slice(BASE.length) || "/";
@@ -27,19 +45,19 @@ function toAppPath(pathname) {
 }
 
 // 应用路径 → 完整 URL 路径（拼上 base）
-function toUrlPath(appPath) {
+function toUrlPath(appPath: string) {
   if (!appPath || appPath === "/") return RAW_BASE; // "/" 或 "/game/"
   return BASE + appPath; // "/play" 或 "/game/play"
 }
 
-export function createRouter({ routes, outlet, notFound, onNavigate }) {
-  let teardown = null; // 当前路由的卸载函数
+export function createRouter({ routes, outlet, notFound, onNavigate }: RouterOptions) {
+  let teardown: Cleanup | null = null; // 当前路由的卸载函数
   let token = 0; // 防止异步挂载竞态（快速连点）
 
-  async function loadModule(entry) {
+  async function loadModule(entry: Route): Promise<Page> {
     // entry 可以是模块对象（含 mount），或返回 Promise<模块> 的函数（懒加载）
     const mod = typeof entry === "function" ? await entry() : entry;
-    return mod && mod.default && mod.default.mount ? mod.default : mod;
+    return mod && mod.default && mod.default.mount ? mod.default as Page : mod as Page;
   }
 
   function clearCurrent() {
@@ -54,7 +72,7 @@ export function createRouter({ routes, outlet, notFound, onNavigate }) {
     outlet.innerHTML = "";
   }
 
-  async function render(path) {
+  async function render(path: string) {
     const myToken = ++token;
     const entry = routes[path] || notFound;
 
@@ -85,7 +103,7 @@ export function createRouter({ routes, outlet, notFound, onNavigate }) {
   }
 
   // path 为应用路径（/、/play …），对外（含 window.__navigate）统一用此约定
-  function navigate(path, { replace = false } = {}) {
+  function navigate(path: string, { replace = false } = {}) {
     const url = toUrlPath(path);
     if (url === location.pathname) return;
     if (replace) history.replaceState({}, "", url);
@@ -93,10 +111,10 @@ export function createRouter({ routes, outlet, notFound, onNavigate }) {
     render(path);
   }
 
-  function onClick(event) {
+  function onClick(event: MouseEvent) {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const anchor = event.target.closest("a");
+    const anchor = (event.target as Element).closest("a");
     if (!anchor) return;
     const href = anchor.getAttribute("href");
     if (!href || !href.startsWith("/")) return; // 外链 / 锚点 / 协议链接

@@ -61,9 +61,9 @@ for (const locale of ["en", "ja"]) for (const [id, def] of Object.entries(STATUS
 const vite = await createServer({ root: resolve(import.meta.dirname, ".."), logLevel: "silent", server: { host: "127.0.0.1", port: 0 }, plugins: [{
   name: "bunny-view-fixture",
   transform(code, id) {
-    if (id.endsWith("/src/solo/session.js")) return code.replace("simulation = createSimulation(options);", "simulation = createSimulation(options); globalThis.testSoloSimulation = simulation; globalThis.invalidateSoloSnapshot = () => { dirty = true; };");
-    if (id.endsWith("/src/solo.js")) return `${code}\nglobalThis.bunnyFixture = { get app() { return app; }, get simulation() { return globalThis.testSoloSimulation; }, publish(state) { globalThis.invalidateSoloSnapshot(); app.paused = true; app.state = state; app.renderState = state; app.playerLoadout = state.teams.A.loadout; updateShipSwitchLabels(app.playerLoadout); globalThis.testSoloSimulation.serializeState = () => state; updateUi(); } };`;
-    if (id.endsWith("/src/online.js")) return `${code}\nglobalThis.bunnyFixture = { get app() { return app; }, get timeline() { return snapshotTransport.state; } };`;
+    if ((id.endsWith("/src/solo/session.ts") || id.endsWith("/src/solo/session.js"))) return code.replace("simulation = createSimulation(options);", "simulation = createSimulation(options); globalThis.testSoloSimulation = simulation; globalThis.invalidateSoloSnapshot = () => { dirty = true; };");
+    if ((id.endsWith("/src/solo.ts") || id.endsWith("/src/solo.js"))) return `${code}\nglobalThis.bunnyFixture = { get app() { return app; }, get simulation() { return globalThis.testSoloSimulation; }, publish(state) { globalThis.invalidateSoloSnapshot(); app.paused = true; app.state = state; app.renderState = state; app.playerLoadout = state.teams.A.loadout; updateShipSwitchLabels(app.playerLoadout); globalThis.testSoloSimulation.serializeState = () => state; updateUi(); } };`;
+    if ((id.endsWith("/src/online.ts") || id.endsWith("/src/online.js"))) return `${code}\nglobalThis.bunnyFixture = { get app() { return app; }, get timeline() { return snapshotTransport.state; } };`;
     return null;
   },
 }] });

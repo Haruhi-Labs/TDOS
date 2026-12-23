@@ -14,7 +14,7 @@ function clampGear(gear: number) {
   return Math.max(0, Math.min(THROTTLE_GEAR_VALUES.length - 1, gear));
 }
 
-export function throttleForGear(gear: number) {
+export function throttleForGear(gear: number | string | undefined) {
   return THROTTLE_GEAR_VALUES[clampGear(Math.round(Number(gear) || 0))];
 }
 

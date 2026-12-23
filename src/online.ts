@@ -1,3 +1,9 @@
+import type { Loadout } from "./profile.js";
+import type { MatchAction, ShipKey } from "../shared/protocol/match-actions.js";
+import type { BattleState, BattleShip, BattleTeam, BattleOutcome } from "../shared/protocol/battle-state.types.js";
+import type { OnlineRoom, LobbyRoom } from "./online/room-readiness.js";
+import type { SnapshotMessage } from "./online/snapshot-transport.js";
+import type { RoomFormatId } from "../shared/protocol/room-formats.js";
 import { copyPlainData, freezePlainData } from "../shared/data/plain-data.js";
 import { DEFAULT_TEAM_LOADOUT, cloneLoadout, normalizeLoadout } from "../shared/game/characters/catalog.js";
 import { DEFAULT_WORLD_SIZE } from "../shared/game/foundation/constants.js";
@@ -97,127 +103,204 @@ import {
   requestGameIdentityTicket,
 } from "./identity.js";
 
+type ShipButton = HTMLButtonElement & { dataset: DOMStringMap & { ship: ShipKey } };
+type Point = { x: number; y: number };
+type Route = NonNullable<BattleShip["route"]>;
+type Stars = (Point & { r: number; p: number })[];
+type DisplayState = BattleState & {
+  selectedShips?: Readonly<Record<string, ShipKey>>;
+  outcome?: BattleOutcome | null;
+  winnerSeat?: string | null;
+  formatId?: RoomFormatId;
+};
+type RouteOverride = { seq: number; route: Route; createdAtMs: number; ackedAtMs: number | null };
+type RoomUpdate = {
+  room?: OnlineRoom | null;
+  self?: { seat: string | null; sideId?: string; spectating?: boolean; isHost?: boolean; isOwner?: boolean; loadout?: Loadout };
+};
+type OnlineApp = {
+  ws: WebSocket | null;
+  connected: boolean;
+  playerId: string | null;
+  room: (OnlineRoom & { countdownEndsAt?: number }) | null;
+  seat: string | null;
+  sideId: string | null;
+  inspectedSeat: string | null;
+  spectating: boolean;
+  isRoomHost: boolean;
+  isRoomOwner: boolean;
+  selectedFormatId: RoomFormatId;
+  cachedRooms: LobbyRoom[];
+  supportsTournamentRooms: boolean;
+  seq: number;
+  ackSeq: number;
+  throttle: number;
+  routeOverrides: Map<string, RouteOverride>;
+  suppressClick: boolean;
+  lastRenderState: BattleState | null;
+  lastMatchPhase: BattleState["phase"] | null;
+  lastWinnerSeat: string | null;
+  lastOutcome: OnlineRoom["outcome"] | Exclude<Parameters<NonNullable<Parameters<typeof createOnlineResultView>[0]["onWinner"]>>[0], string> | null;
+  lastHudRefreshMs?: number;
+  connectAttemptId: number;
+  playerLoadout: Loadout;
+  selectedShipKey: ShipKey;
+  selectedZoneId: number;
+  pointer: Point;
+  drag: { handle: "control" | "end"; shipKey: ShipKey; lastSentAt: number } | null;
+  pendingSubSkillAim: { shipKey: Exclude<ShipKey, "main"> } | null;
+  destructionEffects: ReturnType<typeof createShipDestructionEffects>;
+  mobileMode: boolean;
+  stars: Stars;
+};
+type PageUi = Record<"mobileShipButtons" | "shipSwitchButtons", ShipButton[]> &
+  Record<
+    "serverTargetValue" | "connectionValue" | "pingValue" | "jitterValue" | "interpValue"
+    | "roomFormatDropdown" | "roomFormatMeta" | "lobbyNotice" | "roomList" | "roomSummary"
+    | "roomStagingPanel" | "battleControls" | "seatValue" | "hullValue" | "energyValue"
+    | "splitValue" | "zoneValue" | "powerValue" | "zoomValue" | "onlineLoadoutPreview"
+    | "onlineNicknameValue" | "onlineLog" | "allyFleetSection" | "allyFleetRoster" | "allyInspectDetail"
+    | "overlay" | "overlayTitle" | "lobbyView" | "battleView" | "mobileBattleHud"
+    | "mobileBattleSummary" | "mobileBattleHint", HTMLElement> &
+  Record<
+    "connectBtn" | "disconnectBtn" | "applyNameBtn" | "createPublicBtn" | "createPrivateBtn"
+    | "createAiRoomBtn" | "createTournamentBtn" | "joinCodeBtn" | "refreshRoomsBtn" | "leaveRoomBtn"
+    | "zoomOutBtn" | "zoomInBtn" | "splitOneBtn" | "splitTwoBtn" | "scoutBtn"
+    | "autoScoutBtn" | "flagshipBtn" | "subSkillBtn" | "applyLoadoutOnlineBtn" | "openFleetSelectBtn"
+    | "overlayActionBtn" | "mobileCenterBtn" | "mobileZoomOutBtn" | "mobileZoomInBtn" | "mobileSplitOneBtn"
+    | "mobileSplitTwoBtn" | "mobileScoutBtn" | "mobileAutoScoutBtn" | "mobileFlagshipBtn" | "mobileSubSkillBtn", HTMLButtonElement> &
+  Record<"playerNameInput" | "joinCodeInput", HTMLInputElement> &
+  Record<
+    "roomFormatSelect" | "shipSelect" | "onlineMainRole" | "onlineSub1Role" | "onlineSub2Role", HTMLSelectElement> &
+  { selectedValue: { textContent?: string | null } } &
+  Record<"powerGearButtons" | "mobileThrottleButtons", HTMLButtonElement[]> &
+  { fleetRows: NonNullable<Parameters<typeof renderFleetRoster>[0]["fleetRows"]> } &
+  { battleEliminatedBanner?: HTMLElement | null; battleDisconnectNotice?: HTMLElement | null };
+
 // 可挂载模块状态：每次 mount 重新初始化（同一时刻只挂载一个模式）
-let canvas, ctx, ui, app;
-let battleRenderer = null;
-let ac = null; // AbortController：统一移除 window 级监听
+let canvas: HTMLCanvasElement;
+let ctx: ReturnType<typeof createNativeBattleRenderer>["ctx"];
+let ui: PageUi;
+let app: OnlineApp;
+let battleRenderer: ReturnType<typeof createNativeBattleRenderer> | null = null;
+let ac: AbortController | null = null; // AbortController：统一移除 window 级监听
 let rafId = 0; // 渲染循环句柄
 let running = false; // 渲染循环开关
-let charSelect = null; // 选角覆盖层（与单机一致），卸载时移除
-let camera = null; // 共享战场相机（src/battle/camera.js），mount 时创建
-let stateSync = null; // 快照插值、外推和显示态平滑
-let profileController = null; // 昵称、档案编队与对应 DOM 同步
-let resultView = null; // 联机结算卡片
-let lobbyView = null; // 大厅房间列表与摘要
-let snapshotTransport = null; // 延迟测量、差量解码与快照队列
-let actionTransport = null; // 统一动作协议的远程传输适配器
-let throttleCommandState = null; // 每艘舰待权威快照确认的换挡意图
-let spectatorView = null; // 独立观战展板，只读取房间资料和权威快照
-let spectatorCameraInput = null;
-let tournamentView = null;
-let statusEffectTooltip = null;
-let roomFormatDropdown = null;
+let charSelect: ReturnType<typeof createCharacterSelect> | null = null; // 选角覆盖层（与单机一致），卸载时移除
+let camera: ReturnType<typeof createBattleCamera> | null = null; // 共享战场相机（src/battle/camera.js），mount 时创建
+let stateSync: ReturnType<typeof createOnlineStateSync> | null = null; // 快照插值、外推和显示态平滑
+let profileController: ReturnType<typeof createOnlineProfileController> | null = null; // 昵称、档案编队与对应 DOM 同步
+let resultView: ReturnType<typeof createOnlineResultView> | null = null; // 联机结算卡片
+let lobbyView: ReturnType<typeof createOnlineLobbyView> | null = null; // 大厅房间列表与摘要
+let snapshotTransport: ReturnType<typeof createOnlineSnapshotTransport> | null = null; // 延迟测量、差量解码与快照队列
+let actionTransport: ReturnType<typeof createRemoteBattleActionTransport> | null = null; // 统一动作协议的远程传输适配器
+let throttleCommandState: ReturnType<typeof createThrottleCommandState> | null = null; // 每艘舰待权威快照确认的换挡意图
+let spectatorView: ReturnType<typeof createSpectatorView> | null = null; // 独立观战展板，只读取房间资料和权威快照
+let spectatorCameraInput: ReturnType<typeof bindDirectorCameraInput> | null = null;
+let tournamentView: ReturnType<typeof createTournamentView> | null = null;
+let statusEffectTooltip: ReturnType<typeof createStatusEffectTooltip> | null = null;
+let roomFormatDropdown: ReturnType<typeof enhanceCustomSelect> | null = null;
 
-const SHIP_CONTROL_ACTIONS = new Set([
+const SHIP_CONTROL_ACTIONS = new Set<string>([
   MATCH_ACTION_TYPES.SET_ROUTE, MATCH_ACTION_TYPES.ROUTE_CONTROL, MATCH_ACTION_TYPES.ROUTE_END,
   MATCH_ACTION_TYPES.SET_THROTTLE, MATCH_ACTION_TYPES.CLEAR_ROUTE,
   MATCH_ACTION_TYPES.CAST_SUB_SKILL,
 ]);
 
-function addWin(type, handler) {
+function addWin<Key extends keyof WindowEventMap>(type: Key, handler: (event: WindowEventMap[Key]) => void) {
   window.addEventListener(type, handler, ac ? { signal: ac.signal } : undefined);
 }
 
 function cacheDom() {
-  canvas = document.getElementById("gameCanvas");
+  canvas = document.getElementById("gameCanvas") as HTMLCanvasElement;
   battleRenderer = createNativeBattleRenderer(canvas);
   canvas = battleRenderer.canvas;
   ctx = battleRenderer.ctx;
   ui = {
-  serverTargetValue: document.getElementById("serverTargetValue"),
-  connectBtn: document.getElementById("connectBtn"),
-  disconnectBtn: document.getElementById("disconnectBtn"),
-  connectionValue: document.getElementById("connectionValue"),
-  pingValue: document.getElementById("pingValue"),
-  jitterValue: document.getElementById("jitterValue"),
-  interpValue: document.getElementById("interpValue"),
-  playerNameInput: document.getElementById("playerNameInput"),
-  applyNameBtn: document.getElementById("applyNameBtn"),
-  roomFormatDropdown: document.getElementById("roomFormatDropdown"),
-  roomFormatSelect: document.getElementById("roomFormatSelect"),
-  roomFormatMeta: document.getElementById("roomFormatMeta"),
-  lobbyNotice: document.getElementById("lobbyNotice"),
-  createPublicBtn: document.getElementById("createPublicBtn"),
-  createPrivateBtn: document.getElementById("createPrivateBtn"),
-  createAiRoomBtn: document.getElementById("createAiRoomBtn"),
-  createTournamentBtn: document.getElementById("createTournamentBtn"),
-  joinCodeInput: document.getElementById("joinCodeInput"),
-  joinCodeBtn: document.getElementById("joinCodeBtn"),
-  refreshRoomsBtn: document.getElementById("refreshRoomsBtn"),
-  roomList: document.getElementById("roomList"),
-  roomSummary: document.getElementById("roomSummary"),
-  roomStagingPanel: document.getElementById("roomStagingPanel"),
-  leaveRoomBtn: document.getElementById("leaveRoomBtn"),
-  battleControls: document.getElementById("battleControls"),
-  seatValue: document.getElementById("seatValue"),
-  hullValue: document.getElementById("hullValue"),
-  energyValue: document.getElementById("energyValue"),
-  splitValue: document.getElementById("splitValue"),
-  zoneValue: document.getElementById("zoneValue"),
-  selectedValue: document.getElementById("onlineSelectedValue"),
-  shipSelect: document.getElementById("onlineShipSelect"),
-  shipSwitchButtons: Array.from(document.querySelectorAll("#shipQuickSwitch .ship-switch-btn")),
-  powerGearButtons: Array.from(document.querySelectorAll("#powerGearControl .throttle-gear-btn")),
-  powerValue: document.getElementById("powerValue"),
-  zoomOutBtn: document.getElementById("zoomOutBtn"),
-  zoomInBtn: document.getElementById("zoomInBtn"),
-  zoomValue: document.getElementById("zoomValue"),
-  splitOneBtn: document.getElementById("splitOneBtn"),
-  splitTwoBtn: document.getElementById("splitTwoBtn"),
-  scoutBtn: document.getElementById("scoutBtn"),
-  autoScoutBtn: document.getElementById("autoScoutBtn"),
-  flagshipBtn: document.getElementById("flagshipBtn"),
-  subSkillBtn: document.getElementById("subSkillBtn"),
-  onlineMainRole: document.getElementById("onlineMainRole"),
-  onlineSub1Role: document.getElementById("onlineSub1Role"),
-  onlineSub2Role: document.getElementById("onlineSub2Role"),
-  onlineLoadoutPreview: document.getElementById("onlineLoadoutPreview"),
-  applyLoadoutOnlineBtn: document.getElementById("applyLoadoutOnlineBtn"),
-  openFleetSelectBtn: document.getElementById("openFleetSelectBtn"),
-  onlineNicknameValue: document.getElementById("onlineNicknameValue"),
-  onlineLog: document.getElementById("onlineLog"),
-  fleetRows: Array.from(document.querySelectorAll("#fleetRoster .fleet-row")).map((row) => ({
+  serverTargetValue: document.getElementById("serverTargetValue")!,
+  connectBtn: document.getElementById("connectBtn") as HTMLButtonElement,
+  disconnectBtn: document.getElementById("disconnectBtn") as HTMLButtonElement,
+  connectionValue: document.getElementById("connectionValue")!,
+  pingValue: document.getElementById("pingValue")!,
+  jitterValue: document.getElementById("jitterValue")!,
+  interpValue: document.getElementById("interpValue")!,
+  playerNameInput: document.getElementById("playerNameInput") as HTMLInputElement,
+  applyNameBtn: document.getElementById("applyNameBtn") as HTMLButtonElement,
+  roomFormatDropdown: document.getElementById("roomFormatDropdown")!,
+  roomFormatSelect: document.getElementById("roomFormatSelect") as HTMLSelectElement,
+  roomFormatMeta: document.getElementById("roomFormatMeta")!,
+  lobbyNotice: document.getElementById("lobbyNotice")!,
+  createPublicBtn: document.getElementById("createPublicBtn") as HTMLButtonElement,
+  createPrivateBtn: document.getElementById("createPrivateBtn") as HTMLButtonElement,
+  createAiRoomBtn: document.getElementById("createAiRoomBtn") as HTMLButtonElement,
+  createTournamentBtn: document.getElementById("createTournamentBtn") as HTMLButtonElement,
+  joinCodeInput: document.getElementById("joinCodeInput") as HTMLInputElement,
+  joinCodeBtn: document.getElementById("joinCodeBtn") as HTMLButtonElement,
+  refreshRoomsBtn: document.getElementById("refreshRoomsBtn") as HTMLButtonElement,
+  roomList: document.getElementById("roomList")!,
+  roomSummary: document.getElementById("roomSummary")!,
+  roomStagingPanel: document.getElementById("roomStagingPanel")!,
+  leaveRoomBtn: document.getElementById("leaveRoomBtn") as HTMLButtonElement,
+  battleControls: document.getElementById("battleControls")!,
+  seatValue: document.getElementById("seatValue")!,
+  hullValue: document.getElementById("hullValue")!,
+  energyValue: document.getElementById("energyValue")!,
+  splitValue: document.getElementById("splitValue")!,
+  zoneValue: document.getElementById("zoneValue")!,
+  selectedValue: document.getElementById("onlineSelectedValue")!,
+  shipSelect: document.getElementById("onlineShipSelect") as HTMLSelectElement,
+  shipSwitchButtons: Array.from(document.querySelectorAll<ShipButton>("#shipQuickSwitch .ship-switch-btn")),
+  powerGearButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#powerGearControl .throttle-gear-btn")),
+  powerValue: document.getElementById("powerValue")!,
+  zoomOutBtn: document.getElementById("zoomOutBtn") as HTMLButtonElement,
+  zoomInBtn: document.getElementById("zoomInBtn") as HTMLButtonElement,
+  zoomValue: document.getElementById("zoomValue")!,
+  splitOneBtn: document.getElementById("splitOneBtn") as HTMLButtonElement,
+  splitTwoBtn: document.getElementById("splitTwoBtn") as HTMLButtonElement,
+  scoutBtn: document.getElementById("scoutBtn") as HTMLButtonElement,
+  autoScoutBtn: document.getElementById("autoScoutBtn") as HTMLButtonElement,
+  flagshipBtn: document.getElementById("flagshipBtn") as HTMLButtonElement,
+  subSkillBtn: document.getElementById("subSkillBtn") as HTMLButtonElement,
+  onlineMainRole: document.getElementById("onlineMainRole") as HTMLSelectElement,
+  onlineSub1Role: document.getElementById("onlineSub1Role") as HTMLSelectElement,
+  onlineSub2Role: document.getElementById("onlineSub2Role") as HTMLSelectElement,
+  onlineLoadoutPreview: document.getElementById("onlineLoadoutPreview")!,
+  applyLoadoutOnlineBtn: document.getElementById("applyLoadoutOnlineBtn") as HTMLButtonElement,
+  openFleetSelectBtn: document.getElementById("openFleetSelectBtn") as HTMLButtonElement,
+  onlineNicknameValue: document.getElementById("onlineNicknameValue")!,
+  onlineLog: document.getElementById("onlineLog")!,
+  fleetRows: Array.from(document.querySelectorAll<HTMLButtonElement>("#fleetRoster .fleet-row")).map((row) => ({
     row,
-    key: row.dataset.ship,
-    name: row.querySelector(".fleet-name"),
-    state: row.querySelector(".fleet-state"),
-    hullFill: row.querySelector(".fleet-fill-hull"),
-    hullPct: row.querySelector(".fleet-pct-hull"),
-    enFill: row.querySelector(".fleet-fill-energy"),
-    enPct: row.querySelector(".fleet-pct-energy"),
+    key: row.dataset.ship as ShipKey,
+    name: row.querySelector<HTMLElement>(".fleet-name")!,
+    state: row.querySelector<HTMLElement>(".fleet-state")!,
+    hullFill: row.querySelector<HTMLElement>(".fleet-fill-hull")!,
+    hullPct: row.querySelector<HTMLElement>(".fleet-pct-hull")!,
+    enFill: row.querySelector<HTMLElement>(".fleet-fill-energy")!,
+    enPct: row.querySelector<HTMLElement>(".fleet-pct-energy")!,
   })),
-  allyFleetSection: document.getElementById("allyFleetSection"),
-  allyFleetRoster: document.getElementById("allyFleetRoster"),
-  allyInspectDetail: document.getElementById("allyInspectDetail"),
-  overlay: document.getElementById("overlay"),
-  overlayTitle: document.getElementById("overlayTitle"),
-  overlayActionBtn: document.getElementById("overlayActionBtn"),
-  lobbyView: document.getElementById("lobbyView"),
-  battleView: document.getElementById("battleView"),
-  mobileBattleHud: document.getElementById("mobileBattleHud"),
-  mobileBattleSummary: document.getElementById("mobileBattleSummary"),
-  mobileBattleHint: document.getElementById("mobileBattleHint"),
-  mobileCenterBtn: document.getElementById("mobileCenterBtn"),
-  mobileZoomOutBtn: document.getElementById("mobileZoomOutBtn"),
-  mobileZoomInBtn: document.getElementById("mobileZoomInBtn"),
-  mobileShipButtons: Array.from(document.querySelectorAll("#mobileShipSwitch .mobile-ship-btn")),
-  mobileSplitOneBtn: document.getElementById("mobileSplitOneBtn"),
-  mobileSplitTwoBtn: document.getElementById("mobileSplitTwoBtn"),
-  mobileScoutBtn: document.getElementById("mobileScoutBtn"),
-  mobileAutoScoutBtn: document.getElementById("mobileAutoScoutBtn"),
-  mobileFlagshipBtn: document.getElementById("mobileFlagshipBtn"),
-  mobileSubSkillBtn: document.getElementById("mobileSubSkillBtn"),
-  mobileThrottleButtons: Array.from(document.querySelectorAll("#mobileBattleHud .mobile-throttle-btn")),
+  allyFleetSection: document.getElementById("allyFleetSection")!,
+  allyFleetRoster: document.getElementById("allyFleetRoster")!,
+  allyInspectDetail: document.getElementById("allyInspectDetail")!,
+  overlay: document.getElementById("overlay")!,
+  overlayTitle: document.getElementById("overlayTitle")!,
+  overlayActionBtn: document.getElementById("overlayActionBtn") as HTMLButtonElement,
+  lobbyView: document.getElementById("lobbyView")!,
+  battleView: document.getElementById("battleView")!,
+  mobileBattleHud: document.getElementById("mobileBattleHud")!,
+  mobileBattleSummary: document.getElementById("mobileBattleSummary")!,
+  mobileBattleHint: document.getElementById("mobileBattleHint")!,
+  mobileCenterBtn: document.getElementById("mobileCenterBtn") as HTMLButtonElement,
+  mobileZoomOutBtn: document.getElementById("mobileZoomOutBtn") as HTMLButtonElement,
+  mobileZoomInBtn: document.getElementById("mobileZoomInBtn") as HTMLButtonElement,
+  mobileShipButtons: Array.from(document.querySelectorAll<ShipButton>("#mobileShipSwitch .mobile-ship-btn")),
+  mobileSplitOneBtn: document.getElementById("mobileSplitOneBtn") as HTMLButtonElement,
+  mobileSplitTwoBtn: document.getElementById("mobileSplitTwoBtn") as HTMLButtonElement,
+  mobileScoutBtn: document.getElementById("mobileScoutBtn") as HTMLButtonElement,
+  mobileAutoScoutBtn: document.getElementById("mobileAutoScoutBtn") as HTMLButtonElement,
+  mobileFlagshipBtn: document.getElementById("mobileFlagshipBtn") as HTMLButtonElement,
+  mobileSubSkillBtn: document.getElementById("mobileSubSkillBtn") as HTMLButtonElement,
+  mobileThrottleButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#mobileBattleHud .mobile-throttle-btn")),
   };
   // 「选中」字段已从对战面板移除（信息与切舰按钮/滑块重复）；占位对象吞掉文本写入
   if (!ui.selectedValue) ui.selectedValue = {};
@@ -297,7 +380,7 @@ function initApp() {
     ui,
     socketSend,
     syncLoadoutToServer,
-    isRulesetCompatible: () => snapshotTransport.state.rulesetCompatible,
+    isRulesetCompatible: () => snapshotTransport!.state.rulesetCompatible,
     onOpenLoadout: openOnlineCharSelect,
     onSetSide: (sideId) => socketSend({ type: "set_side", sideId }),
     onSetReady: (ready) => socketSend({ type: "set_ready", ready }),
@@ -345,11 +428,11 @@ function initApp() {
   });
 }
 
-function clampToMapX(x, padding = 0) {
+function clampToMapX(x: number, padding = 0) {
   return clamp(x, padding, LOGICAL - padding);
 }
 
-function clampToMapY(y, padding = 0) {
+function clampToMapY(y: number, padding = 0) {
   return clamp(y, padding, LOGICAL - padding);
 }
 
@@ -361,7 +444,7 @@ function nowMs() {
   return Date.now();
 }
 
-function log(message) {
+function log(message: string) {
   // 日志面板已被「全队舰况」取代；保留函数让各处事件调用安全空转
   if (!ui.onlineLog) {
     return;
@@ -371,11 +454,11 @@ function log(message) {
   row.textContent = `[${time}] ${message}`;
   ui.onlineLog.prepend(row);
   while (ui.onlineLog.children.length > 40) {
-    ui.onlineLog.removeChild(ui.onlineLog.lastChild);
+    ui.onlineLog.removeChild(ui.onlineLog.lastChild!);
   }
 }
 
-function showLobbyNotice(message, tone = "info") {
+function showLobbyNotice(message: string, tone = "info") {
   if (!ui?.lobbyNotice) return;
   const text = String(message || "").trim();
   if (!text) {
@@ -390,8 +473,8 @@ function showLobbyNotice(message, tone = "info") {
   ui.lobbyNotice.classList.add(tone === "error" ? "notice-error" : "notice-info");
 }
 
-function showRoomError(message) {
-  if (isTournamentPreparing()) tournamentView.showError(message);
+function showRoomError(message: string) {
+  if (isTournamentPreparing()) tournamentView!.showError(message);
   else showLobbyNotice(message, "error");
 }
 
@@ -432,15 +515,15 @@ function syncFormatControls() {
   return format;
 }
 
-function setReadoutText(element, next) {
+function setReadoutText(element: HTMLElement | null, next: string) {
   if (element && element.textContent !== next) {
     element.textContent = next;
   }
 }
 
 let lastNetworkReadoutAt = 0;
-let lastBattleControlsEnabled = null;
-let lastBattleControlsMobileHidden = null;
+let lastBattleControlsEnabled: boolean | null = null;
+let lastBattleControlsMobileHidden: boolean | null = null;
 
 function updateNetworkReadout(force = false) {
   const now = nowMs();
@@ -449,9 +532,9 @@ function updateNetworkReadout(force = false) {
     return;
   }
   lastNetworkReadoutAt = now;
-  setReadoutText(ui.pingValue, app.connected ? `${Math.round(snapshotTransport.state.pingMs)}ms` : "-");
-  setReadoutText(ui.jitterValue, app.connected ? `${Math.round(snapshotTransport.state.jitterMs)}ms` : "-");
-  setReadoutText(ui.interpValue, app.connected ? `${Math.round(snapshotTransport.state.interpDelayMs)}ms` : "-");
+  setReadoutText(ui.pingValue, app.connected ? `${Math.round(snapshotTransport!.state.pingMs)}ms` : "-");
+  setReadoutText(ui.jitterValue, app.connected ? `${Math.round(snapshotTransport!.state.jitterMs)}ms` : "-");
+  setReadoutText(ui.interpValue, app.connected ? `${Math.round(snapshotTransport!.state.interpDelayMs)}ms` : "-");
 }
 
 function updateConnectionUi() {
@@ -459,7 +542,7 @@ function updateConnectionUi() {
     ui.connectionValue,
     !app.connected
       ? t("未连接")
-      : snapshotTransport.state.rulesetStatus === "mismatch"
+      : snapshotTransport!.state.rulesetStatus === "mismatch"
         ? t("规则版本不兼容")
         : t("已连接"),
   );
@@ -472,14 +555,14 @@ function updateConnectionUi() {
     sideId: app.sideId,
     isHost: app.isRoomHost,
     connected: app.connected,
-    compatible: snapshotTransport.state.rulesetCompatible,
+    compatible: snapshotTransport!.state.rulesetCompatible,
     roomFeatures: snapshotTransport?.state?.serverRoomFeatures
       ? [...snapshotTransport.state.serverRoomFeatures]
       : [],
   });
   ui.connectBtn.disabled = app.connected;
   ui.disconnectBtn.disabled = !app.connected;
-  const lobbyActionsDisabled = !app.connected || !snapshotTransport.state.rulesetCompatible || Boolean(app.room) || !selectedFormat;
+  const lobbyActionsDisabled = !app.connected || !snapshotTransport!.state.rulesetCompatible || Boolean(app.room) || !selectedFormat;
   if (ui.roomFormatSelect) ui.roomFormatSelect.disabled = lobbyActionsDisabled;
   roomFormatDropdown?.sync();
   ui.createPublicBtn.disabled = lobbyActionsDisabled;
@@ -490,13 +573,13 @@ function updateConnectionUi() {
   ui.joinCodeInput.disabled = lobbyActionsDisabled;
 }
 
-function setBattleControlsEnabled(enabled) {
+function setBattleControlsEnabled(enabled: boolean) {
   const nextEnabled = Boolean(enabled);
   if (lastBattleControlsEnabled !== nextEnabled) {
     lastBattleControlsEnabled = nextEnabled;
     ui.battleControls.classList.toggle("disabled-panel", !nextEnabled);
     for (const element of ui.battleControls.querySelectorAll("button, select, input")) {
-      element.disabled = !nextEnabled;
+      (element as HTMLButtonElement).disabled = !nextEnabled;
     }
   }
   if (ui.mobileBattleHud) {
@@ -513,24 +596,24 @@ function isTournamentPreparing() {
   return app.room?.kind === "tournament" && app.room.status === "waiting";
 }
 
-function setRoomHudVisible(visible) {
+function setRoomHudVisible(visible: boolean) {
   tournamentView?.update({
     room: app.room,
     seat: app.seat,
     sideId: app.sideId,
     isHost: app.isRoomHost,
     connected: app.connected,
-    compatible: snapshotTransport.state.rulesetCompatible,
+    compatible: snapshotTransport!.state.rulesetCompatible,
     roomFeatures: snapshotTransport?.state?.serverRoomFeatures
       ? [...snapshotTransport.state.serverRoomFeatures]
       : [],
   });
-  spectatorView?.update({ active: isSpectatorMode() || isTournamentPreparing(), room: app.room, state: snapshotTransport.state.latestSnapshot?.state, zoom: camera?.zoom });
+  spectatorView?.update({ active: isSpectatorMode() || isTournamentPreparing(), room: app.room, state: snapshotTransport!.state.latestSnapshot?.state, zoom: camera?.zoom });
   if (ui.lobbyView) ui.lobbyView.hidden = !visible;
   if (ui.battleView) ui.battleView.hidden = visible;
 }
 
-function socketSend(payload) {
+function socketSend(payload: object) {
   if (!app.ws || app.ws.readyState !== WebSocket.OPEN) {
     return false;
   }
@@ -542,7 +625,7 @@ function isSpectatorMode() {
   return Boolean(app && app.spectating);
 }
 
-function latestAuthorityState() {
+function latestAuthorityState(): DisplayState | null {
   return snapshotTransport?.state?.latestSnapshot?.state || null;
 }
 
@@ -557,8 +640,8 @@ function canControlBattle() {
   if (
     !app
     || !app.connected
-    || !snapshotTransport.state.rulesetCompatible
-    || !snapshotTransport.state.schemaCompatible
+    || !snapshotTransport!.state.rulesetCompatible
+    || !snapshotTransport!.state.schemaCompatible
     || !app.room
     || app.room.status !== "running"
     || !app.seat
@@ -580,11 +663,11 @@ function canControlBattle() {
   return true;
 }
 
-function validShipKey(shipKey) {
+function validShipKey(shipKey: unknown): ShipKey {
   return isControlledShipKey(shipKey) ? shipKey : "main";
 }
 
-function selectedShipKeyForSeat(state, seat) {
+function selectedShipKeyForSeat(state: DisplayState | null, seat: string) {
   const selectedShips = state && state.selectedShips ? state.selectedShips : null;
   return validShipKey(selectedShips && selectedShips[seat] ? selectedShips[seat] : "main");
 }
@@ -599,7 +682,7 @@ function sendSelectedShipUpdate() {
   });
 }
 
-function bindPressButton(button, handler) {
+function bindPressButton(button: HTMLButtonElement, handler: () => void) {
   if (!button) {
     return;
   }
@@ -669,21 +752,21 @@ function resultContext() {
   }));
 }
 
-function updateEliminatedBanner(visible, own = null) {
+function updateEliminatedBanner(visible: boolean, own: BattleTeam | null = null) {
   if (!ui?.battleEliminatedBanner) return;
   ui.battleEliminatedBanner.hidden = !visible;
   if (!visible) return;
   const title = ui.battleEliminatedBanner.querySelector("strong");
   const detail = ui.battleEliminatedBanner.querySelector("span");
-  title.textContent = t("主副舰已击沉 · 无法继续操作");
+  title!.textContent = t("主副舰已击沉 · 无法继续操作");
   if (app.room?.formatId === "ffa") {
     const remaining = [own?.extraShips, own?.scouts, own?.wingmen]
       .some((units) => Array.isArray(units) && units.some((unit) => unit?.alive));
-    detail.textContent = remaining
+    detail!.textContent = remaining
       ? t("剩余舰机仍在交战，等待本局结果")
       : t("己方已出局，等待其他玩家决出胜负");
   } else {
-    detail.textContent = (app.room?.formatId || "duel") === "duel"
+    detail!.textContent = (app.room?.formatId || "duel") === "duel"
       ? t("等待本局结算")
       : t("同阵营获胜后己方仍计胜利");
   }
@@ -703,10 +786,10 @@ function updateBattleDisconnectNotice() {
 }
 
 function clearMatchRuntime() {
-  snapshotTransport.resetMatchState();
-  stateSync.reset();
+  snapshotTransport!.resetMatchState();
+  stateSync!.reset();
   app.routeOverrides.clear();
-  throttleCommandState.clear();
+  throttleCommandState!.clear();
   app.drag = null;
   app.inspectedSeat = null;
   app.selectedShipKey = "main";
@@ -715,7 +798,7 @@ function clearMatchRuntime() {
   app.lastRenderState = null;
   app.lastMatchPhase = null;
   spectatorCameraInput?.cancel();
-  camera.reset();
+  camera!.reset();
   app.ackSeq = 0;
   app.pendingSubSkillAim = null;
   resetShipDestructionEffects(app.destructionEffects);
@@ -726,7 +809,7 @@ function clearMatchRuntime() {
   resultView?.reset();
 }
 
-function leaveRoomToLobby({ sendLeave = true, notice = null, noticeTone = "info" } = {}) {
+function leaveRoomToLobby({ sendLeave = true, notice = null, noticeTone = "info" }: { sendLeave?: boolean; notice?: string | null; noticeTone?: string } = {}) {
   const hadRoom = Boolean(app.room);
   setBattleControlsEnabled(false);
   if (sendLeave && hadRoom) {
@@ -750,7 +833,7 @@ function leaveRoomToLobby({ sendLeave = true, notice = null, noticeTone = "info"
     if (element) element.disabled = false;
   }
   refreshSkillButtons(null);
-  lobbyView.updateRoomSummary();
+  lobbyView!.updateRoomSummary();
   updateConnectionUi();
   updateBattleDisconnectNotice();
   setRoomHudVisible(true);
@@ -777,7 +860,7 @@ async function connectServer() {
     }
   }
 
-  snapshotTransport.resetConnectionState();
+  snapshotTransport!.resetConnectionState();
   clearMatchRuntime();
   updateConnectionUi();
 
@@ -786,7 +869,7 @@ async function connectServer() {
   const identityTicket = await requestGameIdentityTicket();
   if (currentAttemptId !== app.connectAttemptId) return;
 
-  const tryConnect = (index) => {
+  const tryConnect = (index: number) => {
     if (currentAttemptId !== app.connectAttemptId) {
       return;
     }
@@ -815,14 +898,14 @@ async function connectServer() {
       if (identityTicket) {
         socketSend({ type: "authenticate", ticket: identityTicket });
       }
-      const name = profileController.setNickname(ui.playerNameInput ? ui.playerNameInput.value : "", { persist: true });
+      const name = profileController!.setNickname(ui.playerNameInput ? ui.playerNameInput.value : "", { persist: true });
       if (name) {
         socketSend({ type: "set_name", name });
       }
       socketSend({ type: "set_loadout", loadout: app.playerLoadout });
       socketSend({ type: "set_statistics_profile", profile: statisticsProfile() });
       socketSend({ type: "list_rooms" });
-      snapshotTransport.startPingLoop();
+      snapshotTransport!.startPingLoop();
     });
 
     ws.addEventListener("close", () => {
@@ -839,8 +922,8 @@ async function connectServer() {
       app.playerId = null;
       app.supportsTournamentRooms = false;
       app.cachedRooms = [];
-      snapshotTransport.stopPingLoop();
-      snapshotTransport.resetConnectionState();
+      snapshotTransport!.stopPingLoop();
+      snapshotTransport!.resetConnectionState();
       leaveRoomToLobby({ sendLeave: false, notice: t("连接已断开"), noticeTone: "info" });
       log(t("连接已断开"));
     });
@@ -873,15 +956,15 @@ function disconnectServer() {
   app.playerId = null;
   app.supportsTournamentRooms = false;
   app.cachedRooms = [];
-  snapshotTransport.stopPingLoop();
-  snapshotTransport.resetConnectionState();
+  snapshotTransport!.stopPingLoop();
+  snapshotTransport!.resetConnectionState();
   leaveRoomToLobby({ sendLeave: false, notice: t("连接已断开"), noticeTone: "info" });
   if (ws) {
     ws.close();
   }
 }
 
-function applyRoomState(message) {
+function applyRoomState(message: RoomUpdate) {
   const previousRoomId = app.room ? app.room.roomId : null;
   const previousSpectating = app.spectating;
   app.room = message.room || null;
@@ -896,10 +979,10 @@ function applyRoomState(message) {
   }
   if (message.self && message.self.loadout) {
     app.playerLoadout = normalizeLoadout(message.self.loadout, DEFAULT_TEAM_LOADOUT);
-    profileController.syncLoadoutControls(app.playerLoadout);
+    profileController!.syncLoadoutControls(app.playerLoadout);
   }
 
-  lobbyView.updateRoomSummary();
+  lobbyView!.updateRoomSummary();
   updateConnectionUi();
   updateBattleDisconnectNotice();
 
@@ -912,8 +995,8 @@ function applyRoomState(message) {
   setRoomHudVisible(!showBattleView);
   syncResponsiveMode();
   // 战斗页刚由 hidden 显示时,首次测量可能拿到 0 宽 → 下一帧布局就绪后再校准画布清晰度
-  if (showBattleView) requestAnimationFrame(() => camera.resizeCanvas());
-  profileController.updateShipSwitchLabels(app.playerLoadout);
+  if (showBattleView) requestAnimationFrame(() => camera!.resizeCanvas());
+  profileController!.updateShipSwitchLabels(app.playerLoadout);
   const loadoutLocked = Boolean(app.room && (app.room.status === "countdown" || app.room.status === "running"));
   if (loadoutLocked && charSelect) { charSelect.hide(); charSelect = null; }
   for (const element of [ui.onlineMainRole, ui.onlineSub1Role, ui.onlineSub2Role, ui.applyLoadoutOnlineBtn, ui.openFleetSelectBtn]) {
@@ -943,17 +1026,17 @@ function applyRoomState(message) {
     if (app.room && app.room.winnerSeat) {
       app.lastWinnerSeat = app.room.winnerSeat;
     }
-    const latestState = snapshotTransport.state.latestSnapshot?.state || null;
-    const finalOutcome = latestState?.outcome || app.room?.outcome || app.lastOutcome || null;
+    const latestState = snapshotTransport!.state.latestSnapshot?.state || null;
+    const finalOutcome = (latestState as DisplayState | null)?.outcome || app.room?.outcome || app.lastOutcome || null;
     if (isMultiFleetRoom) {
-      resultView.show(finalOutcome);
+      resultView!.show(finalOutcome);
     } else {
-      const latestWinner = latestState ? latestState.winnerSeat : null;
-      resultView.show(finalOutcome || latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
+      const latestWinner = latestState ? (latestState as DisplayState).winnerSeat : null;
+      resultView!.show(finalOutcome || latestWinner || app.lastWinnerSeat || (app.room ? app.room.winnerSeat : null) || null);
     }
   } else if (!canBattle && !isCountdown) {
     clearMatchRuntime();
-    resultView.close();
+    resultView!.close();
     ui.hullValue.textContent = "-";
     ui.energyValue.textContent = "-";
     ui.splitValue.textContent = "-";
@@ -980,17 +1063,17 @@ function applyRoomState(message) {
   }
 }
 
-function handleRoomClosed(message) {
+function handleRoomClosed(message: { reason?: string; reasonCode?: string }) {
   const reason = translateServerText(message.reason || "房间关闭", message.reasonCode);
   log(reason);
   leaveRoomToLobby({ sendLeave: false, notice: reason, noticeTone: "info" });
 }
 
-function teamBySeat(state, seat) {
+function teamBySeat(state: BattleState | null, seat: string | null): (BattleTeam & { sideId?: string }) | null {
   return teamBySeatStrict(state, seat);
 }
 
-function inspectAllySeat(seat) {
+function inspectAllySeat(seat: string) {
   if (isSpectatorMode() || !app.seat) {
     app.inspectedSeat = null;
     return false;
@@ -1014,15 +1097,15 @@ function inspectAllySeat(seat) {
     const focusShip = allyTeam?.ships
       ? [allyTeam.ships.main, allyTeam.ships.sub1, allyTeam.ships.sub2].find((ship) => ship?.alive)
       : null;
-    if (focusShip && (app.mobileMode || camera.zoom > CAMERA_ZOOM_MIN + 1e-3)) {
-      camera.centerCameraOn(focusShip.x, focusShip.y, true);
+    if (focusShip && (app.mobileMode || camera!.zoom > CAMERA_ZOOM_MIN + 1e-3)) {
+      camera!.centerCameraOn(focusShip.x, focusShip.y, true);
     }
   }
   updateBattleStatus(state);
   return true;
 }
 
-function syncShipSelectOptions(team) {
+function syncShipSelectOptions(team: BattleTeam | null) {
   if (!team || !team.ships) {
     return;
   }
@@ -1035,14 +1118,14 @@ function syncShipSelectOptions(team) {
 
   if (ui.shipSelect) {
     for (const option of Array.from(ui.shipSelect.options)) {
-      const ship = team.ships[option.value];
+      const ship = team.ships[option.value as ShipKey];
       option.disabled = !isShipSelectable(ship);
     }
     ui.shipSelect.value = app.selectedShipKey;
   }
 
   for (const button of ui.shipSwitchButtons) {
-    const key = button.dataset.ship;
+    const key = button.dataset.ship as ShipKey;
     const ship = key ? team.ships[key] : null;
     const enabled = isShipSelectable(ship);
     button.disabled = !enabled;
@@ -1050,7 +1133,7 @@ function syncShipSelectOptions(team) {
   }
 }
 
-function syncPowerFromSelectedShip(team) {
+function syncPowerFromSelectedShip(team: BattleTeam | null) {
   if (!team || !team.ships) {
     return;
   }
@@ -1059,12 +1142,12 @@ function syncPowerFromSelectedShip(team) {
     return;
   }
   const authority = getLatestOwnShip(app.selectedShipKey);
-  const throttle = authority?.bunnyHaruhi?.lockedGear != null ? authority.throttle : throttleCommandState.valueFor(app.selectedShipKey, ship.throttle);
+  const throttle = authority?.bunnyHaruhi?.lockedGear != null ? authority.throttle : throttleCommandState!.valueFor(app.selectedShipKey, ship.throttle);
   const gear = syncThrottleGearControls(ui, throttle);
   app.throttle = throttleValueForGear(gear);
 }
 
-function selectShip(shipKey, state = latestAuthorityState()) {
+function selectShip(shipKey: string, state = latestAuthorityState()) {
   if (!isControlledShipKey(shipKey) || isSpectatorMode() || !app.seat) {
     return false;
   }
@@ -1082,14 +1165,14 @@ function selectShip(shipKey, state = latestAuthorityState()) {
   sendSelectedShipUpdate();
   syncShipSelectOptions(own);
   syncPowerFromSelectedShip(own);
-  if (app.mobileMode || camera.zoom > CAMERA_ZOOM_MIN + 1e-3) {
-    camera.centerCameraOn(ship.x, ship.y, false);
+  if (app.mobileMode || camera!.zoom > CAMERA_ZOOM_MIN + 1e-3) {
+    camera!.centerCameraOn(ship.x, ship.y, false);
   }
   return true;
 }
 
 // 共享 updateSkillButtons 需要选中舰等上下文,这里统一补齐
-function refreshSkillButtons(own) {
+function refreshSkillButtons(own: BattleTeam | null) {
   const selected = own && own.ships ? own.ships[app.selectedShipKey] : null;
   updateSkillButtons(ui, own, {
     selected,
@@ -1099,12 +1182,12 @@ function refreshSkillButtons(own) {
   });
 }
 
-function updateSpectatorBattleStatus(state) {
-  spectatorView.update({ active: true, room: app.room, state, zoom: camera.zoom, targetZoom: camera.targetZoom });
+function updateSpectatorBattleStatus(state: BattleState | null) {
+  spectatorView!.update({ active: true, room: app.room, state, zoom: camera!.zoom, targetZoom: camera!.targetZoom });
   syncMobileHud(ui, null, { visible: false });
 }
 
-function updateBattleStatus(state) {
+function updateBattleStatus(state: BattleState | null) {
   if (isSpectatorMode()) {
     updateSpectatorBattleStatus(state);
     return;
@@ -1127,9 +1210,9 @@ function updateBattleStatus(state) {
     ui.splitValue.textContent = "-";
     ui.zoneValue.textContent = t("战区 -");
     ui.selectedValue.textContent = "-";
-    ui.zoomValue.textContent = `${Math.round(camera.zoom * 100)}%`;
-    ui.zoomOutBtn.disabled = camera.zoom <= CAMERA_ZOOM_MIN + 1e-3;
-    ui.zoomInBtn.disabled = camera.zoom >= CAMERA_ZOOM_MAX - 1e-3;
+    ui.zoomValue.textContent = `${Math.round(camera!.zoom * 100)}%`;
+    ui.zoomOutBtn.disabled = camera!.zoom <= CAMERA_ZOOM_MIN + 1e-3;
+    ui.zoomInBtn.disabled = camera!.zoom >= CAMERA_ZOOM_MAX - 1e-3;
     refreshSkillButtons(null);
     renderFleetRoster(ui, null, {});
     renderAllyRoster(ui, null, {});
@@ -1142,9 +1225,9 @@ function updateBattleStatus(state) {
   ui.hullValue.textContent = `${Math.round((own.hullRatio || 0) * 100)}%`;
   ui.splitValue.textContent = localizedSplitLabel(own.splitLevel);
   ui.zoneValue.textContent = t("战区 {zone}", { zone: app.selectedZoneId });
-  ui.zoomValue.textContent = `${Math.round(camera.zoom * 100)}%`;
-  ui.zoomOutBtn.disabled = camera.zoom <= CAMERA_ZOOM_MIN + 1e-3;
-  ui.zoomInBtn.disabled = camera.zoom >= CAMERA_ZOOM_MAX - 1e-3;
+  ui.zoomValue.textContent = `${Math.round(camera!.zoom * 100)}%`;
+  ui.zoomOutBtn.disabled = camera!.zoom <= CAMERA_ZOOM_MIN + 1e-3;
+  ui.zoomInBtn.disabled = camera!.zoom >= CAMERA_ZOOM_MAX - 1e-3;
 
   syncShipSelectOptions(own);
   const selectedShip = own.ships ? own.ships[app.selectedShipKey] : null;
@@ -1172,12 +1255,12 @@ function updateBattleStatus(state) {
   }
 }
 
-function handleSnapshot(message) {
+function handleSnapshot(message: SnapshotMessage & { roomId: string; ackSeq: number }) {
   if (!app.room || message.roomId !== app.room.roomId) {
     return;
   }
 
-  const snapshot = snapshotTransport.receiveSnapshot(message);
+  const snapshot = snapshotTransport!.receiveSnapshot(message);
   if (!snapshot) return;
 
   if (Number.isInteger(message.ackSeq)) {
@@ -1185,7 +1268,7 @@ function handleSnapshot(message) {
     pruneAckedOverrides(snapshot.state);
   }
 
-  snapshotTransport.updateInterpolationDelay();
+  snapshotTransport!.updateInterpolationDelay();
 
   // HUD 全量 DOM 刷新压到 ~10Hz:20Hz 快照逐条刷文本/进度条会与 rAF 抢主线程(移动端尤甚)
   if (nowMs() - (app.lastHudRefreshMs || 0) >= 95) {
@@ -1206,8 +1289,8 @@ function handleSnapshot(message) {
     snapshot.state?.schema === "multi-fleet-v1"
     || (app.room?.formatId && app.room.formatId !== "duel"),
   );
-  const outcome = snapshot.state?.outcome || app.room?.outcome || null;
-  const winner = snapshot.state ? snapshot.state.winnerSeat : null;
+  const outcome = (snapshot.state as DisplayState | null)?.outcome || app.room?.outcome || null;
+  const winner = snapshot.state ? (snapshot.state as DisplayState).winnerSeat : null;
   if (outcome) {
     app.lastOutcome = outcome;
   }
@@ -1221,17 +1304,17 @@ function handleSnapshot(message) {
     app.lastMatchPhase = phase;
     if (phase === "finished") {
       updateEliminatedBanner(false);
-      resultView.show(resultPayload);
+      resultView!.show(resultPayload);
     } else {
-      resultView.close();
+      resultView!.close();
     }
   } else if (phase === "finished" && ui.overlay.classList.contains("hidden")) {
     updateEliminatedBanner(false);
-    resultView.show(resultPayload);
+    resultView!.show(resultPayload);
   }
 }
 
-function handleServerMessage(raw) {
+function handleServerMessage(raw: string) {
   let message = null;
   try {
     message = JSON.parse(raw);
@@ -1243,10 +1326,10 @@ function handleServerMessage(raw) {
 
   if (type === "connected") {
     app.supportsTournamentRooms = Array.isArray(message.roomKinds) && message.roomKinds.includes("tournament");
-    snapshotTransport.handleConnected(message);
+    snapshotTransport!.handleConnected(message);
     updateConnectionUi();
     if (app.cachedRooms.length > 0) {
-      lobbyView.renderRooms(app.cachedRooms);
+      lobbyView!.renderRooms(app.cachedRooms);
     }
     return;
   }
@@ -1255,7 +1338,7 @@ function handleServerMessage(raw) {
     const nickname = Array.from(
       String(message.user?.nickname || getGameIdentity().user?.nickname || ""),
     ).slice(0, 32).join("");
-    if (nickname) profileController.setNickname(nickname, { persist: false });
+    if (nickname) profileController!.setNickname(nickname, { persist: false });
     log(t("统一身份已验证：{name}", { name: nickname || "-" }));
     return;
   }
@@ -1266,7 +1349,7 @@ function handleServerMessage(raw) {
   }
 
   if (type === "ruleset_mismatch") {
-    snapshotTransport.handleRulesetMismatch(message);
+    snapshotTransport!.handleRulesetMismatch(message);
     setBattleControlsEnabled(false);
     updateConnectionUi();
     const mismatchMsg = t("规则版本不兼容：客户端与服务器无法进入同一场对战");
@@ -1277,7 +1360,7 @@ function handleServerMessage(raw) {
 
   if (type === "lobby") {
     app.cachedRooms = Array.isArray(message.rooms) ? message.rooms : [];
-    lobbyView.renderRooms(app.cachedRooms);
+    lobbyView!.renderRooms(app.cachedRooms);
     return;
   }
 
@@ -1298,7 +1381,7 @@ function handleServerMessage(raw) {
   }
 
   if (type === "pong") {
-    snapshotTransport.handlePong(message);
+    snapshotTransport!.handlePong(message);
     return;
   }
 
@@ -1310,11 +1393,11 @@ function handleServerMessage(raw) {
   }
 }
 
-function sendAction(action) {
+function sendAction(action: MatchAction) {
   if (!canControlBattle()) return null;
   // 指令权限只看最新权威快照，插值中的旧状态不能放行禁控动作或本地航线预测。
   if (SHIP_CONTROL_ACTIONS.has(action.type)) {
-    const key = action.shipKey || "main";
+    const key = (action as MatchAction & { shipKey?: ShipKey }).shipKey || "main";
     if (!isControlledShipKey(key) || !getLatestOwnShip(key)?.canControl) return null;
   }
   if (action.type === MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL && !getLatestOwnShip("main")?.canControl) return null;
@@ -1327,7 +1410,7 @@ function sendAction(action) {
   return actionTransport ? actionTransport.send(action) : null;
 }
 
-function setRouteOverride(shipKey, seq, route) {
+function setRouteOverride(shipKey: ShipKey, seq: number, route: Route | null) {
   if (!shipKey || !route) {
     return;
   }
@@ -1339,18 +1422,18 @@ function setRouteOverride(shipKey, seq, route) {
   });
 }
 
-function getLatestOwnShip(shipKey) {
-  if (!snapshotTransport.state.latestSnapshot || !snapshotTransport.state.latestSnapshot.state) {
+function getLatestOwnShip(shipKey: ShipKey) {
+  if (!snapshotTransport!.state.latestSnapshot || !snapshotTransport!.state.latestSnapshot.state) {
     return null;
   }
-  const own = teamBySeat(snapshotTransport.state.latestSnapshot.state, app.seat);
+  const own = teamBySeat(snapshotTransport!.state.latestSnapshot.state, app.seat);
   if (!own || !own.ships) {
     return null;
   }
   return own.ships[shipKey] || null;
 }
 
-function createRouteGuessForSet(ship, endX, endY) {
+function createRouteGuessForSet(ship: BattleShip, endX: number, endY: number) {
   const p0 = { x: ship.x, y: ship.y };
   const p2 = {
     x: clampToMapX(endX, 20),
@@ -1371,7 +1454,7 @@ function createRouteGuessForSet(ship, endX, endY) {
   };
 }
 
-function applySetRouteOverride(shipKey, seq, endX, endY) {
+function applySetRouteOverride(shipKey: ShipKey, seq: number, endX: number, endY: number) {
   const ship = getLatestOwnShip(shipKey);
   if (!ship) {
     return;
@@ -1380,7 +1463,7 @@ function applySetRouteOverride(shipKey, seq, endX, endY) {
   setRouteOverride(shipKey, seq, route);
 }
 
-function applyRouteControlOverride(shipKey, seq, controlX, controlY) {
+function applyRouteControlOverride(shipKey: ShipKey, seq: number, controlX: number, controlY: number) {
   let existing = app.routeOverrides.get(shipKey);
   if (!existing) {
     const ship = getLatestOwnShip(shipKey);
@@ -1389,7 +1472,7 @@ function applyRouteControlOverride(shipKey, seq, controlX, controlY) {
     }
     existing = {
       seq: 0,
-      route: stateSync.cloneRoute(ship.route),
+      route: stateSync!.cloneRoute(ship.route)!,
       createdAtMs: nowMs(),
       ackedAtMs: null,
     };
@@ -1408,7 +1491,7 @@ function applyRouteControlOverride(shipKey, seq, controlX, controlY) {
   setRouteOverride(shipKey, seq, route);
 }
 
-function applyRouteEndOverride(shipKey, seq, endX, endY) {
+function applyRouteEndOverride(shipKey: ShipKey, seq: number, endX: number, endY: number) {
   let existing = app.routeOverrides.get(shipKey);
   if (!existing) {
     const ship = getLatestOwnShip(shipKey);
@@ -1417,7 +1500,7 @@ function applyRouteEndOverride(shipKey, seq, endX, endY) {
     }
     existing = {
       seq: 0,
-      route: stateSync.cloneRoute(ship.route),
+      route: stateSync!.cloneRoute(ship.route)!,
       createdAtMs: nowMs(),
       ackedAtMs: null,
     };
@@ -1436,11 +1519,11 @@ function applyRouteEndOverride(shipKey, seq, endX, endY) {
   setRouteOverride(shipKey, seq, route);
 }
 
-function clearRouteOverride(shipKey) {
+function clearRouteOverride(shipKey: ShipKey) {
   app.routeOverrides.delete(shipKey);
 }
 
-function routeMatchesOverride(serverRoute, overrideRoute) {
+function routeMatchesOverride(serverRoute: Route | null, overrideRoute: Route | null) {
   if (!serverRoute || !overrideRoute) {
     return false;
   }
@@ -1455,12 +1538,12 @@ function routeMatchesOverride(serverRoute, overrideRoute) {
   return distance(serverP1.x, serverP1.y, overrideP1.x, overrideP1.y) <= ROUTE_MATCH_P1_EPSILON;
 }
 
-function pruneAckedOverrides(snapshotState) {
+function pruneAckedOverrides(snapshotState: BattleState) {
   const now = nowMs();
   const own = teamBySeat(snapshotState, app.seat);
   const ownShips = own && own.ships ? own.ships : null;
 
-  throttleCommandState.reconcile({
+  throttleCommandState!.reconcile({
     ackSeq: app.ackSeq,
     ships: ownShips,
     nowMs: now,
@@ -1490,7 +1573,7 @@ function pruneAckedOverrides(snapshotState) {
       continue;
     }
 
-    const ship = ownShips ? ownShips[shipKey] : null;
+    const ship = ownShips ? ownShips[shipKey as ShipKey] : null;
     if (ship && routeMatchesOverride(ship.route, override.route)) {
       app.routeOverrides.delete(shipKey);
       continue;
@@ -1502,7 +1585,7 @@ function pruneAckedOverrides(snapshotState) {
   }
 }
 
-function setThrottleGear(gear, shouldSend = true) {
+function setThrottleGear(gear: string | number | undefined, shouldSend = true) {
   if (shouldSend && !getLatestOwnShip(app.selectedShipKey)?.canControl) return false;
   const lockedGear = getLatestOwnShip(app.selectedShipKey)?.bunnyHaruhi?.lockedGear;
   if (shouldSend && lockedGear != null && Number(gear) !== lockedGear) return false;
@@ -1519,34 +1602,34 @@ function setThrottleGear(gear, shouldSend = true) {
   if (seq === null) {
     return false;
   }
-  throttleCommandState.record(shipKey, seq, throttle, nowMs());
+  throttleCommandState!.record(shipKey, seq, throttle, nowMs());
   return true;
 }
 
-function throttleForShipCommand(ship) {
+function throttleForShipCommand(ship: BattleShip<ShipKey>) {
   if (!ship) {
     return app.throttle;
   }
-  if (getLatestOwnShip(ship.key)?.bunnyHaruhi?.lockedGear != null) return getLatestOwnShip(ship.key).throttle;
-  return throttleCommandState.valueFor(ship.key, ship.throttle);
+  if (getLatestOwnShip(ship.key)?.bunnyHaruhi?.lockedGear != null) return getLatestOwnShip(ship.key)!.throttle;
+  return throttleCommandState!.valueFor(ship.key, ship.throttle);
 }
 
 function currentBattleState() {
-  return app.lastRenderState || (snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null);
+  return app.lastRenderState || (snapshotTransport!.state.latestSnapshot ? snapshotTransport!.state.latestSnapshot.state : null);
 }
 
 function syncResponsiveMode() {
   app.mobileMode = prefersMobileBattleMode();
   if (!app.mobileMode) {
-    camera.releaseManual();
+    camera!.releaseManual();
   }
   if (ui.mobileBattleHud) {
     ui.mobileBattleHud.hidden = !app.mobileMode || !canControlBattle();
   }
-  camera.resizeCanvas(); // 显示尺寸/方向变化时同步 backing store 到设备像素,保持清晰
+  camera!.resizeCanvas(); // 显示尺寸/方向变化时同步 backing store 到设备像素,保持清晰
 }
 
-function getSelectedShipFromState(state) {
+function getSelectedShipFromState(state: BattleState | null) {
   const own = teamBySeat(state, app.seat);
   if (!own || !own.ships) {
     return null;
@@ -1565,7 +1648,7 @@ function syncAutoScoutZoneOnline() {
   }));
 }
 
-function setSelectedZoneId(zoneId, { allowLog = true } = {}) {
+function setSelectedZoneId(zoneId: number, { allowLog = true } = {}) {
   const nextZoneId = clamp(Number(zoneId) || app.selectedZoneId, 1, 9);
   const changed = nextZoneId !== app.selectedZoneId;
   app.selectedZoneId = nextZoneId;
@@ -1594,15 +1677,15 @@ function toggleAutoScoutOnline() {
   return seq;
 }
 
-function handleMinimapTap(screenPos, state, { allowZoneLog = true } = {}) {
+function handleMinimapTap(screenPos: Point, state: BattleState | null, { allowZoneLog = true } = {}) {
   if (!app.mobileMode || !state) {
     return false;
   }
-  const world = camera.minimapWorldPointFromScreenPoint(screenPos.x, screenPos.y);
+  const world = camera!.minimapWorldPointFromScreenPoint(screenPos.x, screenPos.y);
   if (!world) {
     return false;
   }
-  camera.centerCameraOn(world.x, world.y, true);
+  camera!.centerCameraOn(world.x, world.y, true);
   const zone = zoneFromPoint(state, world.x, world.y);
   if (zone) {
     setSelectedZoneId(zone.id, { allowLog: allowZoneLog });
@@ -1620,16 +1703,16 @@ function renderFrame() {
 }
 
 function renderBattleFrame() {
-  battleRenderer.beginFrame();
-  const state = stateSync.getRenderState();
+  battleRenderer!.beginFrame();
+  const state = stateSync!.getRenderState();
   app.lastRenderState = state;
 
   const elapsed = state ? state.elapsed : nowSecond();
   // backing store(设备像素)对逻辑世界(LOGICAL)的比例:整幅画面放大到物理像素 → 矢量线条像素级清晰。
   const scale = canvas.width / LOGICAL;
-  camera.updateCamera();
-  if (isSpectatorMode()) spectatorView.updateCamera({ zoom: camera.zoom, targetZoom: camera.targetZoom, maxZoom: camera.maxZoom });
-  const view = camera.currentViewState();
+  camera!.updateCamera();
+  if (isSpectatorMode()) spectatorView!.updateCamera({ zoom: camera!.zoom, targetZoom: camera!.targetZoom, maxZoom: camera!.maxZoom });
+  const view = camera!.currentViewState();
   ctx.setTransform(scale, 0, 0, scale, 0, 0); // 基准变换:屏幕/UI 空间(逻辑坐标 → 物理像素)
   ctx.save();
   ctx.setTransform(
@@ -1644,15 +1727,15 @@ function renderBattleFrame() {
   if (!state) {
     drawBackground(ctx, app.stars, elapsed || 0);
     ctx.restore();
-    if (snapshotTransport.state.schemaError) {
-      drawNoDataHint(ctx, snapshotTransport.state.schemaError.message);
+    if (snapshotTransport!.state.schemaError) {
+      drawNoDataHint(ctx, snapshotTransport!.state.schemaError.message);
     } else if (!isTournamentPreparing()) {
       drawNoDataHint(ctx);
     }
     if (app.room?.status === "countdown") {
-      drawBattleCountdown(ctx, Number(app.room.countdownEndsAt || 0) - stateSync.estimateServerNowMs());
+      drawBattleCountdown(ctx, Number(app.room.countdownEndsAt || 0) - stateSync!.estimateServerNowMs());
     }
-    battleRenderer.present();
+    battleRenderer!.present();
     rafId = requestAnimationFrame(renderFrame);
     return;
   }
@@ -1666,7 +1749,7 @@ function renderBattleFrame() {
     controlledSeat,
     inspectedSeat: spectating ? null : app.inspectedSeat,
     spectating,
-    radar: spectating ? null : snapshotTransport.state.latestSnapshot?.radar || null,
+    radar: spectating ? null : snapshotTransport!.state.latestSnapshot?.radar || null,
   });
   const ownTeam = battleView.controlledTeam;
   const frame = {
@@ -1674,14 +1757,14 @@ function renderBattleFrame() {
     state,
     spectating,
     // 观战:按快照内各座位的选中舰高亮;对战:仅自己受控舰队高亮，队友与敌方不高亮
-    selectedKeyForTeam: (team) =>
+    selectedKeyForTeam: (team: BattleTeam) =>
       spectating
         ? selectedShipKeyForSeat(state, team && team.seat)
         : team && team === ownTeam
           ? app.selectedShipKey
           : null,
     // 在此合并本地航线预测覆盖,渲染层拿到的即最终显示航线
-    routeForShip: (team, ship) => stateSync.getDisplayRouteForShip(team, ship),
+    routeForShip: (team: BattleTeam, ship: BattleShip) => stateSync!.getDisplayRouteForShip(team, ship),
     mobileMode: app.mobileMode,
     stars: app.stars,
     destructionEffects: app.destructionEffects,
@@ -1699,19 +1782,19 @@ function renderBattleFrame() {
       drawInGamePortrait(ctx, activeShip.characterId, LOGICAL, LOGICAL, 0.14, getFaction());
     }
   }
-  if (!spectating) drawMinimap(ctx, frame, camera.minimapRect(), view);
+  if (!spectating) drawMinimap(ctx, frame, camera!.minimapRect(), view);
   if (app.room?.status === "countdown") {
-    drawBattleCountdown(ctx, Number(app.room.countdownEndsAt || 0) - stateSync.estimateServerNowMs());
+    drawBattleCountdown(ctx, Number(app.room.countdownEndsAt || 0) - stateSync!.estimateServerNowMs());
   }
 
-  battleRenderer.present();
+  battleRenderer!.present();
 
   rafId = requestAnimationFrame(renderFrame);
 }
 
 function syncLoadoutToServer(logOnSuccess = true) {
-  app.playerLoadout = profileController.readLoadoutFromControls();
-  profileController.syncLoadoutControls(app.playerLoadout);
+  app.playerLoadout = profileController!.readLoadoutFromControls();
+  profileController!.syncLoadoutControls(app.playerLoadout);
   storeLoadout(app.playerLoadout);
   const sent = socketSend({ type: "set_loadout", loadout: app.playerLoadout });
   if (logOnSuccess) {
@@ -1725,14 +1808,14 @@ function openOnlineCharSelect() {
   if (charSelect && typeof charSelect.hide === "function") charSelect.hide();
   charSelect = createCharacterSelect((loadout) => {
     if (app.room && ["countdown", "running"].includes(app.room.status)) return;
-    profileController.syncLoadoutControls(loadout); // 写入下拉，复用既有同步机制
+    profileController!.syncLoadoutControls(loadout); // 写入下拉，复用既有同步机制
     syncLoadoutToServer(true); // 读取下拉 → app.playerLoadout → 本地档案 → 发服务器
   }, { onBack: () => {}, backLabel: "取消", launchLabel: "保存阵容" });
   charSelect.show();
 }
 
 function useFlagshipSkillOnline() {
-  const own = teamBySeat(snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null, app.seat);
+  const own = teamBySeat(snapshotTransport!.state.latestSnapshot ? snapshotTransport!.state.latestSnapshot.state : null, app.seat);
   const meta = currentFlagshipMeta(own, app.playerLoadout);
   if (!meta || meta.type !== "active") {
     return;
@@ -1744,7 +1827,7 @@ function useFlagshipSkillOnline() {
 }
 
 function useSubSkillOnline() {
-  const state = snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null;
+  const state = snapshotTransport!.state.latestSnapshot ? snapshotTransport!.state.latestSnapshot.state : null;
   const own = teamBySeat(state, app.seat);
   const ship = own && own.ships ? own.ships[app.selectedShipKey] : null;
   const meta = currentSubMeta(ship);
@@ -1755,7 +1838,7 @@ function useSubSkillOnline() {
   if (meta.target === "point" || meta.target === "optional_point") {
     if (app.pendingSubSkillAim && app.pendingSubSkillAim.shipKey === ship.key && meta.target === "optional_point") {
       const seq = sendAction(matchActions.castSubSkill({
-        shipKey: ship.key,
+        shipKey: ship.key as Exclude<ShipKey, "main">,
         zoneId: app.selectedZoneId,
       }));
       app.pendingSubSkillAim = null;
@@ -1765,7 +1848,7 @@ function useSubSkillOnline() {
       refreshSkillButtons(own);
       return;
     }
-    app.pendingSubSkillAim = { shipKey: ship.key };
+    app.pendingSubSkillAim = { shipKey: ship.key as Exclude<ShipKey, "main"> };
     log(
       meta.target === "optional_point"
         ? t("{name} 瞄准模式：点击地图选择闪现位置，再次点击技能按钮可原地释放", { name: meta.name })
@@ -1775,7 +1858,7 @@ function useSubSkillOnline() {
     return;
   }
   const seq = sendAction(matchActions.castSubSkill({
-    shipKey: ship.key,
+    shipKey: ship.key as Exclude<ShipKey, "main">,
     zoneId: app.selectedZoneId,
   }));
   if (seq !== null) {
@@ -1784,20 +1867,20 @@ function useSubSkillOnline() {
 }
 
 function bindUiEvents() {
-  spectatorCameraInput = bindDirectorCameraInput(canvas, camera, { enabled: isSpectatorMode, signal: ac.signal });
+  spectatorCameraInput = bindDirectorCameraInput(canvas, camera!, { enabled: isSpectatorMode, signal: ac!.signal });
   ui.serverTargetValue.textContent = defaultServerUrl();
-  profileController.initializeNickname();
+  profileController!.initializeNickname();
   ui.zoneValue.textContent = t("战区 {zone}", { zone: app.selectedZoneId });
   ui.selectedValue.textContent = t("主舰");
-  profileController.populateLoadoutControls();
+  profileController!.populateLoadoutControls();
 
   for (const select of [ui.onlineMainRole, ui.onlineSub1Role, ui.onlineSub2Role]) {
     if (!select) {
       continue;
     }
     select.addEventListener("change", () => {
-      const normalized = profileController.readLoadoutFromControls();
-      profileController.syncLoadoutControls(normalized);
+      const normalized = profileController!.readLoadoutFromControls();
+      profileController!.syncLoadoutControls(normalized);
     });
   }
 
@@ -1820,7 +1903,7 @@ function bindUiEvents() {
   });
 
   ui.applyNameBtn.addEventListener("click", () => {
-    const name = profileController.setNickname(ui.playerNameInput ? ui.playerNameInput.value : "", { persist: true });
+    const name = profileController!.setNickname(ui.playerNameInput ? ui.playerNameInput.value : "", { persist: true });
     if (!name) {
       log(t("昵称不能为空"));
       return;
@@ -1839,7 +1922,7 @@ function bindUiEvents() {
 
   if (ui.roomFormatSelect) {
     ui.roomFormatSelect.addEventListener("change", () => {
-      app.selectedFormatId = ui.roomFormatSelect.value || "duel";
+      app.selectedFormatId = ui.roomFormatSelect.value as RoomFormatId || "duel";
       showLobbyNotice("");
       updateConnectionUi();
     });
@@ -1847,7 +1930,7 @@ function bindUiEvents() {
 
   ui.createPublicBtn.addEventListener("click", () => {
     syncLoadoutToServer(false);
-    const payload = { type: "create_room", visibility: "public", mode: "pvp" };
+    const payload: { type: "create_room"; visibility: string; mode: string; kind?: string; formatId?: RoomFormatId } = { type: "create_room", visibility: "public", mode: "pvp" };
     if (app.selectedFormatId && app.selectedFormatId !== "duel") {
       payload.formatId = app.selectedFormatId;
     }
@@ -1856,7 +1939,7 @@ function bindUiEvents() {
 
   ui.createPrivateBtn.addEventListener("click", () => {
     syncLoadoutToServer(false);
-    const payload = { type: "create_room", visibility: "private", mode: "pvp" };
+    const payload: { type: "create_room"; visibility: string; mode: string; kind?: string; formatId?: RoomFormatId } = { type: "create_room", visibility: "private", mode: "pvp" };
     if (app.selectedFormatId && app.selectedFormatId !== "duel") {
       payload.formatId = app.selectedFormatId;
     }
@@ -1864,7 +1947,7 @@ function bindUiEvents() {
   });
 
   ui.createTournamentBtn.addEventListener("click", () => {
-    const payload = { type: "create_room", visibility: "public", mode: "pvp", kind: "tournament" };
+    const payload: { type: "create_room"; visibility: string; mode: string; kind?: string; formatId?: RoomFormatId } = { type: "create_room", visibility: "public", mode: "pvp", kind: "tournament" };
     if (app.selectedFormatId && app.selectedFormatId !== "duel") {
       payload.formatId = app.selectedFormatId;
     }
@@ -1896,11 +1979,11 @@ function bindUiEvents() {
     leaveRoomToLobby({ sendLeave: true, notice: "" });
   });
 
-  ui.battleView.querySelector(".spectator-exit").addEventListener("click", () => ui.leaveRoomBtn.click());
-  for (const button of ui.battleView.querySelectorAll("[data-camera]")) {
+  ui.battleView.querySelector(".spectator-exit")!.addEventListener("click", () => ui.leaveRoomBtn.click());
+  for (const button of ui.battleView.querySelectorAll<HTMLElement>("[data-camera]")) {
     button.addEventListener("click", () => {
-      if (button.dataset.camera === "reset") camera.setCameraZoom(CAMERA_ZOOM_MIN);
-      else camera.adjustCameraZoom(button.dataset.camera === "in" ? 1 : -1);
+      if (button.dataset.camera === "reset") camera!.setCameraZoom(CAMERA_ZOOM_MIN);
+      else camera!.adjustCameraZoom(button.dataset.camera === "in" ? 1 : -1);
     });
   }
 
@@ -1938,10 +2021,10 @@ function bindUiEvents() {
     });
   }
   ui.zoomOutBtn.addEventListener("click", () => {
-    camera.adjustCameraZoom(-1);
+    camera!.adjustCameraZoom(-1);
   });
   ui.zoomInBtn.addEventListener("click", () => {
-    camera.adjustCameraZoom(1);
+    camera!.adjustCameraZoom(1);
   });
   for (const button of ui.mobileThrottleButtons) {
     button.addEventListener("click", () => {
@@ -1952,18 +2035,18 @@ function bindUiEvents() {
     ui.mobileCenterBtn.addEventListener("click", () => {
       const ship = getLatestOwnShip(app.selectedShipKey);
       if (ship) {
-        camera.centerCameraOn(ship.x, ship.y, false);
+        camera!.centerCameraOn(ship.x, ship.y, false);
       }
     });
   }
   if (ui.mobileZoomOutBtn) {
     ui.mobileZoomOutBtn.addEventListener("click", () => {
-      camera.adjustCameraZoom(-1);
+      camera!.adjustCameraZoom(-1);
     });
   }
   if (ui.mobileZoomInBtn) {
     ui.mobileZoomInBtn.addEventListener("click", () => {
-      camera.adjustCameraZoom(1);
+      camera!.adjustCameraZoom(1);
     });
   }
 
@@ -2051,11 +2134,11 @@ function bindUiEvents() {
         return;
       }
       const ownTeam = teamBySeat(state, app.seat);
-      const route = stateSync.getDisplayRouteForShip(ownTeam, displayShip);
+      const route = stateSync!.getDisplayRouteForShip(ownTeam, displayShip);
       if (!route) {
         return;
       }
-      const pos = camera.pointerFromEvent(event);
+      const pos = camera!.pointerFromEvent(event);
       const handle = routeHandleAtPoint(route, pos.x, pos.y);
       if (handle) {
         app.drag = { handle, shipKey: authorityShip.key, lastSentAt: 0 };
@@ -2070,7 +2153,7 @@ function bindUiEvents() {
         log(t("当前舰船不可操作"));
         return;
       }
-      const pos = camera.pointerFromEvent(event);
+      const pos = camera!.pointerFromEvent(event);
       app.pointer = pos;
       const seq = sendAction(matchActions.setRoute({
         shipKey: authorityShip.key,
@@ -2088,10 +2171,10 @@ function bindUiEvents() {
 
   canvas.addEventListener("mousemove", (event) => {
     if (app.mobileMode) {
-      app.pointer = camera.pointerFromEvent(event);
+      app.pointer = camera!.pointerFromEvent(event);
       return;
     }
-    app.pointer = camera.pointerFromEvent(event);
+    app.pointer = camera!.pointerFromEvent(event);
     if (!app.drag || !canControlBattle()) {
       return;
     }
@@ -2101,7 +2184,7 @@ function bindUiEvents() {
       return;
     }
 
-    const pos = camera.pointerFromEvent(event);
+    const pos = camera!.pointerFromEvent(event);
     let seq = null;
 
     if (app.drag.handle === "control") {
@@ -2140,15 +2223,15 @@ function bindUiEvents() {
   canvas.addEventListener("wheel", (event) => {
     if (isSpectatorMode()) {
       event.preventDefault();
-      camera.zoomByWheel(event);
+      camera!.zoomByWheel(event);
       return;
     }
     if (app.mobileMode || !app.room || app.room.status !== "running") {
       return;
     }
     event.preventDefault();
-    const focus = camera.screenPointFromEvent(event);
-    camera.adjustCameraZoom(event.deltaY < 0 ? 1 : -1, focus);
+    const focus = camera!.screenPointFromEvent(event);
+    camera!.adjustCameraZoom(event.deltaY < 0 ? 1 : -1, focus);
   }, { passive: false });
 
   canvas.addEventListener("click", (event) => {
@@ -2165,8 +2248,8 @@ function bindUiEvents() {
       return;
     }
 
-    const screenPos = camera.screenPointFromEvent(event);
-    const pos = camera.pointerFromEvent(event);
+    const screenPos = camera!.screenPointFromEvent(event);
+    const pos = camera!.pointerFromEvent(event);
     if (app.mobileMode && app.pendingSubSkillAim && canControlBattle()) {
       if (handleMinimapTap(screenPos, state, { allowZoneLog: false })) {
         return;
@@ -2194,7 +2277,7 @@ function bindUiEvents() {
         return;
       }
       const seq = sendAction(matchActions.setRoute({
-        shipKey: ship.key,
+        shipKey: ship.key as Exclude<ShipKey, "main">,
         endX: pos.x,
         endY: pos.y,
         throttle: throttleForShipCommand(ship),
@@ -2243,24 +2326,24 @@ function bindUiEvents() {
       (active.tagName === "INPUT" ||
         active.tagName === "TEXTAREA" ||
         active.tagName === "SELECT" ||
-        active.isContentEditable)
+        (active as HTMLElement).isContentEditable)
     ) {
       return;
     }
 
     if (event.code === "Equal" || event.code === "NumpadAdd") {
       event.preventDefault();
-      camera.adjustCameraZoom(1);
+      camera!.adjustCameraZoom(1);
       return;
     }
     if (event.code === "Minus" || event.code === "NumpadSubtract") {
       event.preventDefault();
-      camera.adjustCameraZoom(-1);
+      camera!.adjustCameraZoom(-1);
       return;
     }
     if (event.code === "Digit0" || event.code === "Numpad0") {
       event.preventDefault();
-      camera.setCameraZoom(CAMERA_ZOOM_MIN);
+      camera!.setCameraZoom(CAMERA_ZOOM_MIN);
       return;
     }
     // 观战与已淘汰玩家保留 Tab 原生焦点导航，不沿用切舰、战区与施放快捷键。
@@ -2275,7 +2358,7 @@ function bindUiEvents() {
       return;
     }
 
-    const shipByKey = {
+    const shipByKey: Partial<Record<string, ShipKey>> = {
       Digit1: "main",
       Digit2: "sub1",
       Digit3: "sub2",
@@ -2285,13 +2368,13 @@ function bindUiEvents() {
     };
     const nextShip = shipByKey[event.code];
     if (nextShip) {
-      if (selectShip(nextShip, app.lastRenderState || (snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null))) {
+      if (selectShip(nextShip, app.lastRenderState || (snapshotTransport!.state.latestSnapshot ? snapshotTransport!.state.latestSnapshot.state : null))) {
         event.preventDefault();
       }
       return;
     }
 
-    const state = app.lastRenderState || (snapshotTransport.state.latestSnapshot ? snapshotTransport.state.latestSnapshot.state : null);
+    const state = app.lastRenderState || (snapshotTransport!.state.latestSnapshot ? snapshotTransport!.state.latestSnapshot.state : null);
 
     if (event.code === "Tab") {
       event.preventDefault();
@@ -2299,7 +2382,7 @@ function bindUiEvents() {
       if (!own?.ships) {
         return;
       }
-      const keys = ["main", "sub1", "sub2"];
+      const keys: ShipKey[] = ["main", "sub1", "sub2"];
       const currentIdx = keys.indexOf(app.selectedShipKey);
       const dir = event.shiftKey ? -1 : 1;
       for (let i = 1; i <= 3; i += 1) {
@@ -2340,7 +2423,7 @@ function bindUiEvents() {
       const cx = zone.x + zone.width * 0.5;
       const cy = zone.y + zone.height * 0.5;
       const seq = sendAction(matchActions.setRoute({
-        shipKey: ship.key,
+        shipKey: ship.key as Exclude<ShipKey, "main">,
         endX: cx,
         endY: cy,
         throttle: throttleForShipCommand(ship),
@@ -2414,7 +2497,7 @@ function isBattleInProgress() {
 // 战斗中误触「返回主菜单」保护:进行中先弹二次确认,确认后才 SPA 跳转。
 // 链接在冒泡阶段先于 router 的 document 级监听触发,preventDefault 即可拦住路由跳转。
 function bindBattleExitGuard() {
-  const links = document.querySelectorAll("#battleView .btn-link-home, #battleView .mobile-menu-btn");
+  const links = document.querySelectorAll<HTMLButtonElement>("#battleView .btn-link-home, #battleView .mobile-menu-btn");
   for (const link of links) {
     link.addEventListener(
       "click",
@@ -2446,7 +2529,7 @@ function bindBattleExitGuard() {
 }
 
 // ── 可挂载入口 ──
-export function mount(root) {
+export function mount(root: HTMLElement) {
   root.innerHTML = onlineTemplate();
   cacheDom();
   initApp();
@@ -2475,14 +2558,14 @@ export function mount(root) {
   statusEffectTooltip = createStatusEffectTooltip(ui.battleView);
   camera = createBattleCamera({
     canvas,
-    maxCanvasDimension: battleRenderer.maxCanvasDimension,
+    maxCanvasDimension: battleRenderer!.maxCanvasDimension,
     isMobile: () => app.mobileMode,
     mobileZoomEnabled: () => !isSpectatorMode(), // 观战要纵览全场,不做移动端基础放大
     overviewWhenIdle: () => isSpectatorMode(), // 观战未手动放大时固定全图视角
     directorMode: isSpectatorMode,
     getTrackedShip: () => isSpectatorMode() ? null : getSelectedShipFromState(currentBattleState()),
     onZoomChanged: () => {
-      if (isSpectatorMode()) spectatorView.updateCamera({ zoom: camera.zoom, targetZoom: camera.targetZoom, maxZoom: camera.maxZoom });
+      if (isSpectatorMode()) spectatorView!.updateCamera({ zoom: camera!.zoom, targetZoom: camera!.targetZoom, maxZoom: camera!.maxZoom });
       else updateBattleStatus(currentBattleState());
     },
   });
@@ -2515,7 +2598,7 @@ function unmount() {
   rafId = 0;
   resultView?.close();
   resultView = null;
-  snapshotTransport.stopPingLoop();
+  snapshotTransport!.stopPingLoop();
   disconnectServer();
   if (ac) ac.abort();
   ac = null;

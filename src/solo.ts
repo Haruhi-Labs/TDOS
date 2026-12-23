@@ -1,3 +1,6 @@
+import type { Loadout, Faction } from "./profile.js";
+import type { MatchAction, ShipKey } from "../shared/protocol/match-actions.js";
+import type { LegacyBattleState, BattleShip, BattleTeam, LegacySeat } from "../shared/protocol/battle-state.types.js";
 import { characterPresentation } from "./character-presentation.js";
 import { BUNNY_HARUHI_CONFIG } from "../shared/game/characters/bunny-haruhi/config.js";
 import { getPortraitAssetUrl } from "./character-select/portraits.js";
@@ -80,78 +83,123 @@ import {
 } from "./i18n.js";
 import { reportSoloMatchStatistics } from "./statistics-client.js";
 
+type ShipButton = HTMLButtonElement & { dataset: DOMStringMap & { ship: ShipKey } };
+type Point = { x: number; y: number };
+type Route = NonNullable<BattleShip["route"]>;
+type Stars = (Point & { r: number; p: number })[];
+type SoloApp = {
+  state: LegacyBattleState | null;
+  renderState: LegacyBattleState | null;
+  campaign: "standard" | "tutorial";
+  enemyLoadout: Loadout;
+  playerColor: Faction;
+  suppressMapClick: boolean;
+  gameOverLogged: boolean;
+  tickRunning: boolean;
+  paused: boolean;
+  statisticsEventId: string;
+  statisticsStartedAt: number;
+  statisticsReported: boolean;
+  playerLoadout: Loadout;
+  selectedShipKey: ShipKey;
+  selectedZoneId: number;
+  pointer: Point;
+  drag: { handle: "control" | "end"; shipKey: ShipKey } | null;
+  pendingSubSkillAim: { shipKey: Exclude<ShipKey, "main"> } | null;
+  destructionEffects: ReturnType<typeof createShipDestructionEffects>;
+  mobileMode: boolean;
+  stars: Stars;
+};
+type PageUi = Record<"mobileShipButtons" | "shipSwitchButtons", ShipButton[]> &
+  Record<
+    "hullValue" | "energyValue" | "splitValue" | "powerValue" | "zoomValue"
+    | "zoneValue" | "loadoutPreview" | "log" | "overlay" | "overlayTitle"
+    | "mobileBattleHud" | "mobileBattleSummary" | "mobileBattleHint", HTMLElement> &
+  { selectedValue: { textContent?: string | null } } &
+  Record<
+    "splitOneBtn" | "splitTwoBtn" | "zoomOutBtn" | "zoomInBtn" | "scoutBtn"
+    | "autoScoutBtn" | "flagshipBtn" | "subSkillBtn" | "applyLoadoutBtn" | "restartBtn"
+    | "mobileCenterBtn" | "mobileZoomOutBtn" | "mobileZoomInBtn" | "mobileSplitOneBtn" | "mobileSplitTwoBtn"
+    | "mobileScoutBtn" | "mobileAutoScoutBtn" | "mobileFlagshipBtn" | "mobileSubSkillBtn", HTMLButtonElement> &
+  Record<"powerGearButtons" | "mobileThrottleButtons", HTMLButtonElement[]> &
+  Record<"playerMainRole" | "playerSub1Role" | "playerSub2Role", HTMLSelectElement> &
+  { fleetRows: NonNullable<Parameters<typeof renderFleetRoster>[0]["fleetRows"]> };
+
 // 可挂载模块状态：每次 mount 重新初始化（同一时刻只挂载一个模式）
-let canvas, ctx, ui, app;
-let battleRenderer = null;
-let camera = null; // 共享战场相机（src/battle/camera.js），mount 时创建
-let ac = null; // AbortController：统一移除 window 级监听
+let canvas: HTMLCanvasElement;
+let ctx: ReturnType<typeof createNativeBattleRenderer>["ctx"];
+let ui: PageUi;
+let app: SoloApp | null;
+let battleRenderer: ReturnType<typeof createNativeBattleRenderer> | null = null;
+let camera: ReturnType<typeof createBattleCamera> | null = null; // 共享战场相机（src/battle/camera.js），mount 时创建
+let ac: AbortController | null = null; // AbortController：统一移除 window 级监听
 let rafId = 0; // 渲染循环句柄
 let running = false; // 渲染循环开关
-let charSelect = null; // 选角覆盖层引用，卸载时移除
-let setupFlow = null; // 战役 / 难度选择覆盖层
-let actionTransport = null; // 单人本地权威动作入口，与联机传输保持同一接口
-let statusEffectTooltip = null;
+let charSelect: ReturnType<typeof createCharacterSelect> | null = null; // 选角覆盖层引用，卸载时移除
+let setupFlow: ReturnType<typeof createSoloSetupFlow> | null = null; // 战役 / 难度选择覆盖层
+let actionTransport: ReturnType<typeof createLocalBattleActionTransport> | null = null; // 单人本地权威动作入口，与联机传输保持同一接口
+let statusEffectTooltip: ReturnType<typeof createStatusEffectTooltip> | null = null;
 
-function addWin(type, handler) {
+function addWin<Key extends keyof WindowEventMap>(type: Key, handler: (event: WindowEventMap[Key]) => void) {
   window.addEventListener(type, handler, ac ? { signal: ac.signal } : undefined);
 }
 
 function cacheDom() {
-  canvas = document.getElementById("gameCanvas");
+  canvas = document.getElementById("gameCanvas") as HTMLCanvasElement;
   battleRenderer = createNativeBattleRenderer(canvas);
   canvas = battleRenderer.canvas;
   ctx = battleRenderer.ctx;
   ui = {
-  hullValue: document.getElementById("hullValue"),
-  energyValue: document.getElementById("energyValue"),
-  splitValue: document.getElementById("splitValue"),
-  selectedValue: document.getElementById("selectedValue"),
-  splitOneBtn: document.getElementById("splitOneBtn"),
-  splitTwoBtn: document.getElementById("splitTwoBtn"),
-  powerGearButtons: Array.from(document.querySelectorAll("#powerGearControl .throttle-gear-btn")),
-  powerValue: document.getElementById("powerValue"),
-  zoomOutBtn: document.getElementById("zoomOutBtn"),
-  zoomInBtn: document.getElementById("zoomInBtn"),
-  zoomValue: document.getElementById("zoomValue"),
-  zoneValue: document.getElementById("zoneValue"),
-  shipSwitchButtons: Array.from(document.querySelectorAll("#shipQuickSwitch .ship-switch-btn")),
-  scoutBtn: document.getElementById("scoutBtn"),
-  autoScoutBtn: document.getElementById("autoScoutBtn"),
-  flagshipBtn: document.getElementById("flagshipBtn"),
-  subSkillBtn: document.getElementById("subSkillBtn"),
-  playerMainRole: document.getElementById("playerMainRole"),
-  playerSub1Role: document.getElementById("playerSub1Role"),
-  playerSub2Role: document.getElementById("playerSub2Role"),
-  loadoutPreview: document.getElementById("loadoutPreview"),
-  applyLoadoutBtn: document.getElementById("applyLoadoutBtn"),
-  log: document.getElementById("log"),
-  fleetRows: Array.from(document.querySelectorAll("#fleetRoster .fleet-row")).map((row) => ({
+  hullValue: document.getElementById("hullValue")!,
+  energyValue: document.getElementById("energyValue")!,
+  splitValue: document.getElementById("splitValue")!,
+  selectedValue: document.getElementById("selectedValue")!,
+  splitOneBtn: document.getElementById("splitOneBtn") as HTMLButtonElement,
+  splitTwoBtn: document.getElementById("splitTwoBtn") as HTMLButtonElement,
+  powerGearButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#powerGearControl .throttle-gear-btn")),
+  powerValue: document.getElementById("powerValue")!,
+  zoomOutBtn: document.getElementById("zoomOutBtn") as HTMLButtonElement,
+  zoomInBtn: document.getElementById("zoomInBtn") as HTMLButtonElement,
+  zoomValue: document.getElementById("zoomValue")!,
+  zoneValue: document.getElementById("zoneValue")!,
+  shipSwitchButtons: Array.from(document.querySelectorAll<ShipButton>("#shipQuickSwitch .ship-switch-btn")),
+  scoutBtn: document.getElementById("scoutBtn") as HTMLButtonElement,
+  autoScoutBtn: document.getElementById("autoScoutBtn") as HTMLButtonElement,
+  flagshipBtn: document.getElementById("flagshipBtn") as HTMLButtonElement,
+  subSkillBtn: document.getElementById("subSkillBtn") as HTMLButtonElement,
+  playerMainRole: document.getElementById("playerMainRole") as HTMLSelectElement,
+  playerSub1Role: document.getElementById("playerSub1Role") as HTMLSelectElement,
+  playerSub2Role: document.getElementById("playerSub2Role") as HTMLSelectElement,
+  loadoutPreview: document.getElementById("loadoutPreview")!,
+  applyLoadoutBtn: document.getElementById("applyLoadoutBtn") as HTMLButtonElement,
+  log: document.getElementById("log")!,
+  fleetRows: Array.from(document.querySelectorAll<HTMLButtonElement>("#fleetRoster .fleet-row")).map((row) => ({
     row,
-    key: row.dataset.ship,
-    name: row.querySelector(".fleet-name"),
-    state: row.querySelector(".fleet-state"),
-    hullFill: row.querySelector(".fleet-fill-hull"),
-    hullPct: row.querySelector(".fleet-pct-hull"),
-    enFill: row.querySelector(".fleet-fill-energy"),
-    enPct: row.querySelector(".fleet-pct-energy"),
+    key: row.dataset.ship as ShipKey,
+    name: row.querySelector<HTMLElement>(".fleet-name")!,
+    state: row.querySelector<HTMLElement>(".fleet-state")!,
+    hullFill: row.querySelector<HTMLElement>(".fleet-fill-hull")!,
+    hullPct: row.querySelector<HTMLElement>(".fleet-pct-hull")!,
+    enFill: row.querySelector<HTMLElement>(".fleet-fill-energy")!,
+    enPct: row.querySelector<HTMLElement>(".fleet-pct-energy")!,
   })),
-  overlay: document.getElementById("overlay"),
-  overlayTitle: document.getElementById("overlayTitle"),
-  restartBtn: document.getElementById("restartBtn"),
-  mobileBattleHud: document.getElementById("mobileBattleHud"),
-  mobileBattleSummary: document.getElementById("mobileBattleSummary"),
-  mobileBattleHint: document.getElementById("mobileBattleHint"),
-  mobileCenterBtn: document.getElementById("mobileCenterBtn"),
-  mobileZoomOutBtn: document.getElementById("mobileZoomOutBtn"),
-  mobileZoomInBtn: document.getElementById("mobileZoomInBtn"),
-  mobileShipButtons: Array.from(document.querySelectorAll("#mobileShipSwitch .mobile-ship-btn")),
-  mobileSplitOneBtn: document.getElementById("mobileSplitOneBtn"),
-  mobileSplitTwoBtn: document.getElementById("mobileSplitTwoBtn"),
-  mobileScoutBtn: document.getElementById("mobileScoutBtn"),
-  mobileAutoScoutBtn: document.getElementById("mobileAutoScoutBtn"),
-  mobileFlagshipBtn: document.getElementById("mobileFlagshipBtn"),
-  mobileSubSkillBtn: document.getElementById("mobileSubSkillBtn"),
-  mobileThrottleButtons: Array.from(document.querySelectorAll("#mobileBattleHud .mobile-throttle-btn")),
+  overlay: document.getElementById("overlay")!,
+  overlayTitle: document.getElementById("overlayTitle")!,
+  restartBtn: document.getElementById("restartBtn") as HTMLButtonElement,
+  mobileBattleHud: document.getElementById("mobileBattleHud")!,
+  mobileBattleSummary: document.getElementById("mobileBattleSummary")!,
+  mobileBattleHint: document.getElementById("mobileBattleHint")!,
+  mobileCenterBtn: document.getElementById("mobileCenterBtn") as HTMLButtonElement,
+  mobileZoomOutBtn: document.getElementById("mobileZoomOutBtn") as HTMLButtonElement,
+  mobileZoomInBtn: document.getElementById("mobileZoomInBtn") as HTMLButtonElement,
+  mobileShipButtons: Array.from(document.querySelectorAll<ShipButton>("#mobileShipSwitch .mobile-ship-btn")),
+  mobileSplitOneBtn: document.getElementById("mobileSplitOneBtn") as HTMLButtonElement,
+  mobileSplitTwoBtn: document.getElementById("mobileSplitTwoBtn") as HTMLButtonElement,
+  mobileScoutBtn: document.getElementById("mobileScoutBtn") as HTMLButtonElement,
+  mobileAutoScoutBtn: document.getElementById("mobileAutoScoutBtn") as HTMLButtonElement,
+  mobileFlagshipBtn: document.getElementById("mobileFlagshipBtn") as HTMLButtonElement,
+  mobileSubSkillBtn: document.getElementById("mobileSubSkillBtn") as HTMLButtonElement,
+  mobileThrottleButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#mobileBattleHud .mobile-throttle-btn")),
   };
   // 「选中」字段已从对战面板移除（信息与切舰按钮/滑块重复）；占位对象吞掉文本写入
   if (!ui.selectedValue) ui.selectedValue = {};
@@ -163,7 +211,7 @@ const TAU = Math.PI * 2;
 // 从而在 Retina/大屏上像素级清晰、无放大模糊。
 const LOGICAL = DEFAULT_WORLD_SIZE; // 与在线/服务器共用同一权威尺寸,防止两种模式地图割裂
 
-let soloSession = null;
+let soloSession: ReturnType<typeof createSoloSession> | null = null;
 
 function initApp() {
   soloSession = createSoloSession();
@@ -197,7 +245,7 @@ function initApp() {
   })),
   };
   actionTransport = createLocalBattleActionTransport({
-    submitAction: (seat, action) => soloSession.applyAction(seat, action),
+    submitAction: (seat, action) => soloSession!.applyAction(seat as LegacySeat, action),
     seat: "A",
     onAccepted: (action) => tutorial.onAction(action),
   });
@@ -208,16 +256,16 @@ function readStoredLoadout() {
   return getLoadout();
 }
 
-function storeLoadout(loadout) {
+function storeLoadout(loadout: Loadout) {
   setLoadout(loadout);
 }
 
 function ownTeamState() {
-  return app.state ? app.state.teams.A : null;
+  return app!.state ? app!.state.teams.A : null;
 }
 
 function enemyTeamState() {
-  return app.state ? app.state.teams.B : null;
+  return app!.state ? app!.state.teams.B : null;
 }
 
 function selectedShipState() {
@@ -225,35 +273,35 @@ function selectedShipState() {
   if (!own || !own.ships) {
     return null;
   }
-  return own.ships[app.selectedShipKey] || null;
+  return own.ships[app!.selectedShipKey] || null;
 }
 
 function selectedShipControl() {
-  return soloSession.shipControl(app.selectedShipKey);
+  return soloSession!.shipControl(app!.selectedShipKey);
 }
 
 function syncResponsiveMode() {
-  app.mobileMode = prefersMobileBattleMode();
-  if (!app.mobileMode) {
-    camera.releaseManual();
+  app!.mobileMode = prefersMobileBattleMode();
+  if (!app!.mobileMode) {
+    camera!.releaseManual();
   }
   if (ui.mobileBattleHud) {
-    ui.mobileBattleHud.hidden = !app.mobileMode;
+    ui.mobileBattleHud.hidden = !app!.mobileMode;
   }
-  camera.resizeCanvas(); // 显示尺寸/方向变化时,同步 backing store 到设备像素,保持清晰
+  camera!.resizeCanvas(); // 显示尺寸/方向变化时,同步 backing store 到设备像素,保持清晰
 }
 
-function log(message) {
+function log(message: string) {
   // 日志面板已被「全队舰况」取代；保留函数让各处战斗事件调用安全空转
   if (!ui.log) {
     return;
   }
   const row = document.createElement("div");
-  const elapsed = app.state ? Math.floor(app.state.elapsed) : 0;
+  const elapsed = app!.state ? Math.floor(app!.state.elapsed) : 0;
   row.textContent = `[${t("{value}秒", { value: String(elapsed).padStart(3, "0") })}] ${message}`;
   ui.log.prepend(row);
   while (ui.log.children.length > 26) {
-    ui.log.removeChild(ui.log.lastChild);
+    ui.log.removeChild(ui.log.lastChild!);
   }
 }
 
@@ -263,7 +311,7 @@ function clearLog() {
   }
 }
 
-function applyAction(action) {
+function applyAction(action: MatchAction) {
   if (!actionTransport) {
     return false;
   }
@@ -273,7 +321,7 @@ function applyAction(action) {
   return actionTransport.send(action);
 }
 
-function bindPressButton(button, handler) {
+function bindPressButton(button: HTMLButtonElement, handler: () => void) {
   if (!button) {
     return;
   }
@@ -306,8 +354,8 @@ function bindPressButton(button, handler) {
   });
 }
 
-function createRoleOption(characterId) {
-  const def = characterPresentation(characterId);
+function createRoleOption(characterId: string) {
+  const def = characterPresentation(characterId)!;
   const option = document.createElement("option");
   option.value = characterId;
   option.textContent = `${def.shortName} · ${def.title}`;
@@ -324,10 +372,10 @@ function populateLoadoutControls() {
       select.append(createRoleOption(characterId));
     }
   }
-  syncLoadoutControls(app.playerLoadout);
+  syncLoadoutControls(app!.playerLoadout);
 }
 
-function syncLoadoutControls(loadout) {
+function syncLoadoutControls(loadout: Loadout) {
   // 内联编队下拉已从对战面板移除，换阵容统一走翻书选角；下拉存在时（其他模式）才回填
   if (ui.playerMainRole) ui.playerMainRole.value = loadout.main;
   if (ui.playerSub1Role) ui.playerSub1Role.value = loadout.sub1;
@@ -347,28 +395,28 @@ function readLoadoutFromControls() {
   );
 }
 
-function roleSummaryLine(slotKey, characterId) {
-  const stat = characterId === BUNNY_HARUHI_CONFIG.characterId ? BUNNY_HARUHI_CONFIG.baseStats : CHARACTER_DEFS[characterId].stats;
+function roleSummaryLine(slotKey: ShipKey, characterId: string) {
+  const stat = characterId === BUNNY_HARUHI_CONFIG.characterId ? BUNNY_HARUHI_CONFIG.baseStats : CHARACTER_DEFS[characterId as keyof typeof CHARACTER_DEFS].stats;
   return `${slotLabel(slotKey)} ${characterShortName(characterId)} | ${t("舰体")}${stat.hp} | ${t("能量")}${stat.energy} | ${t("航速")}${stat.speed} | ${t("机动")}${stat.turnRate.toFixed(2)}`;
 }
 
-function slotLabel(slotKey) {
+function slotLabel(slotKey: ShipKey) {
   return localizedSlotLabel(slotKey);
 }
 
-function renderLoadoutPreview(loadout, target) {
+function renderLoadoutPreview(loadout: Loadout, target: HTMLElement) {
   if (!target) {
     return;
   }
   target.innerHTML = "";
-  ["main", "sub1", "sub2"].forEach((slotKey) => {
+  (["main", "sub1", "sub2"] as const).forEach((slotKey) => {
     const row = document.createElement("div");
     row.textContent = roleSummaryLine(slotKey, loadout[slotKey]);
     target.append(row);
   });
 }
 
-function updateShipSwitchLabels(loadout) {
+function updateShipSwitchLabels(loadout: Loadout) {
   const labelMap = {
     main: `${localizedSlotLabel("main", "short")} ${characterShortName(loadout.main)}`,
     sub1: `${localizedSlotLabel("sub1", "short")} ${characterShortName(loadout.sub1)}`,
@@ -379,7 +427,7 @@ function updateShipSwitchLabels(loadout) {
   }
 }
 
-function simulationOptions() {
+function simulationOptions(): Parameters<ReturnType<typeof createSoloSession>["reset"]>[0] {
   return {
     mode: "ai",
     worldSize: LOGICAL,
@@ -388,47 +436,47 @@ function simulationOptions() {
       B: t("统合思念体舰队"),
     },
     teamLoadouts: {
-      A: app.playerLoadout,
-      B: app.enemyLoadout,
+      A: app!.playerLoadout,
+      B: app!.enemyLoadout,
     },
     aiDifficulty: getDifficulty(),
-    tutorialMode: app.campaign === "tutorial",
+    tutorialMode: app!.campaign === "tutorial",
   };
 }
 
 function resetMatch(logMessage = true) {
-  if (app.campaign === "standard") {
-    app.enemyLoadout = randomAiLoadout(); // 每局随机 AI 阵容（主舰暂不含鹤屋），结算画面据此展示敌方
+  if (app!.campaign === "standard") {
+    app!.enemyLoadout = randomAiLoadout(); // 每局随机 AI 阵容（主舰暂不含鹤屋），结算画面据此展示敌方
   } else {
-    app.enemyLoadout = cloneLoadout(DEFAULT_AI_LOADOUT); // 教程敌舰技能由仿真层禁用，阵容只用于既有绘制结构
+    app!.enemyLoadout = cloneLoadout(DEFAULT_AI_LOADOUT); // 教程敌舰技能由仿真层禁用，阵容只用于既有绘制结构
   }
-  app.state = soloSession.reset(simulationOptions(), performance.now());
-  app.statisticsEventId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  app!.state = soloSession!.reset(simulationOptions(), performance.now()) as LegacyBattleState;
+  app!.statisticsEventId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `solo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-  app.statisticsStartedAt = Date.now();
-  app.statisticsReported = false;
-  app.renderState = app.state;
-  app.selectedShipKey = "main";
-  app.selectedZoneId = 5;
-  app.drag = null;
-  app.suppressMapClick = false;
-  app.pendingSubSkillAim = null;
-  resetShipDestructionEffects(app.destructionEffects);
-  app.gameOverLogged = false;
-  app.paused = false;
-  soloSession.resetClock(performance.now());
-  const mainShip = soloSession.shipControl("main");
-  camera.reset({ x: mainShip.x, y: mainShip.y });
-  updateShipSwitchLabels(app.playerLoadout);
+  app!.statisticsStartedAt = Date.now();
+  app!.statisticsReported = false;
+  app!.renderState = app!.state;
+  app!.selectedShipKey = "main";
+  app!.selectedZoneId = 5;
+  app!.drag = null;
+  app!.suppressMapClick = false;
+  app!.pendingSubSkillAim = null;
+  resetShipDestructionEffects(app!.destructionEffects);
+  app!.gameOverLogged = false;
+  app!.paused = false;
+  soloSession!.resetClock(performance.now());
+  const mainShip = soloSession!.shipControl("main");
+  camera!.reset({ x: mainShip!.x, y: mainShip!.y });
+  updateShipSwitchLabels(app!.playerLoadout);
   if (logMessage) {
     clearLog();
-    log(app.mobileMode ? t("战斗开始。点战场直接移动，按住侦察并拖向目标战区。") : t("战斗开始。右键单击设目标点；左键拖控制点调曲率、拖端点调路径；左键单击空白处选战区。"));
+    log(app!.mobileMode ? t("战斗开始。点战场直接移动，按住侦察并拖向目标战区。") : t("战斗开始。右键单击设目标点；左键拖控制点调曲率、拖端点调路径；左键单击空白处选战区。"));
   }
   updateUi();
 }
 
-function setSelectedShip(shipKey) {
+function setSelectedShip(shipKey: ShipKey) {
   const own = ownTeamState();
   if (!own || !own.ships || !shipKey) {
     return false;
@@ -440,13 +488,13 @@ function setSelectedShip(shipKey) {
   if (tutorial.isActive() && !tutorial.allowsShipSelection(shipKey)) {
     return false;
   }
-  app.selectedShipKey = shipKey;
-  if (app.pendingSubSkillAim && app.pendingSubSkillAim.shipKey !== shipKey) {
-    app.pendingSubSkillAim = null;
+  app!.selectedShipKey = shipKey;
+  if (app!.pendingSubSkillAim && app!.pendingSubSkillAim.shipKey !== shipKey) {
+    app!.pendingSubSkillAim = null;
   }
   const shipControl = selectedShipControl();
-  if ((app.mobileMode || camera.zoom > CAMERA_ZOOM_MIN + 1e-3) && shipControl) {
-    camera.centerCameraOn(shipControl.x, shipControl.y, false);
+  if ((app!.mobileMode || camera!.zoom > CAMERA_ZOOM_MIN + 1e-3) && shipControl) {
+    camera!.centerCameraOn(shipControl.x, shipControl.y, false);
   }
   syncPowerFromSelected();
   updateUi();
@@ -460,14 +508,14 @@ function syncShipSelection() {
     return;
   }
 
-  app.selectedShipKey = resolveSelectedShipKey(own, app.selectedShipKey);
+  app!.selectedShipKey = resolveSelectedShipKey(own, app!.selectedShipKey);
 
   for (const button of ui.shipSwitchButtons) {
-    const key = button.dataset.ship;
+    const key = button.dataset.ship as ShipKey;
     const ship = key ? own.ships[key] : null;
     const enabled = isShipSelectable(ship);
     button.disabled = !enabled;
-    button.classList.toggle("active", key === app.selectedShipKey);
+    button.classList.toggle("active", key === app!.selectedShipKey);
   }
 }
 
@@ -479,15 +527,15 @@ function syncPowerFromSelected() {
   syncThrottleGearControls(ui, localThrottleForShip(selectedShipControl(), ship));
 }
 
-function setThrottleGear(gear) {
+function setThrottleGear(gear: string | number | undefined) {
   if (tutorial.isActive() && !tutorial.allowsControl("throttle")) return false;
   if (!selectedShipControl()?.canControl) return false;
-  const lockedGear = ownTeamState()?.ships?.[app.selectedShipKey]?.bunnyHaruhi?.lockedGear;
+  const lockedGear = ownTeamState()?.ships?.[app!.selectedShipKey]?.bunnyHaruhi?.lockedGear;
   if (lockedGear != null && Number(gear) !== lockedGear) return false;
   const throttle = throttleValueForGear(gear);
   syncThrottleGearControls(ui, throttle);
   applyAction(matchActions.setThrottle({
-    shipKey: app.selectedShipKey,
+    shipKey: app!.selectedShipKey,
     throttle,
   }));
   updateUi();
@@ -500,15 +548,15 @@ function syncAutoScoutZone() {
   }
   return applyAction(matchActions.configureAutoScout({
     enabled: true,
-    zoneId: app.selectedZoneId,
+    zoneId: app!.selectedZoneId,
   }));
 }
 
-function setSelectedZoneId(zoneId, { allowLog = true } = {}) {
+function setSelectedZoneId(zoneId: number, { allowLog = true } = {}) {
   if (tutorial.isActive() && !tutorial.allowsControl("zoneSelection")) return false;
-  const nextZoneId = clamp(Number(zoneId) || app.selectedZoneId, 1, 9);
-  const changed = nextZoneId !== app.selectedZoneId;
-  app.selectedZoneId = nextZoneId;
+  const nextZoneId = clamp(Number(zoneId) || app!.selectedZoneId, 1, 9);
+  const changed = nextZoneId !== app!.selectedZoneId;
+  app!.selectedZoneId = nextZoneId;
   if (changed && allowLog) {
     log(t("已选中战区{zone}", { zone: nextZoneId }));
   }
@@ -525,25 +573,25 @@ function toggleAutoScout() {
   const enabled = !own.autoScout?.enabled;
   const ok = applyAction(matchActions.configureAutoScout({
     enabled,
-    zoneId: app.selectedZoneId,
+    zoneId: app!.selectedZoneId,
   }));
   if (ok) {
-    log(enabled ? t("自动侦查已开启，目标战区{zone}", { zone: app.selectedZoneId }) : t("自动侦查已关闭"));
+    log(enabled ? t("自动侦查已开启，目标战区{zone}", { zone: app!.selectedZoneId }) : t("自动侦查已关闭"));
     updateUi();
   }
   return ok;
 }
 
-function handleMinimapTap(screenPos, { allowZoneLog = true } = {}) {
-  if (!app.mobileMode) {
+function handleMinimapTap(screenPos: Point, { allowZoneLog = true } = {}) {
+  if (!app!.mobileMode) {
     return false;
   }
-  const world = camera.minimapWorldPointFromScreenPoint(screenPos.x, screenPos.y);
+  const world = camera!.minimapWorldPointFromScreenPoint(screenPos.x, screenPos.y);
   if (!world) {
     return false;
   }
-  camera.centerCameraOn(world.x, world.y, true);
-  const zone = zoneFromPoint(app.state, world.x, world.y);
+  camera!.centerCameraOn(world.x, world.y, true);
+  const zone = zoneFromPoint(app!.state, world.x, world.y);
   if (zone) {
     setSelectedZoneId(zone.id, { allowLog: allowZoneLog });
   } else {
@@ -552,7 +600,7 @@ function handleMinimapTap(screenPos, { allowZoneLog = true } = {}) {
   return true;
 }
 
-function setRouteForSelectedShip(x, y, logRoute = false) {
+function setRouteForSelectedShip(x: number, y: number, logRoute = false) {
   const ship = selectedShipState();
   if (!ship || !ship.alive || !ship.canControl) {
     return false;
@@ -560,7 +608,7 @@ function setRouteForSelectedShip(x, y, logRoute = false) {
   const throttle = localThrottleForShip(selectedShipControl(), ship);
   syncThrottleGearControls(ui, throttle);
   const ok = applyAction(matchActions.setRoute({
-    shipKey: ship.key,
+    shipKey: ship.key as Exclude<ShipKey, "main">,
     endX: x,
     endY: y,
     throttle,
@@ -572,7 +620,7 @@ function setRouteForSelectedShip(x, y, logRoute = false) {
   return ok;
 }
 
-function forceTutorialControl(elements, allowed) {
+function forceTutorialControl(elements: HTMLElement[] | HTMLElement, allowed: boolean) {
   for (const el of (Array.isArray(elements) ? elements : [elements])) {
     if (!el) continue;
     el.classList.toggle("tut-locked", !allowed);
@@ -583,7 +631,7 @@ function forceTutorialControl(elements, allowed) {
 
 function applyTutorialUiGates() {
   if (!tutorial.isActive()) return;
-  const allow = (key) => tutorial.allowsControl(key);
+  const allow = (key: Parameters<typeof tutorial.allowsControl>[0]) => tutorial.allowsControl(key);
   forceTutorialControl([...ui.powerGearButtons, ...ui.mobileThrottleButtons], false);
   forceTutorialControl([ui.zoomOutBtn, ui.zoomInBtn, ui.mobileZoomOutBtn, ui.mobileZoomInBtn], false);
   forceTutorialControl([ui.autoScoutBtn, ui.mobileAutoScoutBtn], false);
@@ -594,7 +642,7 @@ function applyTutorialUiGates() {
   forceTutorialControl([ui.flagshipBtn, ui.mobileFlagshipBtn], allow("flagshipSkill"));
   forceTutorialControl([ui.subSkillBtn, ui.mobileSubSkillBtn], allow("subSkill"));
   for (const button of [...ui.shipSwitchButtons, ...ui.mobileShipButtons, ...ui.fleetRows.map((item) => item.row)]) {
-    forceTutorialControl(button, allow("shipSelection") && tutorial.allowsShipSelection(button.dataset.ship));
+    forceTutorialControl(button, allow("shipSelection") && tutorial.allowsShipSelection(button.dataset.ship as ShipKey));
   }
   ui.energyValue?.parentElement?.classList.toggle("tut-concealed", !allow("energy"));
   document.getElementById("fleetRoster")?.closest(".fleet-section")?.classList.toggle("tut-concealed", !allow("fleetRoster"));
@@ -611,10 +659,10 @@ function updateUi() {
 
   ui.hullValue.textContent = `${Math.round((own.hullRatio || 0) * 100)}%`;
   ui.splitValue.textContent = localizedSplitLabel(own.splitLevel);
-  ui.zoneValue.textContent = t("战区{zone}", { zone: app.selectedZoneId });
-  ui.zoomValue.textContent = `${Math.round(camera.zoom * 100)}%`;
-  ui.zoomOutBtn.disabled = camera.zoom <= CAMERA_ZOOM_MIN + 1e-3;
-  ui.zoomInBtn.disabled = camera.zoom >= CAMERA_ZOOM_MAX - 1e-3;
+  ui.zoneValue.textContent = t("战区{zone}", { zone: app!.selectedZoneId });
+  ui.zoomValue.textContent = `${Math.round(camera!.zoom * 100)}%`;
+  ui.zoomOutBtn.disabled = camera!.zoom <= CAMERA_ZOOM_MIN + 1e-3;
+  ui.zoomInBtn.disabled = camera!.zoom >= CAMERA_ZOOM_MAX - 1e-3;
 
   const selectedState = selectedShipState();
   const selectedControl = selectedShipControl();
@@ -632,36 +680,36 @@ function updateUi() {
   ui.splitTwoBtn.disabled = own.splitLevel < 1 || own.splitLevel >= 2;
   updateSkillButtons(ui, own, {
     selected: selectedState,
-    selectedZoneId: app.selectedZoneId,
-    pendingSubSkillAim: app.pendingSubSkillAim,
-    fallbackLoadout: app.playerLoadout,
+    selectedZoneId: app!.selectedZoneId,
+    pendingSubSkillAim: app!.pendingSubSkillAim,
+    fallbackLoadout: app!.playerLoadout,
   });
-  renderFleetRoster(ui, own, { selectedShipKey: app.selectedShipKey, portraitColor: app.playerColor });
+  renderFleetRoster(ui, own, { selectedShipKey: app!.selectedShipKey, portraitColor: app!.playerColor });
   syncMobileHud(ui, own, {
-    visible: app.mobileMode,
+    visible: app!.mobileMode,
     selected: selectedState,
-    selectedShipKey: app.selectedShipKey,
-    selectedZoneId: app.selectedZoneId,
-    pendingSubSkillAim: app.pendingSubSkillAim,
+    selectedShipKey: app!.selectedShipKey,
+    selectedZoneId: app!.selectedZoneId,
+    pendingSubSkillAim: app!.pendingSubSkillAim,
   });
   applyTutorialUiGates();
 
-  if (app.state.phase === "finished") {
-    if (!app.gameOverLogged) {
-      showResultScreen(app.state);
-      if (app.state.winnerSeat === "A") {
+  if (app!.state!.phase === "finished") {
+    if (!app!.gameOverLogged) {
+      showResultScreen(app!.state!);
+      if (app!.state!.winnerSeat === "A") {
         log(t("战斗结束：SOS先遣舰队获胜"));
-      } else if (app.state.winnerSeat === "B") {
+      } else if (app!.state!.winnerSeat === "B") {
         log(t("战斗结束：SOS先遣舰队战败"));
       } else {
         log(t("战斗结束：平局"));
       }
-      app.gameOverLogged = true;
+      app!.gameOverLogged = true;
     }
     ui.overlay.classList.remove("hidden");
   } else {
     ui.overlay.classList.add("hidden");
-    app.gameOverLogged = false;
+    app!.gameOverLogged = false;
   }
 }
 
@@ -677,13 +725,13 @@ function difficultyMeta() {
 }
 
 // 一侧阵容(主舰高亮 + 两副舰):头像取该阵营立绘,头部偏上裁切
-function resultSideHTML(loadout, faction, sideLabel, sideClass) {
-  const cards = ["main", "sub1", "sub2"]
+function resultSideHTML(loadout: Loadout, faction: Faction, sideLabel: string, sideClass: string) {
+  const cards = (["main", "sub1", "sub2"] as const)
     .map((slot, i) => {
       const id = loadout[slot];
       const src = getPortraitAssetUrl(id, faction);
       const role = localizedSlotLabel(slot, "short");
-      const name = characterShortName(id, CHARACTER_DEFS[id] ? characterPresentation(id).shortName : id);
+      const name = characterShortName(id, CHARACTER_DEFS[id as keyof typeof CHARACTER_DEFS] ? characterPresentation(id)!.shortName : id);
       return (
         `<div class="rl-card${slot === "main" ? " rl-main" : ""}" style="--i:${i}">` +
         `<span class="rl-portrait"><img src="${src}" alt="" loading="lazy" draggable="false"></span>` +
@@ -702,7 +750,7 @@ function resultSideHTML(loadout, faction, sideLabel, sideClass) {
 }
 
 // 结算画面:只在进入 finished 时渲染一次(避免每帧重置动画)
-function showResultScreen({ winnerSeat, endReason }) {
+function showResultScreen({ winnerSeat, endReason }: { winnerSeat: string | null; endReason?: string }) {
   const card = document.getElementById("resultCard");
   if (!card) return;
   const eyebrowEl = document.getElementById("resultEyebrow");
@@ -721,34 +769,34 @@ function showResultScreen({ winnerSeat, endReason }) {
   if (endReason) sub = t("已按本局规则完成结算");
   card.classList.remove("result-win", "result-lose", "result-draw");
   card.classList.add(cls);
-  eyebrowEl.textContent = eyebrow;
+  eyebrowEl!.textContent = eyebrow;
   ui.overlayTitle.textContent = title;
-  subEl.textContent = sub;
+  subEl!.textContent = sub;
 
   const dm = difficultyMeta();
-  diffEl.innerHTML = app.campaign === "tutorial"
+  diffEl!.innerHTML = app!.campaign === "tutorial"
     ? `<span class="result-diff-label">${t("战役")}</span><span class="result-diff-val rd-normal">${t("教程")}</span>`
     : `<span class="result-diff-label">${t("难度")}</span><span class="result-diff-val rd-${dm.cls}">${t(dm.label)}</span>`;
 
   const playerFaction = getFaction();
   const enemyFaction = playerFaction === "blue" ? "red" : "blue";
-  versusEl.innerHTML =
-    resultSideHTML(app.playerLoadout, playerFaction, t("SOS先遣舰队"), "result-side-player") +
+  versusEl!.innerHTML =
+    resultSideHTML(app!.playerLoadout, playerFaction, t("SOS先遣舰队"), "result-side-player") +
     `<div class="result-vs"><span>VS</span></div>` +
-    resultSideHTML(app.enemyLoadout, enemyFaction, t("统合思念体舰队"), "result-side-enemy");
+    resultSideHTML(app!.enemyLoadout, enemyFaction, t("统合思念体舰队"), "result-side-enemy");
 
   // 重新触发入场动画
   card.classList.remove("result-in");
   void card.offsetWidth;
   card.classList.add("result-in");
 
-  if (app.campaign === "standard" && !app.statisticsReported) {
-    app.statisticsReported = true;
+  if (app!.campaign === "standard" && !app!.statisticsReported) {
+    app!.statisticsReported = true;
     void reportSoloMatchStatistics({
-      eventId: app.statisticsEventId,
-      startedAt: app.statisticsStartedAt,
+      eventId: app!.statisticsEventId,
+      startedAt: app!.statisticsStartedAt,
       difficulty: getDifficulty(),
-      summary: soloSession.statisticsSummary(),
+      summary: soloSession!.statisticsSummary() as Parameters<typeof reportSoloMatchStatistics>[0]["summary"],
       renderer: battleRenderer?.mode || "unknown",
     }).catch(() => {
       // 统计完全旁路战斗和结算；网络不可用时不打扰玩家，也不做重试风暴。
@@ -756,7 +804,7 @@ function showResultScreen({ winnerSeat, endReason }) {
   }
 }
 
-function drawTutorialIllustration(kind) {
+function drawTutorialIllustration(kind: string) {
   const own = ownTeamState();
   if (!own?.ships || !kind) return;
   const ship = own.ships.main;
@@ -764,7 +812,7 @@ function drawTutorialIllustration(kind) {
   const pulse = 0.5 + Math.sin(performance.now() / 420) * 0.18;
   ctx.save();
 
-  const drawTarget = (target, label, color = "#f0d488") => {
+  const drawTarget = (target: Point & { radius: number }, label: string, color = "#f0d488") => {
     ctx.fillStyle = `${color}14`;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -816,7 +864,7 @@ function drawTutorialIllustration(kind) {
   ctx.restore();
 }
 
-function render(state = app.state) {
+function render(state = app!.state) {
   try {
     renderBattleState(state);
   } catch (error) {
@@ -824,19 +872,19 @@ function render(state = app.state) {
   }
 }
 
-function renderBattleState(state = app.state) {
+function renderBattleState(state = app!.state) {
   if (!state) {
     return;
   }
 
-  battleRenderer.beginFrame();
+  battleRenderer!.beginFrame();
 
   const tutorialIllustration = tutorial.isActive() ? tutorial.getIllustration() : null;
-  if (app.mobileMode && tutorialIllustration === "moveTarget") {
+  if (app!.mobileMode && tutorialIllustration === "moveTarget") {
     const main = state.teams?.A?.ships?.main;
     if (main?.alive) {
       // 第一阶段同时框住起始舰队与目标点，避免移动端自动跟随把唯一合法落点推到视野外。
-      camera.centerCameraOn(
+      camera!.centerCameraOn(
         (main.x + TUTORIAL_MOVE_TARGET.x) * 0.5,
         (main.y + TUTORIAL_MOVE_TARGET.y) * 0.5,
         true,
@@ -846,8 +894,8 @@ function renderBattleState(state = app.state) {
 
   // backing store(设备像素)对逻辑世界(LOGICAL)的比例:整幅画面放大到物理像素 → 矢量线条像素级清晰。
   const scale = canvas.width / LOGICAL;
-  camera.updateCamera();
-  const view = camera.currentViewState();
+  camera!.updateCamera();
+  const view = camera!.currentViewState();
   ctx.setTransform(scale, 0, 0, scale, 0, 0); // 基准变换:屏幕/UI 空间(逻辑坐标 → 物理像素)
   ctx.save();
   ctx.setTransform(
@@ -864,20 +912,20 @@ function renderBattleState(state = app.state) {
     state,
     controlledSeat: "A",
     spectating: false,
-    radar: soloSession.radarForSeat("A"),
+    radar: soloSession!.radarForSeat("A") as Parameters<typeof drawBattleWorld>[1]["radar"],
   });
   const own = battleView.controlledTeam;
   const frame = {
     battleView,
     state,
     spectating: false,
-    selectedKeyForTeam: (team) => (team === own ? app.selectedShipKey : null),
-    mobileMode: app.mobileMode,
-    stars: app.stars,
-    destructionEffects: app.destructionEffects,
-    selectedZoneId: app.selectedZoneId,
-    pendingSubSkillAim: app.pendingSubSkillAim,
-    pointer: app.pointer,
+    selectedKeyForTeam: (team: BattleTeam) => (team === own ? app!.selectedShipKey : null),
+    mobileMode: app!.mobileMode,
+    stars: app!.stars,
+    destructionEffects: app!.destructionEffects,
+    selectedZoneId: app!.selectedZoneId,
+    pendingSubSkillAim: app!.pendingSubSkillAim,
+    pointer: app!.pointer,
   };
   drawBattleWorld(ctx, frame);
   if (tutorialIllustration) {
@@ -886,28 +934,28 @@ function renderBattleState(state = app.state) {
   ctx.restore();
 
   // 屏幕空间:角色立绘、移动端小地图、暂停遮罩
-  const activeShip = own?.ships?.[app.selectedShipKey] || null;
+  const activeShip = own?.ships?.[app!.selectedShipKey] || null;
   if (activeShip && activeShip.alive) {
-    drawInGamePortrait(ctx, activeShip.characterId, LOGICAL, LOGICAL, 0.14, app.playerColor);
+    drawInGamePortrait(ctx, activeShip.characterId, LOGICAL, LOGICAL, 0.14, app!.playerColor);
   }
 
-  drawMinimap(ctx, frame, camera.minimapRect(), view);
+  drawMinimap(ctx, frame, camera!.minimapRect(), view);
 
-  if (app.paused) {
+  if (app!.paused) {
     drawPauseOverlay(ctx);
   }
-  battleRenderer.present();
+  battleRenderer!.present();
 }
 
-function tick(timestamp) {
+function tick(timestamp: number) {
   if (!running) return;
-  const frame = soloSession.advance(timestamp, { paused: app.paused });
-  app.state = frame.state;
-  app.renderState = frame.renderState;
+  const frame = soloSession!.advance(timestamp, { paused: app!.paused });
+  app!.state = frame.state as LegacyBattleState | null;
+  app!.renderState = frame.renderState as LegacyBattleState | null;
 
-  tutorial.update(app.state);
+  tutorial.update(app!.state!);
   updateUi();
-  render(app.renderState);
+  render(app!.renderState);
 
   rafId = requestAnimationFrame(tick);
 }
@@ -915,11 +963,11 @@ function tick(timestamp) {
 function useFlagshipSkill() {
   if (tutorial.isActive() && !tutorial.allowsControl("flagshipSkill")) return;
   const own = ownTeamState();
-  const meta = currentFlagshipMeta(own, app.playerLoadout);
+  const meta = currentFlagshipMeta(own, app!.playerLoadout);
   if (!meta || meta.type !== "active") {
     return;
   }
-  const ok = applyAction(matchActions.castFlagshipSkill(app.selectedZoneId));
+  const ok = applyAction(matchActions.castFlagshipSkill(app!.selectedZoneId));
   if (ok) {
     log(t("旗舰技能 {name} 已发动", { name: meta.name }));
   }
@@ -935,19 +983,19 @@ function useSubSkill() {
     return;
   }
   if (meta.target === "point" || meta.target === "optional_point") {
-    if (app.pendingSubSkillAim && app.pendingSubSkillAim.shipKey === selected.key && meta.target === "optional_point") {
+    if (app!.pendingSubSkillAim && app!.pendingSubSkillAim.shipKey === selected.key && meta.target === "optional_point") {
       const ok = applyAction(matchActions.castSubSkill({
-        shipKey: selected.key,
-        zoneId: app.selectedZoneId,
+        shipKey: selected.key as Exclude<ShipKey, "main">,
+        zoneId: app!.selectedZoneId,
       }));
-      app.pendingSubSkillAim = null;
+      app!.pendingSubSkillAim = null;
       if (ok) {
         log(t("{ship} 使用 {name}", { ship: shipCharacterName(selected), name: meta.name }));
       }
       updateUi();
       return;
     }
-    app.pendingSubSkillAim = { shipKey: selected.key };
+    app!.pendingSubSkillAim = { shipKey: selected.key as Exclude<ShipKey, "main"> };
     log(
       meta.target === "optional_point"
         ? t("{name} 瞄准模式：点击地图选择闪现位置，再次点击技能按钮可原地释放", { name: meta.name })
@@ -957,8 +1005,8 @@ function useSubSkill() {
     return;
   }
   const ok = applyAction(matchActions.castSubSkill({
-    shipKey: selected.key,
-    zoneId: app.selectedZoneId,
+    shipKey: selected.key as Exclude<ShipKey, "main">,
+    zoneId: app!.selectedZoneId,
   }));
   if (ok) {
     log(t("{ship} 使用 {name}", { ship: shipCharacterName(selected), name: meta.name }));
@@ -982,7 +1030,7 @@ function bindUiEvents() {
 
   for (const button of ui.shipSwitchButtons) {
     button.addEventListener("click", () => {
-      setSelectedShip(button.dataset.ship || "");
+      setSelectedShip((button.dataset.ship || "") as ShipKey);
     });
   }
   for (const cell of ui.fleetRows) {
@@ -992,7 +1040,7 @@ function bindUiEvents() {
   }
   for (const button of ui.mobileShipButtons) {
     button.addEventListener("click", () => {
-      setSelectedShip(button.dataset.ship || "");
+      setSelectedShip((button.dataset.ship || "") as ShipKey);
     });
   }
 
@@ -1003,11 +1051,11 @@ function bindUiEvents() {
   }
   ui.zoomOutBtn.addEventListener("click", () => {
     if (tutorial.isActive()) return;
-    camera.adjustCameraZoom(-1);
+    camera!.adjustCameraZoom(-1);
   });
   ui.zoomInBtn.addEventListener("click", () => {
     if (tutorial.isActive()) return;
-    camera.adjustCameraZoom(1);
+    camera!.adjustCameraZoom(1);
   });
   for (const button of ui.mobileThrottleButtons) {
     button.addEventListener("click", () => {
@@ -1019,20 +1067,20 @@ function bindUiEvents() {
       if (tutorial.isActive()) return;
       const ship = selectedShipState();
       if (ship) {
-        camera.centerCameraOn(ship.x, ship.y, false);
+        camera!.centerCameraOn(ship.x, ship.y, false);
       }
     });
   }
   if (ui.mobileZoomOutBtn) {
     ui.mobileZoomOutBtn.addEventListener("click", () => {
       if (tutorial.isActive()) return;
-      camera.adjustCameraZoom(-1);
+      camera!.adjustCameraZoom(-1);
     });
   }
   if (ui.mobileZoomInBtn) {
     ui.mobileZoomInBtn.addEventListener("click", () => {
       if (tutorial.isActive()) return;
-      camera.adjustCameraZoom(1);
+      camera!.adjustCameraZoom(1);
     });
   }
 
@@ -1051,9 +1099,9 @@ function bindUiEvents() {
   });
 
   bindPressButton(ui.scoutBtn, () => {
-    const ok = applyAction(matchActions.launchScout({ zoneId: app.selectedZoneId, shipKey: app.selectedShipKey }));
+    const ok = applyAction(matchActions.launchScout({ zoneId: app!.selectedZoneId, shipKey: app!.selectedShipKey }));
     if (ok) {
-      log(t("侦查机已派往战区{zone}", { zone: app.selectedZoneId }));
+      log(t("侦查机已派往战区{zone}", { zone: app!.selectedZoneId }));
     }
   });
   createMobileScoutJoystick({
@@ -1065,9 +1113,9 @@ function bindUiEvents() {
     }),
     onCommit: (zoneId) => {
       setSelectedZoneId(zoneId, { allowLog: false });
-      const ok = applyAction(matchActions.launchScout({ zoneId: app.selectedZoneId, shipKey: app.selectedShipKey }));
+      const ok = applyAction(matchActions.launchScout({ zoneId: app!.selectedZoneId, shipKey: app!.selectedShipKey }));
       if (ok) {
-        log(t("侦查机已派往战区{zone}", { zone: app.selectedZoneId }));
+        log(t("侦查机已派往战区{zone}", { zone: app!.selectedZoneId }));
       }
       return ok;
     },
@@ -1083,23 +1131,23 @@ function bindUiEvents() {
   bindBattleExitGuard();
 
   ui.restartBtn.addEventListener("click", () => {
-    if (app.campaign === "tutorial") launchTutorialCampaign();
+    if (app!.campaign === "tutorial") launchTutorialCampaign();
     else showCharacterSelectScreen();
   });
 
   // 桌面右键用于设航线:窗口级屏蔽右键菜单——含「右键按下拖动后在画布外松开」的情况,
   // 避免 Windows 右键拖动触发浏览器手势/右键菜单。随 ac 在卸载时自动移除。
   addWin("contextmenu", (event) => {
-    if (!app.mobileMode) {
+    if (!app!.mobileMode) {
       event.preventDefault();
     }
   });
 
   canvas.addEventListener("mousedown", (event) => {
-    if (app.mobileMode || !app.state || app.state.phase === "finished") {
+    if (app!.mobileMode || !app!.state || app!.state.phase === "finished") {
       return;
     }
-    if (app.pendingSubSkillAim) {
+    if (app!.pendingSubSkillAim) {
       return; // 技能瞄准中不处理航线
     }
 
@@ -1110,11 +1158,11 @@ function bindUiEvents() {
       if (!ship || !ship.alive || !ship.canControl) {
         return;
       }
-      const pos = camera.pointerFromEvent(event);
-      app.pointer = pos;
+      const pos = camera!.pointerFromEvent(event);
+      app!.pointer = pos;
       const handle = routeHandleAtPoint(ship.route, pos.x, pos.y);
       if (handle) {
-        app.drag = { handle, shipKey: ship.key };
+        app!.drag = { handle, shipKey: ship.key as Exclude<ShipKey, "main"> };
       }
       return;
     }
@@ -1126,8 +1174,8 @@ function bindUiEvents() {
         log(t("当前没有可用舰船可设置目标点"));
         return;
       }
-      const pos = camera.pointerFromEvent(event);
-      app.pointer = pos;
+      const pos = camera!.pointerFromEvent(event);
+      app!.pointer = pos;
       setRouteForSelectedShip(pos.x, pos.y);
       const shipControl = selectedShipControl();
       const minRadius = shipControl ? Math.round(shipControl.minTurnRadius) : 0;
@@ -1136,26 +1184,26 @@ function bindUiEvents() {
   });
 
   canvas.addEventListener("mousemove", (event) => {
-    if (app.mobileMode) {
-      app.pointer = camera.pointerFromEvent(event);
+    if (app!.mobileMode) {
+      app!.pointer = camera!.pointerFromEvent(event);
       return;
     }
-    const pos = camera.pointerFromEvent(event);
-    app.pointer = pos;
+    const pos = camera!.pointerFromEvent(event);
+    app!.pointer = pos;
 
-    if (!app.drag || !app.state || app.state.phase === "finished") {
+    if (!app!.drag || !app!.state || app!.state.phase === "finished") {
       return;
     }
 
-    if (app.drag.handle === "control") {
+    if (app!.drag.handle === "control") {
       applyAction(matchActions.routeControl({
-        shipKey: app.drag.shipKey,
+        shipKey: app!.drag.shipKey,
         controlX: pos.x,
         controlY: pos.y,
       }));
     } else {
       applyAction(matchActions.routeEnd({
-        shipKey: app.drag.shipKey,
+        shipKey: app!.drag.shipKey,
         endX: pos.x,
         endY: pos.y,
       }));
@@ -1163,44 +1211,44 @@ function bindUiEvents() {
   });
 
   addWin("mouseup", () => {
-    if (app.mobileMode) {
+    if (app!.mobileMode) {
       return;
     }
-    if (!app.drag) {
+    if (!app!.drag) {
       return;
     }
-    app.drag = null;
-    app.suppressMapClick = true; // 拖拽手柄结束后,抑制这次 click 的战区切换
+    app!.drag = null;
+    app!.suppressMapClick = true; // 拖拽手柄结束后,抑制这次 click 的战区切换
   });
 
   canvas.addEventListener("wheel", (event) => {
-    if (app.mobileMode || tutorial.isActive() || !app.state || app.state.phase === "finished") {
+    if (app!.mobileMode || tutorial.isActive() || !app!.state || app!.state.phase === "finished") {
       return;
     }
     event.preventDefault();
-    const focus = camera.screenPointFromEvent(event);
-    camera.adjustCameraZoom(event.deltaY < 0 ? 1 : -1, focus);
+    const focus = camera!.screenPointFromEvent(event);
+    camera!.adjustCameraZoom(event.deltaY < 0 ? 1 : -1, focus);
   }, { passive: false });
 
   canvas.addEventListener("click", (event) => {
-    if (event.button !== 0 || !app.state || app.state.phase === "finished") {
+    if (event.button !== 0 || !app!.state || app!.state.phase === "finished") {
       return;
     }
 
-    const screenPos = camera.screenPointFromEvent(event);
-    if (app.suppressMapClick) {
-      app.suppressMapClick = false;
+    const screenPos = camera!.screenPointFromEvent(event);
+    if (app!.suppressMapClick) {
+      app!.suppressMapClick = false;
       return;
     }
 
-    const pos = camera.pointerFromEvent(event);
-    app.pointer = pos;
+    const pos = camera!.pointerFromEvent(event);
+    app!.pointer = pos;
 
-    if (app.mobileMode && app.pendingSubSkillAim) {
+    if (app!.mobileMode && app!.pendingSubSkillAim) {
       if (handleMinimapTap(screenPos, { allowZoneLog: false })) {
         return;
       }
-      const shipKey = app.pendingSubSkillAim.shipKey;
+      const shipKey = app!.pendingSubSkillAim.shipKey;
       const ok = applyAction(matchActions.castSubSkill({
         shipKey,
         targetX: pos.x,
@@ -1208,7 +1256,7 @@ function bindUiEvents() {
       }));
       const ship = ownTeamState()?.ships?.[shipKey];
       const meta = ship ? currentSubMeta(ship) : null;
-      app.pendingSubSkillAim = null;
+      app!.pendingSubSkillAim = null;
       if (ok) {
         log(t("{name} 已发动", { name: meta ? meta.name : t("分舰技能") }));
       }
@@ -1216,7 +1264,7 @@ function bindUiEvents() {
       return;
     }
 
-    if (app.mobileMode) {
+    if (app!.mobileMode) {
       if (handleMinimapTap(screenPos)) {
         return;
       }
@@ -1224,8 +1272,8 @@ function bindUiEvents() {
       return;
     }
 
-    if (app.pendingSubSkillAim) {
-      const shipKey = app.pendingSubSkillAim.shipKey;
+    if (app!.pendingSubSkillAim) {
+      const shipKey = app!.pendingSubSkillAim.shipKey;
       const ok = applyAction(matchActions.castSubSkill({
         shipKey,
         targetX: pos.x,
@@ -1233,14 +1281,14 @@ function bindUiEvents() {
       }));
       const ship = ownTeamState()?.ships?.[shipKey];
       const meta = ship ? currentSubMeta(ship) : null;
-      app.pendingSubSkillAim = null;
+      app!.pendingSubSkillAim = null;
       if (ok) {
         log(t("{name} 已发动", { name: meta ? meta.name : t("分舰技能") }));
       }
       return;
     }
 
-    const zone = zoneFromPoint(app.state, pos.x, pos.y);
+    const zone = zoneFromPoint(app!.state, pos.x, pos.y);
     if (!zone) {
       return;
     }
@@ -1259,7 +1307,7 @@ function bindUiEvents() {
     if (active?.closest("button, a, summary") && ["Enter", "Space", "Tab"].includes(event.code)) return;
     if (
       active &&
-      (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable)
+      (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || (active as HTMLElement).isContentEditable)
     ) {
       return;
     }
@@ -1275,7 +1323,7 @@ function bindUiEvents() {
     }
 
     // 1/2/3 or Numpad — switch ship
-    const shipByKey = {
+    const shipByKey: Partial<Record<string, ShipKey>> = {
       Digit1: "main",
       Digit2: "sub1",
       Digit3: "sub2",
@@ -1296,8 +1344,8 @@ function bindUiEvents() {
       event.preventDefault();
       const own = ownTeamState();
       if (!own || !own.ships) return;
-      const keys = ["main", "sub1", "sub2"];
-      const currentIdx = keys.indexOf(app.selectedShipKey);
+      const keys: ShipKey[] = ["main", "sub1", "sub2"];
+      const currentIdx = keys.indexOf(app!.selectedShipKey);
       const dir = event.shiftKey ? -1 : 1;
       for (let i = 1; i <= 3; i++) {
         const candidate = keys[(currentIdx + i * dir + 3) % 3];
@@ -1310,7 +1358,7 @@ function bindUiEvents() {
     // Layout:  1 2 3
     //          4 5 6
     //          7 8 9
-    const zoneId = app.selectedZoneId;
+    const zoneId = app!.selectedZoneId;
     const row = Math.floor((zoneId - 1) / 3);
     const col = (zoneId - 1) % 3;
     let newRow = row;
@@ -1331,15 +1379,15 @@ function bindUiEvents() {
     // Enter — move selected ship toward selected zone center
     if (event.code === "Enter") {
       event.preventDefault();
-      if (!app.state || app.state.phase === "finished") return;
-      const zone = app.state.zones ? app.state.zones.find((z) => z.id === app.selectedZoneId) : null;
+      if (!app!.state || app!.state.phase === "finished") return;
+      const zone = app!.state.zones ? app!.state.zones.find((z) => z.id === app!.selectedZoneId) : null;
       if (!zone) return;
       const cx = zone.x + zone.width * 0.5;
       const cy = zone.y + zone.height * 0.5;
       setRouteForSelectedShip(cx, cy);
       const ship = selectedShipState();
       if (ship) {
-        log(t("{ship} 向战区{zone}中心进发", { ship: shipCharacterName(ship), zone: app.selectedZoneId }));
+        log(t("{ship} 向战区{zone}中心进发", { ship: shipCharacterName(ship), zone: app!.selectedZoneId }));
       }
       return;
     }
@@ -1347,9 +1395,9 @@ function bindUiEvents() {
     // X — launch scout
     if (event.code === "KeyX") {
       event.preventDefault();
-      const ok = applyAction(matchActions.launchScout({ zoneId: app.selectedZoneId, shipKey: app.selectedShipKey }));
+      const ok = applyAction(matchActions.launchScout({ zoneId: app!.selectedZoneId, shipKey: app!.selectedShipKey }));
       if (ok) {
-        log(t("侦查机已派往战区{zone}", { zone: app.selectedZoneId }));
+        log(t("侦查机已派往战区{zone}", { zone: app!.selectedZoneId }));
       }
       return;
     }
@@ -1378,26 +1426,26 @@ function bindUiEvents() {
     // +/-/0 — camera zoom
     if (event.code === "Equal" || event.code === "NumpadAdd") {
       event.preventDefault();
-      if (!tutorial.isActive()) camera.adjustCameraZoom(1);
+      if (!tutorial.isActive()) camera!.adjustCameraZoom(1);
       return;
     }
     if (event.code === "Minus" || event.code === "NumpadSubtract") {
       event.preventDefault();
-      if (!tutorial.isActive()) camera.adjustCameraZoom(-1);
+      if (!tutorial.isActive()) camera!.adjustCameraZoom(-1);
       return;
     }
     if (event.code === "Digit0" || event.code === "Numpad0") {
       event.preventDefault();
-      if (!tutorial.isActive()) camera.setCameraZoom(CAMERA_ZOOM_MIN);
+      if (!tutorial.isActive()) camera!.setCameraZoom(CAMERA_ZOOM_MIN);
       return;
     }
 
     // Space — toggle pause
     if (event.code === "Space") {
       event.preventDefault();
-      if (!app.state || app.state.phase === "finished") return;
-      app.paused = !app.paused;
-      log(app.paused ? t("战斗已暂停") : t("战斗继续"));
+      if (!app!.state || app!.state.phase === "finished") return;
+      app!.paused = !app!.paused;
+      log(app!.paused ? t("战斗已暂停") : t("战斗继续"));
       return;
     }
   });
@@ -1408,31 +1456,31 @@ function bindUiEvents() {
 }
 
 function beginSimulationLoop() {
-  camera.resizeCanvas();
+  camera!.resizeCanvas();
   if (!running) {
     running = true;
-    app.tickRunning = true;
-    soloSession.resetClock(performance.now());
+    app!.tickRunning = true;
+    soloSession!.resetClock(performance.now());
     rafId = requestAnimationFrame(tick);
   }
 }
 
-function applyPlayerFaction(color, loadout) {
+function applyPlayerFaction(color: Faction, loadout: Loadout) {
   if (color !== "blue" && color !== "red") return;
-  app.playerColor = color;
+  app!.playerColor = color;
   setFaction(color);
-  for (const key of ["main", "sub1", "sub2"]) {
+  for (const key of (["main", "sub1", "sub2"] as const)) {
     if (loadout[key]) loadPortraitImage(loadout[key], color);
   }
 }
 
-function launchWithLoadout(loadout, color) {
+function launchWithLoadout(loadout: Loadout, color: Faction) {
   setupFlow?.destroy();
   setupFlow = null;
   document.getElementById("battleView")?.removeAttribute("inert");
   tutorial.stop();
-  app.campaign = "standard";
-  app.playerLoadout = loadout;
+  app!.campaign = "standard";
+  app!.playerLoadout = loadout;
   applyPlayerFaction(color, loadout);
   storeLoadout(loadout);
   syncLoadoutControls(loadout);
@@ -1445,16 +1493,16 @@ function launchTutorialCampaign() {
   setupFlow = null;
   document.getElementById("battleView")?.removeAttribute("inert");
   tutorial.stop();
-  app.campaign = "tutorial";
-  app.playerLoadout = cloneLoadout(TUTORIAL_LOADOUT);
-  applyPlayerFaction(getFaction(), app.playerLoadout);
-  syncLoadoutControls(app.playerLoadout);
+  app!.campaign = "tutorial";
+  app!.playerLoadout = cloneLoadout(TUTORIAL_LOADOUT);
+  applyPlayerFaction(getFaction(), app!.playerLoadout);
+  syncLoadoutControls(app!.playerLoadout);
   resetMatch(true);
-  app.selectedZoneId = 2;
+  app!.selectedZoneId = 2;
   beginSimulationLoop();
   tutorial.start({
-    isMobile: () => app.mobileMode,
-    getSelectedShipKey: () => app.selectedShipKey,
+    isMobile: () => app!.mobileMode,
+    getSelectedShipKey: () => app!.selectedShipKey,
     onStageChange: (id) => {
       soloSession?.setTutorialStage(id);
       updateUi();
@@ -1519,16 +1567,16 @@ function bindBattleExitGuard() {
   }
 }
 
-export function mount(root) {
+export function mount(root: HTMLElement) {
   root.innerHTML = soloTemplate();
-  statusEffectTooltip = createStatusEffectTooltip(root.querySelector("#battleView"));
+  statusEffectTooltip = createStatusEffectTooltip(root.querySelector<HTMLElement>("#battleView")!);
   cacheDom();
   initApp();
   camera = createBattleCamera({
     canvas,
-    maxCanvasDimension: battleRenderer.maxCanvasDimension,
-    isMobile: () => app.mobileMode,
-    getTrackedShip: () => app.renderState?.teams?.A?.ships?.[app.selectedShipKey] || selectedShipState(),
+    maxCanvasDimension: battleRenderer!.maxCanvasDimension,
+    isMobile: () => app!.mobileMode,
+    getTrackedShip: () => app!.renderState?.teams?.A?.ships?.[app!.selectedShipKey] || selectedShipState(),
     onZoomChanged: () => updateUi(),
   });
   ac = new AbortController();

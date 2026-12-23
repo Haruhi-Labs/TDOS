@@ -4,14 +4,23 @@ import { createFixedStepClock } from "../../shared/game/runtime/fixed-step-clock
 import { freezePlainData } from "../../shared/data/plain-data.js";
 import { interpolateBattleState } from "../battle/state-interpolation.js";
 
+import type { MatchOptions } from "../../shared/game/runtime/match-simulation.js";
+import type { MatchAction, ShipKey } from "../../shared/protocol/match-actions.js";
+import type { LegacySeat } from "../../shared/protocol/battle-state.types.js";
+
+type Simulation = Pick<MatchSimulation, "update" | "serializeState" | "teamBySeat" | "tutorialMode" |
+  "setCombatEnabled" | "setAiEnabled" | "applyActionForSeat" | "statisticsSummary" | "serializeRadarForSeat">;
+type SessionOptions = { createSimulation?: (options: MatchOptions) => Simulation };
+type Snapshot = ReturnType<Simulation["serializeState"]>;
+
 // 单人权威会话持有模拟、固定步时钟和连续帧。页面只提交动作和读取投影。
-export function createSoloSession({ createSimulation = (options) => new MatchSimulation(options) } = {}) {
+export function createSoloSession({ createSimulation = (options) => new MatchSimulation(options) }: SessionOptions = {}) {
   const clock = createFixedStepClock();
-  let simulation = null;
-  let state = null;
-  let previous = null;
-  let current = null;
-  let snapshot = null;
+  let simulation: Simulation | null = null;
+  let state: Snapshot | null = null;
+  let previous: Snapshot | null = null;
+  let current: Snapshot | null = null;
+  let snapshot: Snapshot | null = null;
   let dirty = true;
 
   function readState() {
@@ -23,20 +32,20 @@ export function createSoloSession({ createSimulation = (options) => new MatchSim
     return snapshot;
   }
 
-  function reset(options, timestamp) {
+  function reset(options: MatchOptions, timestamp: number) {
     simulation = createSimulation(options);
     dirty = true;
     state = previous = current = readState();
     clock.reset(timestamp);
-    return state;
+    return state!;
   }
 
-  function advance(timestamp, { paused = false } = {}) {
+  function advance(timestamp: number, { paused = false } = {}) {
     const active = Boolean(!paused && simulation && (!state || state.phase !== "finished"));
     const steps = clock.advance(timestamp, (dt) => {
       previous = current || state || readState();
       dirty = true;
-      simulation.update(dt);
+      simulation!.update(dt);
       current = readState();
     }, { active });
     state = steps > 0 ? current : readState();
@@ -48,7 +57,7 @@ export function createSoloSession({ createSimulation = (options) => new MatchSim
     return { state, renderState };
   }
 
-  function shipControl(shipKey, seat = "A") {
+  function shipControl(shipKey: ShipKey, seat: LegacySeat = "A") {
     const ship = simulation?.teamBySeat(seat)?.ships[shipKey];
     if (!ship) return null;
     return Object.freeze({
@@ -60,7 +69,7 @@ export function createSoloSession({ createSimulation = (options) => new MatchSim
     });
   }
 
-  function setTutorialStage(stage) {
+  function setTutorialStage(stage: string) {
     if (!simulation?.tutorialMode) return;
     dirty = true;
     if (stage === "attack") simulation.setCombatEnabled("A", true);
@@ -76,13 +85,13 @@ export function createSoloSession({ createSimulation = (options) => new MatchSim
     advance,
     shipControl,
     setTutorialStage,
-    resetClock: (timestamp) => clock.reset(timestamp),
-    applyAction: (seat, action) => {
+    resetClock: (timestamp: number) => clock.reset(timestamp),
+    applyAction: (seat: LegacySeat, action: MatchAction) => {
       // 被拒绝的施放也可能经历扣费和退款；不能只按 accepted 标记缓存失效。
       dirty = true;
       return simulation?.applyActionForSeat(seat, action) ?? false;
     },
     statisticsSummary: () => simulation?.statisticsSummary() ?? null,
-    radarForSeat: (seat) => simulation?.serializeRadarForSeat(seat) ?? null,
+    radarForSeat: (seat: LegacySeat) => simulation?.serializeRadarForSeat(seat) ?? null,
   });
 }
