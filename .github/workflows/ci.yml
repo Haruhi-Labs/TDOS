@@ -71,7 +71,16 @@ jobs:
           wait "$multi"
       - name: 完整回归
         if: (github.event_name != 'pull_request' || github.base_ref != 'dev') && steps.regression.outputs.scope != 'fleet'
-        run: npm run test:all
+        shell: bash
+        run: |
+          npm run check:static
+          # 多舰队仿真只使用进程内数据，先收齐两路结果再启动浏览器，避免抢占渲染资源。
+          npm run test:ai:multifleet & multi=$!
+          npm run test:logic
+          npm run test:ai:simulation
+          wait "$multi"
+          npm run test:browser
+          npm run test:integration
       - name: 验证正式基路径
         run: VITE_BASE=/ VITE_DEPLOY_CHANNEL=production npm run build
       - name: 验证测试基路径
