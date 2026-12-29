@@ -13,7 +13,9 @@ writeFileSync('dist/build-info.json', JSON.stringify({ commit, channel, base, ga
 const directory = mkdtempSync(join(tmpdir(), 'tdos-release-'));
 try {
   const source = join(directory, 'source.tar');
-  execFileSync('git', ['archive', '--output', source, 'HEAD']);
+  // 运行时只读取 dist 中的静态资源，避免重复上传 public 副本和未参与运行的立绘原稿。
+  execFileSync('git', ['archive', '--output', source, 'HEAD', '--', '.',
+    ':(exclude)art/portraits', ':(exclude)assets/generated-art/raw', ':(exclude)public']);
   execFileSync('tar', ['-xf', source, '-C', directory]);
   rmSync(source);
   cpSync('dist', join(directory, 'dist'), { recursive: true });
