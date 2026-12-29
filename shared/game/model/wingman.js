@@ -85,6 +85,21 @@ export class Wingman {
     };
   }
 
+  captureMissionRestorer() {
+    const zone = this.#zone;
+    const mode = this.#mode;
+    const command = this.#command;
+    const speed = this.#speed;
+    const patrolTimer = this.#patrolTimer;
+    return () => {
+      this.#zone = zone;
+      this.#mode = mode;
+      this.#command = command;
+      this.#speed = speed;
+      this.#patrolTimer = patrolTimer;
+    };
+  }
+
   transferToTeam(destination, zone) {
     if (destination === this.#team || destination.match !== this.#team.match
       || !this.#team.wingmen.includes(this) || !destination.canAcceptWingman(this)) return false;

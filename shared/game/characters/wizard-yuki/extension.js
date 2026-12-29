@@ -3,6 +3,7 @@ import { WIZARD_YUKI_CONFIG } from "./config.js";
 import { DivinationRuntime } from "./divination-runtime.js";
 import {
   advanceNanoWingmen,
+  enforceTransferredNanoCap,
   hasAliveNanoScouts,
   nanoScoutLaunchCount,
   nanoScoutProfile,
@@ -94,6 +95,7 @@ export default {
     scoutLaunchCount: [[10, nanoScoutLaunchCount]],
     prepareScoutOptions: [[10, prepareNanoScoutOptions]],
     onScoutCreated: [[10, registerNanoScout]],
+    onScoutTransferred: [[10, enforceTransferredNanoCap]],
     navigationAllowed: [[10, (ship) => !isInfernoChanneling(ship)]],
     weaponAllowed: [[10, (ship) => !isInfernoChanneling(ship)]],
     scoutOrderAllowed: [[10, (ship) => !isInfernoChanneling(ship)]],

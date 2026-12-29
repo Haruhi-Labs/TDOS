@@ -142,20 +142,18 @@ function removeHijackRecord(match, record) {
 }
 
 function returnHijackedDrone(match, record) {
-  const { drone, originSeat, originalSpeed } = record;
+  const { drone, originSeat } = record;
   removeHijackRecord(match, record);
   hijackImmuneSet.add(drone);
   if (!drone.alive) return false;
-  drone.setFlightSpeed(originalSpeed);
   const originTeam = match.teamBySeat(originSeat);
   if (!originTeam || !teamHasOtherLivingUnits(originTeam, drone)) {
     drone.takeDamage(Infinity, null, null);
     return true;
   }
   const zone = zoneAt(match, drone.x, drone.y);
-  if (drone.team !== originTeam) {
-    return drone.transferToTeam(originTeam, zone);
-  }
+  if (drone.team !== originTeam && !drone.transferToTeam(originTeam, zone)) return false;
+  if (drone.alive) record.restoreMission();
   return true;
 }
 
@@ -221,7 +219,7 @@ export function isHijackImmune(entity) {
 export function releaseHijackedDroneBeforeConversion(drone) {
   const record = hijackedByDrone.get(drone);
   if (!record) return false;
-  drone.setFlightSpeed(record.originalSpeed);
+  record.restoreMission();
   removeHijackRecord(drone.team.match, record);
   hijackImmuneSet.add(drone);
   return true;
@@ -342,8 +340,11 @@ function castLightningAndHijack(ship, dir, meta) {
       visibilityDirty = true;
       continue;
     }
-    const originalSpeed = drone.speed;
+    const restoreMission = drone.captureMissionRestorer();
     if (!drone.transferToTeam(team, aimZone)) continue;
+    visibilityDirty = true;
+    // 转队结算同队上限时，最早创建的纳米机可能就是刚转入的这一架。
+    if (!drone.alive) continue;
     // 劫持 Scout 时重置任务态，使其脱离 burst/orbit 或原战区 patrol，保持向投影点突进。
     if (typeof drone.assignMission === "function") {
       drone.assignMission(aimZone, { seekPoint: aimPoint, patrolCenter: aimPoint });
@@ -353,7 +354,7 @@ function castLightningAndHijack(ship, dir, meta) {
       originSeat: originTeam.seat,
       sourceShipId: ship.id,
       sourceTeam: team,
-      originalSpeed,
+      restoreMission,
       expiresAt: now + HIJACK.durationSeconds,
       aimPoint,
     };
@@ -362,7 +363,6 @@ function castLightningAndHijack(ship, dir, meta) {
     list.push(record);
     drone.setFlightSpeed(HIJACK.flightSpeed);
     drone.guideTo(aimPoint);
-    visibilityDirty = true;
   }
 
   pushEffect(team, {

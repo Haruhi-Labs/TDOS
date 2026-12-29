@@ -96,6 +96,11 @@ export function registerNanoScout(team, scout, options) {
   enforceTeamNanoCap(team);
 }
 
+// 转队沿用出生时的机型与创建顺序，策反方不必拥有外星长门旗舰。
+export function enforceTransferredNanoCap(team, scout) {
+  if (nanoScouts.has(scout)) enforceTeamNanoCap(team);
+}
+
 export function isNanoScout(scout) {
   return nanoScouts.has(scout);
 }

@@ -39,6 +39,85 @@ function advanceTicks(match, count) {
   }
 }
 
+function testNanoCapAfterTransfer() {
+  const match = createWizardSubMatch(230, {
+    loadoutA: { main: "wizard_yuki", sub1: "tsuruya", sub2: "kyon" },
+    loadoutB: { main: "wizard_yuki", sub1: "haruhi", sub2: "kyon" },
+  });
+  const { teamA, teamB } = match;
+  teamA.ships.main.displaceTo(520, 520);
+  teamB.ships.main.displaceTo(920, 920);
+  for (const team of [teamA, teamB]) {
+    team.ships.main.clearRoute();
+    team.ships.main.setFlightSpeed(0);
+    team.ships.main.setThrottle(0);
+  }
+  for (let i = 0; i < 3; i++) {
+    if (i) advanceTicks(match, 80);
+    for (const team of [teamA, teamB]) assert.equal(team.launchScout(5), true);
+  }
+  const all = [...teamA.scouts, ...teamB.scouts].sort((a, b) => a.id - b.id);
+  assert.equal(all.filter((scout) => scout.alive).length, 12);
+  assert.equal(teamA.castFlagshipSkill({ zoneId: 5 }), true);
+  assert.deepEqual(teamB.serialize().nanoScoutIds, []);
+  assert.deepEqual(all.filter((scout) => scout.alive), all.slice(-6), "策反后只保留创建时间最晚的六架纳米机");
+  assert.equal(teamA.serialize().nanoScoutIds.length, 6);
+}
+
+function testReturningNanoCapAndWingmanMission() {
+  const match = createWizardSubMatch(232, {
+    loadoutB: { main: "wizard_yuki", sub1: "haruhi", sub2: "kyon" },
+  });
+  const { teamA, teamB } = match;
+  const caster = teamA.ships.sub1;
+  caster.displaceTo(620, 720);
+  teamB.ships.main.displaceTo(720, 720);
+  assert.equal(teamB.launchScout(5), true);
+  const oldest = [...teamB.scouts];
+  assert.equal(teamB.launchWingman(1), true);
+  const wingman = teamB.wingmen[0];
+  const command = wingman.command;
+  assert.equal(teamA.castSubSkill("sub1", { targetX: 1100, targetY: 720 }), true);
+  assert.ok([...oldest, wingman].every(isHijackedDrone));
+  for (let i = 0; i < 3; i++) {
+    teamB.startCooldown("scout", 0);
+    teamB.ships.main.restoreEnergy(28);
+    assert.equal(teamB.launchScout(5), true);
+  }
+  const remaining = teamB.serialize().nanoScoutIds;
+  assert.equal(remaining.length, 6);
+  maintainHijackedDrones(match);
+  assert.deepEqual(teamB.serialize().nanoScoutIds, remaining, "归还时按原创建顺序退役最早的两架");
+  assert.ok(oldest.every((scout) => !scout.alive && !isHijackedDrone(scout)));
+  assert.equal(wingman.team, teamB);
+  assert.equal(wingman.zone.id, 1);
+  assert.deepEqual(wingman.command, command);
+}
+
+function testScoutFallbackDuringChannel() {
+  const match = createWizardSubMatch(231);
+  const team = match.teamA;
+  const caster = team.ships.sub1;
+  team.ships.main.takeDamage(100000, match.teamB.ships.main, match);
+  assert.equal(team.ships.main.alive, false);
+  for (let beat = 1; beat <= 3; beat++) {
+    if (beat > 1) advanceTicks(match, 365);
+    assert.equal(team.castSubSkill("sub1", { targetX: caster.x, targetY: caster.y + 90 }), true);
+  }
+  assert.ok(getInfernoChannel(caster));
+  const energy = caster.energy;
+  assert.equal(team.launchScout(5, { fromShipKey: "sub1" }), false);
+  assert.equal(team.launchScout(5), false, "省略槽位时也要检查实际发射舰");
+  assert.equal(team.launchScout(5, { fromShipKey: "main" }), false);
+  assert.equal(caster.energy, energy);
+  team.configureAutoScout(true, 5);
+  advanceTicks(match, 122);
+  assert.equal(team.cooldowns.scout, 0, "自动侦察不得在引导中扣费或进入冷却");
+  assert.equal(team.scouts.length, 0);
+  advanceTicks(match, 3);
+  assert.equal(team.scouts.length, 1, "引导结束后应自动恢复侦察");
+}
+
 function testDegenerateAimRefund() {
   const match = createWizardSubMatch(201);
   const yuki = match.teamA.ships.sub1;
@@ -567,6 +646,9 @@ function testHijackBurstPatrolAndNanoNavigation() {
   });
   match.teamB.addScout(burstScout);
   match.teamB.addScout(patrolScout);
+  patrolScout.assignMission(zone1, { mission: "search", patrolCenter: { x: 160, y: 220 }, patrolRadius: 60 });
+  const originalCommand = patrolScout.command;
+  const originalTimer = patrolScout.patrolTimer;
 
   assert.equal(castStarringInferno(yuki, { targetX: 1000, targetY: 720 }, { cost: 56 }), true);
   for (const drone of [burstScout, patrolScout]) {
@@ -583,6 +665,20 @@ function testHijackBurstPatrolAndNanoNavigation() {
   assert.equal(burstScout.speed, 88);
   assert.equal(patrolScout.command.x, enemyMain.x, "240 内有可见敌舰时木马机应追击该敌舰");
   assert.equal(patrolScout.command.y, enemyMain.y);
+
+  advanceTicks(match, 152);
+  assert.equal(burstScout.team, match.teamB);
+  assert.equal(burstScout.pattern, "burst", "归还后恢复原环绕任务");
+  assert.equal(burstScout.zone, null);
+  assert.equal(burstScout.speed, 112);
+  assert.equal(patrolScout.team, match.teamB);
+  assert.equal(patrolScout.zone.id, 1);
+  assert.equal(patrolScout.mission, "search");
+  assert.deepEqual(patrolScout.patrolCenter, { x: 160, y: 220 });
+  assert.equal(patrolScout.patrolRadius, 60);
+  assert.deepEqual(patrolScout.command, originalCommand);
+  assert.equal(patrolScout.patrolTimer, originalTimer);
+  assert.ok(patrolScout.life < 24, "归还不能回滚寿命");
 
   // 2. 单独验证劫持敌方外星长门产出的纳米僚机时，不被纳米逻辑改速（即使在敌舰 156 扑击圈内）。
   const nanoMatch = createWizardSubMatch(2141, {
@@ -754,6 +850,9 @@ function testOverloadShockCurveCleanseAndOrbImmunity() {
 }
 
 export function runWizardYukiInfernoSuite() {
+  testNanoCapAfterTransfer();
+  testReturningNanoCapAndWingmanMission();
+  testScoutFallbackDuringChannel();
   testDegenerateAimRefund();
   testThreeBeatCycleAndLaserPulses();
   testBarrierTruncationAndBreakthrough();
