@@ -715,6 +715,7 @@ for (const { interceptor, boundary, move = 0, crossed } of [
 
   // 状态卡验证：双猎杀者同标同一目标，状态卡仅显示一条 hunt；盟友无 hunt 状态。
   const p3Statuses = p3.ships.main.serialize().statusEffects.filter((item) => item.id === "hunt");
+  assert.equal(p3Statuses[0]?.multiplier, 1.15, "相同目标的猎杀标记不叠加，状态卡应与实际增伤一致");
   assert.equal(p3Statuses.length, 1, "多猎杀者标记同一目标时状态卡去重显示一次");
   assert.equal(p1.ships.main.serialize().statusEffects.some((item) => item.id === "hunt"), false);
 

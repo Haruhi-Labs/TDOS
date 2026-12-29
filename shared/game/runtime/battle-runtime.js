@@ -15,7 +15,7 @@ import { buildZones, clamp } from "../foundation/math.js";
 import { createAmbientRng, createSeededRng } from "../foundation/rng.js";
 import { createAiRunner } from "../ai/bridge/runner.js";
 import { createFleetRunner } from "../ai/bridge/fleet-runner.js";
-import { aiHandicapFor, validateAiParamsForSeats } from "../ai/params/index.js";
+import { aiHandicapFor, normalizeAiDifficulty, validateAiParamsForSeats } from "../ai/params/index.js";
 import { applyMatchAction } from "./action-dispatcher.js";
 import { resolveScoutClashes as resolveMatchScoutClashes, HullCollisionSystem } from "../systems/collision-system.js";
 import { createVisionWavePurgePort } from "../characters/asakura/vision-wave-port.js";
@@ -206,13 +206,13 @@ export class BattleRuntime {
     const legacyAiSeats = normalizeAiSeats("pvp", options.legacyAiSeats, topology.seatOrder, {
       legacyNormalize: !hasExplicitFleets,
     });
-    const aiDifficulty = tutorialMode && requestFleet ? "normal" : options.aiDifficulty || "master";
+    const aiDifficulty = tutorialMode && requestFleet ? "normal" : normalizeAiDifficulty(options.aiDifficulty);
     validateAiParamsForSeats(options.aiParams, topology.seatOrder);
     for (const seat of this.aiSeats) {
       // 强化学习与训练时一样在时间推进前操作，本帧不再运行规则策略。
       if (fleet) {
         this.teamBySeat(seat).configureAiHandicap(aiHandicapFor(aiDifficulty));
-        const runner = createFleetRunner(this, seat);
+        const runner = createFleetRunner(this, seat, aiDifficulty);
         this.aiRunners[seat] = runner;
         this.bots[seat] = runner.policy;
         continue;

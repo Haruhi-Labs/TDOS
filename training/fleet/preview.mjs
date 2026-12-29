@@ -58,5 +58,5 @@ export async function preview(file, formationFile) {
 
 if (process.argv[1]===import.meta.filename) {
   const vite = await preview(process.argv[2],process.argv[3]);
-  console.log("本地试玩地址",vite.resolvedUrls.local[0]+"play","请选择标准对战和极限");
+  console.log("本地试玩地址",vite.resolvedUrls.local[0]+"play",process.argv[2] ? "请选择标准对战和极限" : "标准对战可选全部四档难度");
 }

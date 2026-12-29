@@ -2531,14 +2531,16 @@ function shamisenFlagshipHuntCheck() {
     sampleVisibility(teamA, [...teamA.visibleEnemyIds, target.id]);
     assert(teamA.pickTargetFor(hunter, teamB) === target, "猎杀目标进入真实视野后没有获得最高锁定优先级");
 
+    const multiplier = CHARACTER_DEFS.shamisen.flagshipSkill.damageMultiplier;
+    assert(multiplier === 1.15, "三味线主舰的标记增伤应为 15%");
     const targetHpBefore = target.hp;
     target.takeDamage(25, hunter, sim, { kind: DAMAGE_KIND.PROJECTILE });
-    assert(Math.abs(target.hp - (targetHpBefore - 37.5)) < 1e-9, "猎杀目标没有受到子弹1.5倍伤害");
+    assert(Math.abs(target.hp - (targetHpBefore - 25 * multiplier)) < 1e-9, "猎杀目标没有受到子弹的标记增伤");
     const attackEffectHpBefore = target.hp;
     target.takeDamage(25, hunter, sim, { kind: DAMAGE_KIND.ATTACK_EFFECT });
     assert(
-      Math.abs(target.hp - (attackEffectHpBefore - 37.5)) < 1e-9,
-      "猎杀目标没有受到攻击命中特效的1.5倍伤害",
+      Math.abs(target.hp - (attackEffectHpBefore - 25 * multiplier)) < 1e-9,
+      "猎杀目标没有受到攻击命中特效的标记增伤",
     );
     for (const [kind, label] of [
       [DAMAGE_KIND.SKILL, "伤害技能"],
@@ -2554,9 +2556,9 @@ function shamisenFlagshipHuntCheck() {
     assert(Math.abs(decoy.hp - (decoyHpBefore - 25)) < 1e-9, "猫爪印记错误放大了非目标伤害");
 
     sampleVisibility(teamA, []);
-    setScenarioField(target, 'hp', 29);
+    setScenarioField(target, 'hp', 20 * multiplier);
     target.takeDamage(20, hunter, sim, { kind: DAMAGE_KIND.PROJECTILE });
-    assert(!target.alive, "猎杀目标在致命1.5倍伤害后仍存活");
+    assert(!target.alive, "猎杀目标在致命标记增伤后仍存活");
     assert(sim.shamisenHuntKillEffects.length === 1, "猎杀目标被击毁时没有生成专属击杀特效状态");
     assert(sim.shamisenHuntKillEffects[0].targetId === target.id, "猎杀击杀特效没有绑定被击毁目标");
     assert(
@@ -2565,7 +2567,7 @@ function shamisenFlagshipHuntCheck() {
       "猎杀目标被击毁后没有自动轮换到下一艘存活敌舰",
     );
     const snapshot = sim.serializeState();
-    assert(snapshot.teams.A.shamisenHunt.damageMultiplier === 1.5, "猎杀倍率未同步至权威快照");
+    assert(snapshot.teams.A.shamisenHunt.damageMultiplier === multiplier, "猎杀倍率未同步至权威快照");
     assert(snapshot.teams.A.shamisenHunt.targetId === teamA.shamisenHunt.targetId, "猎杀目标没有进入权威快照");
     assert(snapshot.shamisenHuntKillEffects.length === 1, "猎杀击杀特效没有进入权威快照");
     assert(!snapshot.teams.A.visibleEnemyIds.includes(teamA.shamisenHunt.targetId), "新猎杀标记错误授予了真实视野");
@@ -2589,7 +2591,7 @@ function shamisenFlagshipHuntCheck() {
       { kind: DAMAGE_KIND.PROJECTILE },
     );
     const fleetHpAfter = formationSim.teamB.getAllShips().reduce((sum, ship) => sum + ship.hp, 0);
-    assert(Math.abs(fleetHpBefore - fleetHpAfter - 37.5) < 1e-9, "猎杀1.5倍伤害在编队分摊时发生了重复倍率");
+    assert(Math.abs(fleetHpBefore - fleetHpAfter - 25 * multiplier) < 1e-9, "猎杀增伤在编队分摊时发生了重复倍率");
   } finally {
     Math.random = originalRandom;
   }

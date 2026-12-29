@@ -6,7 +6,7 @@ import { controller } from "./controller.mjs";
 export { adapter, validateModel };
 
 // 本地实验入口。模型和内置 AI 分别注册，不替换规则或网络协议，未选席位仍由外部操控。
-export function createExperiment(options, seats, model) {
+export function createExperiment(options, seats, model, createManeuver) {
   if (!Array.isArray(seats) || seats.length===0 || new Set(seats).size!==seats.length)
     throw Error("实验席位不能为空或重复");
   const weights = validateModel(model);
@@ -20,7 +20,7 @@ export function createExperiment(options, seats, model) {
       const format = this.formatId==="ffa" ? "ffa"+this.seatOrder.length : this.formatId;
       this.#controllers = this.seatOrder.filter(s=>seats.includes(s)).map(seat=>{
         const port = adapter(this,seat,rejects);
-        const decide = controller({format,weights,formationRandom:this.rng.fork("formation:"+seat).next});
+        const decide = controller({format,weights,maneuver:createManeuver?.(),formationRandom:this.rng.fork("formation:"+seat).next});
         return () => { if (this.aiEnabled[seat]) decide(port); };
       });
     }

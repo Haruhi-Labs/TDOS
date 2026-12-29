@@ -58,9 +58,16 @@ function skill(ship, self, scene, mode) {
           return null;
       }
     }
+    if (ship.characterId === "future1096") {
+      // A 会使全舰队承伤翻倍。大规模战斗或近处敌舰更多时，等目标残血再冒险。
+      const outnumbered = visible.filter(p => dist(ship, p) < ship.stats.range).length > scene.ships.length;
+      const waitForFinish = scene.ffa || scene.format === "3v3" || outnumbered;
+      const attackNow = firing && target.visible && (!waitForFinish || target.wound > 0.6);
+      const change = self.future1096Form === "A" ? outnumbered && !attackNow : attackNow;
+      return change ? action.castFlagshipSkill() : null;
+    }
     const willing = {
       haruhi: mode !== 5 && (obs.time < 1 || firing || !scene.ffa),
-      future1096: !self.future1096Form && firing && target.wound>0.6 && scene.ships.length===1,
       asakura: mode !== 5 && (d < 540 || obs.time > 6),
       tsuruya: self.hullRatio < 0.95 || firing,
     };
@@ -113,7 +120,8 @@ function skill(ship, self, scene, mode) {
   }
 }
 
-function course(s, ship, mode, memory) {
+function course(s, ship, mode, memory, pace) {
+  if (pace && ship.route && s.obs.tick < (memory.nextCourse?.[ship.key] ?? 0)) return;
   const { size, center, target, search, rally, obs, start } = s;
   const lane = ship.key === "main" ? 0 : ship.key === "sub1" ? 1 : -1;
   const offset = lane * 52;
@@ -211,6 +219,7 @@ function course(s, ship, mode, memory) {
   if (ship.route && !orb && obs.time-last < 1 && dist(next,ship.route.p2)<215)
     return ship.throttle === throttle ? null : action.setThrottle({shipKey:ship.key,throttle});
   memory[ship.key] = obs.time;
+  if (pace) (memory.nextCourse ??= {})[ship.key] = obs.tick + pace.course;
   return action.setRoute({shipKey:ship.key,endX:next.x,endY:next.y,throttle});
 }
 
@@ -275,7 +284,7 @@ function scout(s, port, memory, mode) {
   if (source && port.submit(action.launchScout({...orders,shipKey:source.key}))) memory.launches=i+1;
 }
 
-export function execute(scene, mode, memory, port, release) {
+export function execute(scene, mode, memory, port, release, pace) {
   const { obs } = scene;
   // 仅旧模型与示范教练使用原有固定时机。
   const needsWizardSolo = Boolean(obs.self.ships.main.wizardYuki?.requiresSoloMain && !obs.self.ships.main.wizardYuki.soloReady);
@@ -288,17 +297,18 @@ export function execute(scene, mode, memory, port, release) {
         port.submit(action.split(level));
     }
   }
+  const commandDue = !pace || obs.tick % pace.command === 0;
   for (const key of ["main","sub1","sub2"]) {
     const self = port.observe().self;
     const ship = self.ships[key];
     if (!ship.alive || ship.attached || !ship.canControl) continue;
-    const cast = skill(ship,self,scene,mode);
+    const cast = commandDue && skill(ship,self,scene,mode);
     if (cast) port.submit(cast);
     const current = port.observe().self.ships[key];
     if (current.canControl) {
-      const move = course(scene,current,mode,memory);
+      const move = course(scene,current,mode,memory,pace);
       if (move) port.submit(move);
     }
   }
-  scout(scene,port,memory,mode);
+  if (commandDue) scout(scene,port,memory,mode);
 }
