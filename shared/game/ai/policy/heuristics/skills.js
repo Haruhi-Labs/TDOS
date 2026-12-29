@@ -83,7 +83,15 @@ export const skillsMethods = {
     return false;
   },
 
-  shouldDelayFlagshipBuff({ ownShips: capOwnShips, incomingVisionWaveWillPurge: capIncomingVisionWaveWillPurge }, characterId, meta) {
+  shouldDelayFlagshipBuff({ ownShips: capOwnShips, incomingVisionWaveWillPurge: capIncomingVisionWaveWillPurge }, characterId, meta, main = null) {
+    if (characterId === "wizard_yuki") {
+      const sourceId = main?.wizardYuki?.replicatedSourceCharacterId;
+      if (!sourceId) return false;
+      const purgeable = sourceId === "bunny_haruhi" || Boolean(characterProfile(sourceId).sub?.purgeableBuff);
+      if (!purgeable) return false;
+      const targets = capOwnShips();
+      return capIncomingVisionWaveWillPurge(targets, sourceId === "bunny_haruhi" ? 8 : (meta?.duration || 6));
+    }
     if (!characterProfile(characterId).flagship?.purgeableBuff) {
       return false;
     }
@@ -117,17 +125,44 @@ export const skillsMethods = {
     if (!meta || meta.type !== "active") {
       return false; // 被动旗舰(阿虚/有希):没有可主动释放的技能,别空试
     }
-    if (capShouldDelayFlagshipBuff(characterId, meta)) {
+    if (capShouldDelayFlagshipBuff(characterId, meta, main)) {
       return false;
     }
     const profile = characterProfile(characterId).flagship;
     const energyFloors = profile?.energyFloors?.(K)
       || { emergencyFloor: K.emergencyFloor, normalFloor: K.normalFloor, conserveFloor: K.conserveFloor };
-    if (meta?.cost && !capAllowEnergyCommit("main", meta.cost, context, energyFloors)) {
+    const effectiveCost = characterId === "wizard_yuki" && Number.isFinite(main?.wizardYuki?.replicatedCost)
+      ? main.wizardYuki.replicatedCost
+      : meta?.cost;
+    if (effectiveCost && !capAllowEnergyCommit("main", effectiveCost, context, energyFloors)) {
       return false;
     }
     const dist = distance(main.x, main.y, estimate.x, estimate.y);
-    return profile?.shouldCast ? profile.shouldCast(capCharacterSkillFacts(), characterDecisionInput({ K, main, estimate, context, dist })) : true;
+    const enemyBarrier = context?.barrierTactics?.enemy;
+    const assignedToBreach = Boolean(
+      enemyBarrier?.active
+      && context?.barrierTactics?.breachShipKey === main.key,
+    );
+    const breachDistance = enemyBarrier
+      ? distance(main.x, main.y, enemyBarrier.x, enemyBarrier.y)
+      : dist;
+    const blockedByBarrier = barrierBlocksRangedAttack(enemyBarrier, main, policyParams.skills.sub.barrierBlockMargin);
+    return profile?.shouldCast
+      ? profile.shouldCast(
+          capCharacterSkillFacts(main),
+          characterDecisionInput({
+            K,
+            subK: policyParams.skills.sub,
+            main,
+            estimate,
+            context,
+            dist,
+            assignedToBreach,
+            breachDistance,
+            blockedByBarrier,
+          }),
+        )
+      : true;
   },
 
   shouldCastSubSkill({

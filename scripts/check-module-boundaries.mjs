@@ -95,6 +95,7 @@ const leafBoundaries = [
       "shared/game/rules/combat-rules.js",
       "shared/game/foundation/constants.js",
       "shared/game/characters/bunny-haruhi/config.js",
+      "shared/game/characters/wizard-yuki/config.js",
       "shared/protocol",
     ],
     reason: "AI 策略只消费观测数据，不得导入运行时规则模块、观测桥或战斗内核",
@@ -224,6 +225,18 @@ for (const specifier of importSpecifiers(resolve(ROOT, "shared/game/characters/y
   }
 }
 
+// 占卜水晶球状态机同样只消费值样本；实体映射与名称识别提交留在角色扩展中。
+for (const specifier of importSpecifiers(resolve(ROOT, "shared/game/characters/wizard-yuki/divination-runtime.js"))) {
+  const target = display(resolveImport(resolve(ROOT, "shared/game/characters/wizard-yuki/divination-runtime.js"), specifier));
+  if (![
+    "shared/game/foundation/math.js",
+    "shared/game/characters/wizard-yuki/config.js",
+    "shared/game/characters/wizard-yuki/rules.js",
+  ].includes(target)) {
+    failures.push(`占卜水晶球运行时不得导入实体、装配器或角色端口 ${target}`);
+  }
+}
+
 // 页面装配可创建对局，表现与联机消费模块只使用静态定义、纯算法及读模型。
 for (const [file, targets] of graph) {
   if (targets.some((target) => display(target) === "shared/game/runtime/battle-runtime.js")
@@ -294,6 +307,7 @@ const requiredLinks = [
   ["src/battle/render.js", "./render/koizumi-barrier.js"],
   ["src/battle/render.js", "./render/shamisen-hunt.js"],
   ["src/battle/render.js", "./render/haruhi-hero-power.js"],
+  ["src/battle/render.js", "./render/wizard-yuki.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/driver.js"],
   ["src/battle/native-webgl-renderer.js", "./webgl/native-context.js"],
   ["server/server.js", "./config.js"],

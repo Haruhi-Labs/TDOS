@@ -28,8 +28,8 @@ export const commandsMethods = {
     return capPort.submit(aiActions.retaskScout({ scoutId, ...orders }));
   },
 
-  writeFlagshipSkill({ port: capPort }) {
-    return capPort.submit(aiActions.castFlagshipSkill());
+  writeFlagshipSkill({ port: capPort }, payload = undefined) {
+    return capPort.submit(payload === undefined ? aiActions.castFlagshipSkill() : aiActions.castFlagshipSkill(payload));
   },
 
   writeSubSkill({ port: capPort }, shipKey, target = {}) {

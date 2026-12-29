@@ -6,12 +6,17 @@ export function isControlledShipKey(shipKey) {
 }
 
 export function isShipControlLocked(ship) {
-  return Boolean(ship?.alive && (Number(ship.stunRemaining) > 0 || ship.heroPowerShock?.controlLocked || ship.bunnyStageExposure?.controlLocked));
+  return Boolean(ship?.alive && (
+    Number(ship.stunRemaining) > 0
+    || ship.heroPowerShock?.controlLocked
+    || ship.bunnyStageExposure?.controlLocked
+    || ship.infernoShock?.controlLocked
+  ));
 }
 
 export function isShipSelectable(ship) {
   return Boolean(ship?.alive && ship.entityRole !== "bunny_kyon" && !ship.attached && ship.koizumiOrb?.phase !== "returning"
-    && (ship.canControl || isShipControlLocked(ship)));
+    && (ship.canControl || isShipControlLocked(ship) || Boolean(ship.wizardYuki?.channeling?.phase)));
 }
 
 export function resolveSelectedShipKey(team, selectedKey) {

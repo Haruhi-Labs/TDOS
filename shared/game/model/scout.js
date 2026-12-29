@@ -136,12 +136,38 @@ export class Scout {
     this.#patrolTimer = rngFor(this.#team.match).range(1, 2.1);
   }
 
+  // 临时转队只暂停任务。位置、寿命、开火冷却仍随对局推进。
+  captureMissionRestorer() {
+    const zone = this.#zone;
+    const pattern = this.#pattern;
+    const mission = this.#mission;
+    const mode = this.#mode;
+    const command = this.#command;
+    const speed = this.#speed;
+    const patrolCenter = this.#patrolCenter;
+    const patrolRadius = this.#patrolRadius;
+    const patrolTimer = this.#patrolTimer;
+    return () => {
+      this.#zone = zone;
+      this.#pattern = pattern;
+      this.#mission = mission;
+      // 环绕机先飞回暂停时的轨道点，直接切回环绕会瞬移。
+      this.#mode = mode === "orbit" ? "transit" : mode;
+      this.#command = command;
+      this.#speed = speed;
+      this.#patrolCenter = patrolCenter;
+      this.#patrolRadius = patrolRadius;
+      this.#patrolTimer = patrolTimer;
+    };
+  }
+
   transferToTeam(destination, commandZone) {
     if (destination === this.#team || destination.match !== this.#team.match
       || !this.#team.scouts.includes(this) || !destination.canAcceptScout(this)) return false;
     this.#team.removeScout(this);
     this.#team = destination;
     destination.addScout(this);
+    destination.match.rules.onScoutTransferred(destination, this);
     // 永久策反保留既有巡逻区域，只将下一目标指向策反战区中心。
     this.#command = { x: commandZone.x + commandZone.width * 0.5, y: commandZone.y + commandZone.height * 0.5 };
     return true;

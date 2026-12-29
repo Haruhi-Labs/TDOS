@@ -1,6 +1,5 @@
 // 分舰策略只能读取本席观测。动作表示本次主动释放的副舰数，顺序由游戏限定。
-import { CHARACTER_ORDER } from "../../../characters/catalog.js";
-import { compatibleWeights } from "./compatibility.js";
+import { MODEL_CHARACTER_ORDER, compatibleWeights } from "./compatibility.js";
 import { dist } from "./sensing.js";
 
 export const formationWidth = 64;
@@ -32,7 +31,7 @@ export function formationInput(s, mode) {
   ];
   for (const p of [main,sub1,sub2]) {
     x.push(p.alive ? p.hp/p.maxHp : 0,p.energy/p.maxEnergy,+(p.silenced||false),
-      ...CHARACTER_ORDER.map(id=>+(p.characterId===id)));
+      ...MODEL_CHARACTER_ORDER.map(id=>+(p.characterId===id)));
   }
   if (x.length!==formationWidth || !x.every(Number.isFinite)) throw Error("分舰观测无效");
   return x;

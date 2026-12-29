@@ -23,12 +23,12 @@ export default {
     sub: (port, meta) => { port.activateEffect("catPawUntil", meta.duration || 12); return true; },
   },
   queries: {
-    fireRate: [[10, (value, ship) => ship.characterId === "shamisen" && ship.hasEffect("catPawUntil") ? value * Math.max(0.01, Number(ship.character.subSkill.fireRateMultiplier) || 1) : value]],
+    fireRate: [[10, (value, ship) => ship.hasEffect("catPawUntil") ? value * Math.max(0.01, Number(CHARACTER_DEFS.shamisen.subSkill.fireRateMultiplier) || 1) : value]],
   },
   rules: {
     activeClawMarks,
     projectileProfile(ship) {
-      const meta = ship.characterId === "shamisen" && ship.hasEffect("catPawUntil") ? ship.character.subSkill : null;
+      const meta = ship.hasEffect("catPawUntil") ? CHARACTER_DEFS.shamisen.subSkill : null;
       return {
         color: meta ? ship.team.huntColor : ship.team.projectileColor,
         visualKind: meta ? "cat_paw" : "shell",

@@ -36,7 +36,17 @@ export const aiActions = Object.freeze({
   routeEnd: ({ shipKey, endX, endY }) => matchActions.routeEnd({ shipKey, endX, endY }),
   setThrottle: ({ shipKey, throttle }) => matchActions.setThrottle({ shipKey, throttle }),
   split: (level) => matchActions.split(level),
-  castFlagshipSkill: () => ({ type: MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL }),
+  castFlagshipSkill: (payload) => {
+    const action = { type: MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL };
+    if (typeof payload === "number") {
+      action.zoneId = payload;
+    } else if (payload && typeof payload === "object") {
+      if (payload.zoneId !== undefined) action.zoneId = payload.zoneId;
+      if (payload.targetX !== undefined) action.targetX = payload.targetX;
+      if (payload.targetY !== undefined) action.targetY = payload.targetY;
+    }
+    return action;
+  },
   // 只携带调用方实际给出的目标字段。
   castSubSkill: ({ shipKey, zoneId, targetX, targetY }) => {
     const action = { type: MATCH_ACTION_TYPES.CAST_SUB_SKILL, shipKey };

@@ -1,5 +1,12 @@
 import { SCOUT_LAUNCH_COST } from "../../shared/game/rules/combat-rules.js";
 import { battleSkillMeta as skillMetaForCharacter, bunnyBlockLabel, bunnyCastCost, bunnyFormLabel, renderBunnyReadout } from "./bunny-haruhi-view.js";
+import {
+  effectiveFlagshipSkillPresentation,
+  isFlagshipAim,
+  wizardFlagshipStateLabel,
+  wizardInfernoStateLabel,
+  wizardInfernoTitle,
+} from "./wizard-yuki-view.js";
 import { shipCharacterName, skillText, slotLabel, t } from "../i18n.js";
 import { getPortraitAssetUrl } from "../character-select/portraits.js";
 import { isShipControlLocked } from "./ship-selection.js";
@@ -58,18 +65,30 @@ export function renderCommandPanel(ui, own, { selected, pendingSubSkillAim, fall
   if (!own) return;
   const main = own.ships?.main;
   const mainId = main?.characterId || own.loadout?.main || fallbackLoadout?.main;
-  const flag = mainId ? skillMetaForCharacter(mainId, "flagship") : null;
+  const wizardFlag = effectiveFlagshipSkillPresentation(own, fallbackLoadout);
+  const flag = wizardFlag || (mainId ? skillMetaForCharacter(mainId, "flagship") : null);
   const sub = selected?.key !== "main" && selected?.characterId ? skillMetaForCharacter(selected.characterId, "sub") : null;
   const cost = (meta) => meta?.type === "active" ? t("{energy}能量", { energy: meta.cost || 0 }) : "";
-  display(ui.flagshipBtn, flag ? skillText(mainId, "flagship") : t("旗舰技能"), flag ? skillStatus(own, main, flag, own.cooldowns?.flagship, null) : "—", flag ? cost(flag) : "", mainId ? skillText(mainId, "flagship", "description") : "");
-  display(ui.subSkillBtn, sub ? skillText(selected.characterId, "sub") : t("分舰技能"), sub ? skillStatus(own, selected, sub, own.cooldowns?.[selected.key], pendingSubSkillAim) : t("先选择副舰"), sub ? cost(sub) : "", sub ? skillText(selected.characterId, "sub", "description") : "");
+  const flagState = wizardFlag
+    ? wizardFlagshipStateLabel(own, main, wizardFlag, pendingSubSkillAim)
+    : flag ? skillStatus(own, main, flag, own.cooldowns?.flagship, null) : "—";
+  display(ui.flagshipBtn, wizardFlag ? wizardFlag.name : (flag ? skillText(mainId, "flagship") : t("旗舰技能")), flagState, flag ? cost(flag) : "", mainId ? skillText(mainId, "flagship", "description") : "");
+  const isWizardSub = Boolean(sub && selected?.characterId === "wizard_yuki");
+  display(
+    ui.subSkillBtn,
+    isWizardSub ? wizardInfernoTitle(selected) : (sub ? skillText(selected.characterId, "sub") : t("分舰技能")),
+    isWizardSub ? wizardInfernoStateLabel(own, selected, sub, pendingSubSkillAim) : (sub ? skillStatus(own, selected, sub, own.cooldowns?.[selected.key], pendingSubSkillAim) : t("先选择副舰")),
+    sub ? cost(sub) : "",
+    sub ? skillText(selected.characterId, "sub", "description") : "",
+  );
   ui.subSkillBtn.classList.toggle("bunny-transform", Boolean(sub && selected?.bunnyHaruhi));
   if (sub && selected?.bunnyHaruhi) display(ui.subSkillBtn, bunnyFormLabel(selected.bunnyHaruhi.nextForm), bunnyBlockLabel(selected, own), bunnyCastCost(selected), skillText(selected.characterId, "sub", "description"));
   const flagKey = ui.flagshipBtn.querySelector("kbd");
   if (flagKey) flagKey.hidden = flag?.type === "passive";
   const scoutRemaining = Number(own.cooldowns?.scout) || 0;
   const scoutEnergy = selected?.alive ? selected.fleetEnergy : main?.fleetEnergy;
-  display(ui.scoutBtn, t("侦察"), own.skillsDisabled ? t("已封印") : isShipControlLocked(selected || main) ? t((selected || main).stunRemaining > 0 ? "眩晕" : "不可操控") : scoutRemaining > 0 ? `${scoutRemaining.toFixed(1)}s` : scoutEnergy < SCOUT_LAUNCH_COST ? t("能量不足") : t("战区{zone}", { zone: selectedZoneId }), t("{energy}能量", { energy: SCOUT_LAUNCH_COST }));
+  const scoutChanneling = Boolean(selected?.wizardYuki?.channeling?.phase);
+  display(ui.scoutBtn, t("侦察"), own.skillsDisabled ? t("已封印") : scoutChanneling ? t("引导中") : isShipControlLocked(selected || main) ? t((selected || main).stunRemaining > 0 ? "眩晕" : "不可操控") : scoutRemaining > 0 ? `${scoutRemaining.toFixed(1)}s` : scoutEnergy < SCOUT_LAUNCH_COST ? t("能量不足") : t("战区{zone}", { zone: selectedZoneId }), t("{energy}能量", { energy: SCOUT_LAUNCH_COST }));
   if (selected?.bunnyHaruhi?.scoutsDisabled) display(ui.scoutBtn, t("侦察"), t("本舰侦察已停用"));
   const auto = Boolean(own.autoScout?.enabled);
   display(ui.autoScoutBtn, t("自动侦察"), auto ? scoutRemaining > 0 ? `${scoutRemaining.toFixed(1)}s` : Number(main?.fleetEnergy) < SCOUT_LAUNCH_COST ? t("等待能量") : t("战区{zone}", { zone: own.autoScout.zoneId }) : own.skillsDisabled ? t("已封印") : t("已关闭"), auto ? t("已开启") : "");
@@ -78,7 +97,11 @@ export function renderCommandPanel(ui, own, { selected, pendingSubSkillAim, fall
   for (const readout of root?.querySelectorAll(".bunny-readout") || []) renderBunnyReadout(readout, selected);
   text(root?.querySelector("#commandSelectedShip"), selected ? shipCharacterName(selected) : "—");
   const hint = root?.querySelector("#commandContextHint");
-  const hintText = pendingSubSkillAim ? sub?.target === "optional_point" ? t("点战场闪现；再次点技能原地释放") : t("点击战场确认技能目标") : "";
+  const hintText = pendingSubSkillAim
+    ? isFlagshipAim(pendingSubSkillAim)
+      ? t("旗舰技能瞄准中：点击战场确认目标，再次点击取消")
+      : sub?.target === "optional_point" ? t("点战场闪现；再次点技能原地释放") : t("点击战场确认技能目标")
+    : "";
   text(hint, hintText);
   if (hint) hint.hidden = !hintText;
 }

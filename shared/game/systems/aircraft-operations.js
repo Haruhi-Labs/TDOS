@@ -98,7 +98,7 @@ export class AircraftOperations {
       return false;
     }
     const zone = this.#port.world.zoneById(zoneId);
-    const launchCount = this.#port.launchCount();
+    const launchCount = this.#port.launchCount(source.key);
     const lateralAngle = source.angle + Math.PI * 0.5;
     const lateralDistance = source.radius + 6;
     for (let index = 0; index < launchCount; index += 1) {
@@ -111,6 +111,8 @@ export class AircraftOperations {
         mission: options.mission,
         patrolCenter: options.patrolCenter,
         patrolRadius: options.patrolRadius,
+        sourceShipKey: source.key,
+        pattern: "zone",
       }));
     }
     this.#port.startCooldown("scout", this.#config.scoutCooldown * cooldownMultiplier);

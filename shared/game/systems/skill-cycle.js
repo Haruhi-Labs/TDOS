@@ -14,14 +14,15 @@ export class SkillCycle {
     this.#cooldowns = Object.freeze(Object.fromEntries(Object.entries(this.#cooldowns)
       .map(([key, value]) => [key, Math.max(0, value - step)])));
   }
-  castFlagship() {
+  castFlagship(options = {}) {
     if (!this.#port.flagshipAvailable()) return false;
     const meta = this.#port.metadata("main", "flagship");
     if (!meta || meta.type !== "active") return false;
     const caster = this.#port.caster("main");
-    if (!caster.alive || !caster.canControl() || caster.isSilenced() || this.#port.disabled()
+    if (!caster.alive || !caster.canControl() || caster.isSilenced() || caster.exclusiveMovement() || this.#port.disabled()
       || this.#cooldowns.flagship > 0) return false;
-    if (!this.#port.executeFlagship(meta)) return false;
+    if (meta.requiresSoloMain && !this.#port.isSoloMain()) return false;
+    if (!this.#port.executeFlagship(meta, options)) return false;
     this.startCooldown("flagship", meta.cooldown || 0);
     this.#port.record("flagship_skill");
     this.#port.reveal("main");

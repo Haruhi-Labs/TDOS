@@ -10,7 +10,7 @@
 // 阶段语义固定；角色只声明阶段内的确定顺序，不拥有调度器或其他角色实例。
 export const BATTLE_PHASES = Object.freeze(["beforeAi", "afterTeams", "afterHull", "beforeVisibility", "beforeBeams", "afterVisuals"]);
 export const SHIP_HOOKS = Object.freeze(["initialize", "clearControl", "clearPositive", "hasNegative", "clearNegative", "expireMarks", "registerClawHit", "advanceMovement", "prepareShotDamage", "onProjectileHit", "castExclusiveSubSkill", "consumeBarrierRam"]);
-export const TEAM_HOOKS = Object.freeze(["initializeMembers", "clearPositive", "afterMovement"]);
+export const TEAM_HOOKS = Object.freeze(["initializeMembers", "clearPositive", "afterMovement", "serializeRadarPassive"]);
 
 export function compileHooks(parts, allowed) {
   const hooks = Object.fromEntries(allowed.map((key) => [key, []]));

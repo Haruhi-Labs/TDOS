@@ -77,7 +77,11 @@ export function applyMatchAction(team, action) {
     return team.configureAutoScout(action.enabled, action.zoneId);
   }
   if (type === MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL) {
-    return team.castFlagshipSkill(Number(action.zoneId) || 5);
+    return team.castFlagshipSkill({
+      zoneId: Number(action.zoneId) || 5,
+      targetX: Number(action.targetX),
+      targetY: Number(action.targetY),
+    });
   }
   if (type === MATCH_ACTION_TYPES.CAST_SUB_SKILL) {
     return team.castSubSkill(String(action.shipKey || "sub1"), {

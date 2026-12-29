@@ -23,6 +23,7 @@ import {
 } from "./render/vision-wave.js";
 import { drawKoizumiOrb } from "./render/koizumi-orb.js";
 import { drawBunnyStages, drawBunnyMarkers, bunnyShipVisible } from "./render/bunny-haruhi.js";
+import { drawWizardYukiEffects, drawWizardYukiUnits } from "./render/wizard-yuki.js";
 import {
   drawKoizumiBarrier,
   drawKoizumiBarrierImpacts,
@@ -1049,6 +1050,7 @@ export function drawMinimap(ctx, frame, rect, view) {
 
   // 小地图只补猎杀图标，不把目标加入敌舰点集合，保持“可追踪但没有真实视野”的语义。
   drawBunnyMarkers(ctx, viewFrame, rect);
+  drawWizardYukiUnits(ctx, viewFrame, rect);
   drawShamisenHuntMarkersMinimap(
     ctx,
     viewFrame,
@@ -1310,6 +1312,7 @@ export function drawBattleWorld(ctx, frame) {
 
   // 猎杀方、被猎杀方与可见目标绘制标记；迷雾中只画标记，不会补画敌方舰体或名字。
   drawBunnyMarkers(ctx, viewFrame);
+  drawWizardYukiEffects(ctx, viewFrame);
   drawShamisenHuntMarkers(ctx, viewFrame);
 
   for (const entry of battleView.teams) {
@@ -1330,6 +1333,7 @@ export function drawBattleWorld(ctx, frame) {
       drawWingman(ctx, wingman, isFriendlyColor, customUnitColor);
     }
   }
+  drawWizardYukiUnits(ctx, viewFrame);
 
   if (Array.isArray(state.bursts)) {
     for (const burst of state.bursts) {

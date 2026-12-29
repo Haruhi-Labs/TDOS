@@ -4,6 +4,7 @@ import { CHARACTER_DEFS } from "../catalog.js";
 import { throttleForGear } from "../../rules/throttle.js";
 import { clamp } from "../../foundation/math.js";
 import { bunnyStatMultiplier, bunnyDamageTakenMultiplier, isBunnyDamageImmune, isBunnyControlLocked, bunnyStageSpeedFactor } from "../bunny-haruhi/rules.js";
+import { infernoShockSpeedFactor } from "../wizard-yuki/rules.js";
 
 const active = (facts, key) => Number(facts.effects[key] || 0) > facts.now;
 
@@ -22,9 +23,10 @@ export function evaluateAttribute(facts, key, base, timedAttributes) {
 
 export function evaluateControl(facts, immune = facts.orbActive) {
   const stageLocked = Boolean(facts.stage && isBunnyControlLocked(facts.stage, facts.now, facts.stageEnabled));
+  const infernoLocked = Boolean(facts.infernoShock && Number(facts.infernoShock.lockUntil) > facts.now);
   return Object.freeze({
-    stopsFlight: stageLocked && !immune,
-    locked: !immune && (active(facts, "stunnedUntil") || Number(facts.shock?.lockUntil) > facts.now || stageLocked),
+    stopsFlight: (stageLocked || infernoLocked) && !immune,
+    locked: !immune && (active(facts, "stunnedUntil") || Number(facts.shock?.lockUntil) > facts.now || stageLocked || infernoLocked),
     silenced: !immune && (active(facts, "silencedUntil") || (facts.stage?.phase === "speechless" && facts.stageEnabled)),
   });
 }
@@ -45,10 +47,14 @@ export function evaluateDamageTaken(facts) {
 }
 
 export function evaluateFlightSpeed(facts, memberSpeeds, immune = facts.orbActive) {
+  if (facts.infernoChanneling) return 0;
   let factor = 1;
   if (!immune && facts.shock && Number(facts.shock.recoveryUntil) > facts.now) {
     factor = Number(facts.shock.lockUntil) > facts.now ? 0
       : clamp((facts.now - facts.shock.lockUntil) / Math.max(0.001, facts.shock.recoveryUntil - facts.shock.lockUntil), 0, 1);
+  }
+  if (!immune && facts.infernoShock && Number(facts.infernoShock.recoverUntil) > facts.now) {
+    factor *= infernoShockSpeedFactor(facts.infernoShock, facts.now, immune);
   }
   const speed = (memberSpeeds.length ? Math.min(...memberSpeeds) : 0) * factor;
   return facts.stage && !immune ? speed * bunnyStageSpeedFactor(facts.stage, facts.now, facts.stageEnabled) : speed;

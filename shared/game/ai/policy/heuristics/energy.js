@@ -57,7 +57,7 @@ export const energyMethods = {
   },
 
   planEnergyThrottleCap({ energyThrottleGearCap: capEnergyThrottleGearCap }, ship) {
-    if (!ship?.alive || ship.attached) return null;
+    if (!ship?.alive || ship.attached || ship.canControl === false || ship.wizardYuki?.channeling) return null;
     const gearCap = capEnergyThrottleGearCap(ship);
     return throttleGearForValue(ship.throttle) > gearCap
       ? { shipKey: ship.key, throttle: throttleForGear(gearCap) } : null;

@@ -97,8 +97,19 @@ export const CHARACTER_THEMES = {
 // ═══════════════════════════════════════════════════
 const portraitCache = new Map();
 // 仅复用素材，不更改独立角色ID或战斗定义；成功/失败缓存也共用原图。
-const portraitSourceId = (id) => id === "bunny_haruhi" ? "haruhi" : id;
+const portraitSourceId = (id) => id === "bunny_haruhi" ? "haruhi" : id === "wizard_yuki" ? "yuki" : id;
 CHARACTER_THEMES.bunny_haruhi = CHARACTER_THEMES.haruhi;
+CHARACTER_THEMES.wizard_yuki = {
+  // 外星魔法使·长门：紫青魔法使主题色
+  primary: "#8a7be0",
+  secondary: "#7ce8ff",
+  dark: "#1f1844",
+  bgCenter: "#1b143b",
+  bgMid: "#0b112a",
+  bgOuter: "#050814",
+  glow: "#b08dff",
+  accent: "#7ce8ff",
+};
 const imageCache = new Map();
 
 // 同步加载状态：成功时缓存 Image，失败时缓存 null

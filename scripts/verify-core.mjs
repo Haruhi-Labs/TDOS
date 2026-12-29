@@ -11,6 +11,10 @@ import { runAiObservationSuite } from "./core-tests/ai-observation-suite.mjs";
 import { runAiActionsSuite } from "./core-tests/ai-actions-suite.mjs";
 import { runAiParamsSuite } from "./core-tests/ai-params-suite.mjs";
 import { runAiPolicySuite } from "./core-tests/ai-policy-suite.mjs";
+import { runWizardYukiRulesSuite } from "./core-tests/wizard-yuki-rules-suite.mjs";
+import { runWizardYukiFlagshipSuite } from "./core-tests/wizard-yuki-flagship-suite.mjs";
+import { runWizardYukiInfernoSuite } from "./core-tests/wizard-yuki-inferno-suite.mjs";
+import { runWizardYukiAiSuite } from "./core-tests/wizard-yuki-ai-suite.mjs";
 
 const suites = new Map([
   ["rules", runRulesSuite],
@@ -26,6 +30,10 @@ const suites = new Map([
   ["ai-actions", runAiActionsSuite],
   ["ai-params", runAiParamsSuite],
   ["ai-policy", runAiPolicySuite],
+  ["wizard-yuki-rules", runWizardYukiRulesSuite],
+  ["wizard-yuki-flagship", runWizardYukiFlagshipSuite],
+  ["wizard-yuki-inferno", runWizardYukiInfernoSuite],
+  ["wizard-yuki-ai", runWizardYukiAiSuite],
 ]);
 const requestedSuites = process.argv.slice(2);
 const suiteNames = requestedSuites.length > 0 ? requestedSuites : [...suites.keys()];

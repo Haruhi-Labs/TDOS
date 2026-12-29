@@ -5,6 +5,13 @@ import { nextBunnyForm } from "../../characters/bunny-haruhi/rules.js";
 import { bunnyTransformBlockReason } from "../../characters/bunny-haruhi/form-port.js";
 import { haruhiOtherworlderReady } from "../../characters/haruhi/flagship.js";
 import { koizumiBarrierGeometry } from "../../characters/koizumi/barrier.js";
+import { WIZARD_YUKI_CONFIG } from "../../characters/wizard-yuki/config.js";
+import {
+  getInfernoCastCount,
+  getInfernoChannel,
+  getInfernoShock,
+} from "../../characters/wizard-yuki/inferno-runtime.js";
+import { planInfernoBeat } from "../../characters/wizard-yuki/rules.js";
 import { distance } from "../../foundation/math.js";
 import { freezePlainData } from "../../../data/plain-data.js";
 
@@ -34,6 +41,9 @@ export function snapshotVisibleCharacterTactics(entity, now) {
   const barrier = entity?.slotKey === "main" && entity.characterId === "koizumi"
     ? koizumiBarrierGeometry(entity.team)
     : null;
+  const infernoChannel = entity?.kind === "ship" ? getInfernoChannel(entity) : null;
+  const infernoShock = entity?.kind === "ship" ? getInfernoShock(entity) : null;
+  const infernoShockActive = Boolean(infernoShock && infernoShock.recoverUntil > now);
   return {
     ...(entity?.bunnyStageExposure?.inside ? { bunnyStagePhase: entity.bunnyStageExposure.phase } : {}),
     ...(entity?.slotKey === "main" && entity.characterId === "bunny_haruhi"
@@ -65,6 +75,20 @@ export function snapshotVisibleCharacterTactics(entity, now) {
     koizumiBarrierActive: Boolean(barrier?.active),
     koizumiBarrierRadius: barrier?.radius || 0,
     koizumiBarrierDisabledRemaining: barrier?.disabledRemaining || 0,
+    infernoChanneling: Boolean(infernoChannel),
+    ...(infernoChannel
+      ? {
+          infernoChannelPhase: infernoChannel.phase,
+          infernoChannelRemaining: Math.max(0, (infernoChannel.phase === "charge" ? infernoChannel.fireAt : infernoChannel.endsAt) - now),
+          infernoChannelAngle: infernoChannel.angle,
+          infernoChannelRange: WIZARD_YUKI_CONFIG.inferno.laser.range,
+          infernoChannelHitRadius: WIZARD_YUKI_CONFIG.inferno.laser.hitRadius,
+        }
+      : {}),
+    infernoShockActive,
+    infernoShockLocked: Boolean(infernoShockActive && infernoShock.lockUntil > now),
+    infernoShockLockRemaining: infernoShockActive ? Math.max(0, infernoShock.lockUntil - now) : 0,
+    controlLocked: Boolean(entity?.kind === "ship" && typeof entity.isControlLocked === "function" && entity.isControlLocked()),
   };
 }
 
@@ -108,6 +132,77 @@ function observeBunnyState(ship) {
   };
 }
 
+function observeWizardYukiState(ship, now) {
+  if (ship.characterId !== WIZARD_YUKI_CONFIG.characterId) return null;
+  const castCount = getInfernoCastCount(ship);
+  const nextPlan = planInfernoBeat(castCount);
+  const channel = getInfernoChannel(ship);
+  const replicated = ship.key === "main" && ship.team.mainCharacterId() === WIZARD_YUKI_CONFIG.characterId
+    ? ship.team.flagshipSkillMeta()
+    : null;
+  return {
+    replicatedSubId: replicated?.replicatedId ?? null,
+    replicatedSourceCharacterId: replicated?.sourceCharacterId ?? null,
+    replicatedTarget: replicated?.target ?? null,
+    replicatedCost: Number.isFinite(replicated?.cost) ? replicated.cost : null,
+    replicatedCooldown: Number.isFinite(replicated?.cooldown) ? replicated.cooldown : null,
+    replicatedMode: replicated?.mode ?? null,
+    requiresSoloMain: Boolean(replicated?.requiresSoloMain),
+    soloReady: ship.team.fleetMemberCountForShip("main") === 1,
+    infernoCastCount: castCount,
+    nextBeat: nextPlan.beat,
+    nextMode: nextPlan.mode,
+    channeling: channel
+      ? {
+          phase: channel.phase,
+          remaining: Math.max(0, (channel.phase === "charge" ? channel.fireAt : channel.endsAt) - now),
+          angle: channel.angle,
+          dirX: channel.dirX,
+          dirY: channel.dirY,
+          range: WIZARD_YUKI_CONFIG.inferno.laser.range,
+          hitRadius: WIZARD_YUKI_CONFIG.inferno.laser.hitRadius,
+        }
+      : null,
+  };
+}
+
+function observeInfernoShock(ship, now) {
+  const shock = getInfernoShock(ship);
+  if (!shock || shock.recoverUntil <= now) return null;
+  return {
+    active: true,
+    controlLocked: shock.lockUntil > now,
+    lockRemaining: Math.max(0, shock.lockUntil - now),
+    recoveryRemaining: Math.max(0, shock.recoverUntil - now),
+  };
+}
+
+// 序列化单席私有被动传感器（原版长门雷达或外星长门占卜水晶球），仅保留标量字段。
+function observePassiveRadar(team, aliveIds, includeSourceType = false) {
+  const payload = team.serializeRadarPassive();
+  if (!payload) return null;
+  const isDivination = payload.mode === "divination";
+  const contacts = (payload.contacts || [])
+    .filter((contact) => aliveIds.has(Number(contact?.targetId ?? contact?.id)))
+    .map((contact) => {
+      const base = primitiveFields(contact);
+      if (isDivination) {
+        if (contact.characterId === null) base.characterId = null;
+        if (contact.kind === "afterimage" || contact.kind === "prophecy") base.kind = contact.kind;
+      }
+      return includeSourceType ? { ...base, sourceType: "radar" } : base;
+    });
+  if (isDivination) {
+    return {
+      mode: "divination",
+      maxRadius: Number.isFinite(payload.maxRadius) ? payload.maxRadius : WIZARD_YUKI_CONFIG.flagship.divination.maxRadius,
+      identifyRadius: Number.isFinite(payload.identifyRadius) ? payload.identifyRadius : WIZARD_YUKI_CONFIG.flagship.divination.identifyRadius,
+      contacts,
+    };
+  }
+  return { contacts };
+}
+
 // 导航动作只更新本舰路线和档位，其他字段仍来自同一逻辑帧的只读观测。
 export function refreshNavigationObservation(observation, ship) {
   const previous = observation.self.ships[ship.key];
@@ -125,6 +220,7 @@ export function refreshNavigationObservation(observation, ship) {
 
 export function observeOwnShip(ship) {
   const team = ship.team;
+  const now = Number(team.match?.elapsed) || 0;
   const pool = team.fleetEnergyForShip(ship);
   const exposure = ship.bunnyStageExposure;
   const orb = ship.koizumiOrb;
@@ -172,6 +268,8 @@ export function observeOwnShip(ship) {
       ? { phase: orb.phase ?? null, cruiseSpeed: orb.cruiseSpeed ?? null, activeUntil: orb.activeUntil ?? null }
       : null,
     bunny: observeBunnyState(ship),
+    wizardYuki: observeWizardYukiState(ship, now),
+    infernoShock: observeInfernoShock(ship, now),
     stageExposure: exposure
       ? { inside: Boolean(exposure.inside), phase: exposure.phase ?? null, enteredAt: exposure.enteredAt ?? null }
       : null,
@@ -356,15 +454,12 @@ function buildLegacyObservation(match, seat) {
     });
   }
 
-  // 雷达接触本身带位置误差；已击沉目标的残留接触在这里剔除，不向 AI 暴露敌舰实体。
+  // 雷达/占卜接触本身带位置误差；已击沉目标的残留接触在这里剔除，不向 AI 暴露敌舰实体。
+  const hasWizardYukiFlagship = team.mainCharacterId() === WIZARD_YUKI_CONFIG.characterId;
   let radar = null;
-  if (team.hasYukiFlagship()) {
+  if (team.hasYukiFlagship() || hasWizardYukiFlagship) {
     const aliveIds = new Set(enemyShips.filter((ship) => ship.alive).map((ship) => ship.id));
-    radar = {
-      contacts: (team.serializeRadarPassive()?.contacts || [])
-        .filter((contact) => aliveIds.has(Number(contact?.targetId ?? contact?.id)))
-        .map((contact) => primitiveFields(contact)),
-    };
+    radar = observePassiveRadar(team, aliveIds, false);
   }
 
   // 猫爪印记对猎杀方持续显示精确位置，但不暴露角色、席位、血量或朝向。
@@ -402,6 +497,7 @@ function buildLegacyObservation(match, seat) {
       loadout: { main: team.loadout.main, sub1: team.loadout.sub1, sub2: team.loadout.sub2 },
       flags: {
         yukiFlagship: team.hasYukiFlagship(),
+        wizardYukiFlagship: hasWizardYukiFlagship,
         kyonFlagship: team.hasKyonFlagship(),
         shamisenFlagship: Boolean(hasShamisenFlagship(team)),
       },
@@ -476,7 +572,8 @@ export function buildMultiFleetObservation(match, seat) {
   const visibleHostiles = [];
   const visibleTeamBuffs = [];
   const aliveEnemyShips = [];
-  const trackEnemyShips = team.hasYukiFlagship() || hasShamisenFlagship(team);
+  const hasWizardYukiFlagship = team.mainCharacterId() === WIZARD_YUKI_CONFIG.characterId;
+  const trackEnemyShips = team.hasYukiFlagship() || hasWizardYukiFlagship || hasShamisenFlagship(team);
   for (const enemyTeam of enemies) {
     let visibleShipCount = 0;
     for (const entity of enemyTeam.getEntities()) {
@@ -554,19 +651,13 @@ export function buildMultiFleetObservation(match, seat) {
     }
   }
 
-  // 长门私有雷达：只收录跨敌对舰队存活目标的带误差接触，不升级为普通视野。
-  const radarContacts = [];
+  // 长门私有雷达/占卜：只收录跨敌对舰队存活目标的带误差接触，不升级为普通视野。
   let radar = null;
-  if (team.hasYukiFlagship()) {
+  let radarContacts = [];
+  if (team.hasYukiFlagship() || hasWizardYukiFlagship) {
     const aliveEnemyShipIds = new Set(aliveEnemyShips.map((ship) => ship.id));
-    for (const contact of team.serializeRadarPassive()?.contacts || []) {
-      if (!aliveEnemyShipIds.has(Number(contact?.targetId ?? contact?.id))) continue;
-      radarContacts.push({
-        ...primitiveFields(contact),
-        sourceType: "radar",
-      });
-    }
-    radar = { contacts: radarContacts };
+    radar = observePassiveRadar(team, aliveEnemyShipIds, true);
+    radarContacts = radar?.contacts || [];
   }
 
   // 仅收录被本席视野源覆盖且来自敌对舰队的存活弹体，排除本席与同阵营队友弹体。
@@ -610,6 +701,7 @@ export function buildMultiFleetObservation(match, seat) {
       loadout: { main: team.loadout.main, sub1: team.loadout.sub1, sub2: team.loadout.sub2 },
       flags: {
         yukiFlagship: team.hasYukiFlagship(),
+        wizardYukiFlagship: hasWizardYukiFlagship,
         kyonFlagship: team.hasKyonFlagship(),
         shamisenFlagship: Boolean(hasShamisenFlagship(team)),
       },

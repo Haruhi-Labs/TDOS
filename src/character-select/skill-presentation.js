@@ -7,6 +7,7 @@ import { SHAMISEN_HUNT_DAMAGE_MULTIPLIER } from "../../shared/game/characters/sh
 import { skillText, t } from "../i18n.js";
 import { BUNNY_VIEW_PARAMS } from "../../shared/game/characters/bunny-haruhi/view-params.js";
 import { BUNNY_HARUHI_CONFIG as BUNNY } from "../../shared/game/characters/bunny-haruhi/config.js";
+import { WIZARD_YUKI_VIEW_PARAMS } from "../../shared/game/characters/wizard-yuki/view-params.js";
 
 const number = (value) => String(Math.round(Number(value) * 1000) / 1000);
 const seconds = (value) => t("{value}秒", { value: number(value) });
@@ -46,6 +47,20 @@ export function skillDetailRows(characterId, mode) {
         row("攻击形态强化", t("航速+{assaultSpeed}%，转向与加速+{assaultManeuver}%，射程与视野+{assaultRange}%，伤害+{assaultDamage}%，射速+{assaultRate}%。", BUNNY_VIEW_PARAMS));
         row("防御形态减益", t("机动、射程、视野降至{guardMove}%，伤害和射速降至{guardAttack}%。", BUNNY_VIEW_PARAMS));
       }
+      break;
+    case "mysterious_guitarist":
+      row("作用说明", skillText(characterId, mode, "description"));
+      row("复刻折算", t("冷却-{cdReduction}% · 能耗-{costReduction}%", WIZARD_YUKI_VIEW_PARAMS));
+      row("单飞门禁", t("复刻古泉或朝仓时需主舰单飞"));
+      row("纳米僚机", t("主舰{nanoMainCount}架 / 分舰{nanoSubCount}架，上限{nanoCap}架", WIZARD_YUKI_VIEW_PARAMS));
+      row("占卜范围", t("半径{divinationRadius}，外推{divinationHorizon}秒", WIZARD_YUKI_VIEW_PARAMS));
+      break;
+    case "starring_inferno":
+      row("作用说明", skillText(characterId, mode, "description"));
+      row("闪电射程", String(WIZARD_YUKI_VIEW_PARAMS.lightningRange));
+      row("劫持脉冲半径", String(WIZARD_YUKI_VIEW_PARAMS.hijackRadius));
+      row("共振失速", t("{shockLock}秒禁控 + {shockRecovery}秒恢复", WIZARD_YUKI_VIEW_PARAMS));
+      row("终焉激光", t("蓄力{laserCharge}秒 + 照射{laserFire}秒，射程{laserRange}", WIZARD_YUKI_VIEW_PARAMS));
       break;
     case "im_here":
       row("强化对象", t("全舰队"));

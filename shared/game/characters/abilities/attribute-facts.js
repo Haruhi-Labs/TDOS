@@ -2,6 +2,7 @@ import { haruhiBoostActive } from "../haruhi/flagship.js";
 import { bunnyCompanionForm, bunnyReliableState } from "../bunny-haruhi/companion-runtime.js";
 import { bunnyStageEnabled } from "../bunny-haruhi/stage-port.js";
 import { isKoizumiOrbActive } from "../koizumi/orb.js";
+import { getInfernoShock, isInfernoChanneling } from "../wizard-yuki/inferno-runtime.js";
 
 const formFacts = (form) => form ? Object.freeze({ form: form.form, positiveSuppressed: form.positiveSuppressed, immunityUntil: form.immunityUntil }) : null;
 
@@ -25,6 +26,8 @@ export function sampleAttributeFacts(ship) {
     stageEnabled: ship.bunnyStageExposure ? bunnyStageEnabled(ship) : false,
     shock: ship.heroPowerShock,
     orbActive: isKoizumiOrbActive(ship),
+    infernoShock: getInfernoShock(ship),
+    infernoChanneling: isInfernoChanneling(ship),
   });
 }
 
@@ -35,6 +38,8 @@ export function sampleControlFacts(ship) {
     stage: ship.bunnyStageExposure || null,
     stageEnabled: ship.bunnyStageExposure ? bunnyStageEnabled(ship) : false,
     orbActive: isKoizumiOrbActive(ship),
+    infernoShock: getInfernoShock(ship),
+    infernoChanneling: isInfernoChanneling(ship),
   });
 }
 

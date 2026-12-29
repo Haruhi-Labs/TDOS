@@ -163,6 +163,41 @@ function drawRadarAfterimage(ctx, contact, elapsed, alpha) {
 
 // 玩家雷达消费私有消息头 radar；观战只消费各舰队公开 radarSweep。
 // 私有回波不进入观战，也不跨队友合并或参与 visibleEnemyIds。
+function drawDivinationPrediction(ctx, contact, alpha) {
+  if (!Number.isFinite(contact.predictedX) || !Number.isFinite(contact.predictedY)) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.strokeStyle = "#b9a1ff";
+  ctx.globalAlpha = alpha * 0.56;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath();
+  ctx.moveTo(contact.x, contact.y);
+  ctx.lineTo(contact.predictedX, contact.predictedY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const px = contact.predictedX;
+  const py = contact.predictedY;
+  ctx.strokeStyle = "#8ce8ff";
+  ctx.fillStyle = "#efe7ff";
+  ctx.globalAlpha = alpha * 0.78;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(px, py, 7, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(px - 10, py);
+  ctx.lineTo(px + 10, py);
+  ctx.moveTo(px, py - 10);
+  ctx.lineTo(px, py + 10);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(px, py, 2.2, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawYukiRadar(ctx, frame) {
   const battleView = ensureBattleView(frame);
   const state = battleView.state;
@@ -190,13 +225,43 @@ export function drawYukiRadar(ctx, frame) {
   const source = sourceTeam.ships.main;
   const elapsed = Number(state.elapsed) || 0;
   const angle = radarAngleAt(radar, elapsed);
-  const edge = rayToRectEdge(source.x, source.y, angle, 0, 0, LOGICAL, LOGICAL);
+  const isDivination = radar.mode === "divination";
+  const maxRadius = isDivination ? Math.max(1, Number(radar.maxRadius) || 480) : null;
+  const edge = isDivination
+    ? {
+        x: source.x + Math.cos(angle) * maxRadius,
+        y: source.y + Math.sin(angle) * maxRadius,
+      }
+    : rayToRectEdge(source.x, source.y, angle, 0, 0, LOGICAL, LOGICAL);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, LOGICAL, LOGICAL);
   ctx.clip();
   ctx.globalCompositeOperation = "screen";
+
+  if (isDivination) {
+    ctx.save();
+    ctx.strokeStyle = "#b5a0ff";
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.arc(source.x, source.y, maxRadius, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.34;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 16; i += 1) {
+      const tickAngle = (i * TAU) / 16;
+      const inner = maxRadius - (i % 4 === 0 ? 8 : 4);
+      ctx.beginPath();
+      ctx.moveTo(source.x + Math.cos(tickAngle) * inner, source.y + Math.sin(tickAngle) * inner);
+      ctx.lineTo(source.x + Math.cos(tickAngle) * maxRadius, source.y + Math.sin(tickAngle) * maxRadius);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   const rayDx = edge.x - source.x;
   const rayDy = edge.y - source.y;
@@ -206,17 +271,23 @@ export function drawYukiRadar(ctx, frame) {
 
   // 资讯扫描束只保留一条高精度中央亮线；离散校准节点提供科技感，不再绘制两侧边轨。
   ctx.lineCap = "round";
-  if (ctx.nativeWebGL && typeof ctx.drawRadarSweep === "function") {
+  if (!isDivination && ctx.nativeWebGL && typeof ctx.drawRadarSweep === "function") {
     ctx.globalAlpha = 1;
     ctx.drawRadarSweep(source.x, source.y, edge.x, edge.y);
   } else {
     const rayGradient = ctx.createLinearGradient(source.x, source.y, edge.x, edge.y);
-    rayGradient.addColorStop(0, "rgba(220, 255, 248, 0.82)");
-    rayGradient.addColorStop(0.5, "rgba(126, 237, 224, 0.62)");
-    rayGradient.addColorStop(1, "rgba(61, 170, 190, 0.08)");
+    if (isDivination) {
+      rayGradient.addColorStop(0, "rgba(222, 206, 255, 0.85)");
+      rayGradient.addColorStop(0.55, "rgba(148, 224, 255, 0.56)");
+      rayGradient.addColorStop(1, "rgba(128, 118, 228, 0.08)");
+    } else {
+      rayGradient.addColorStop(0, "rgba(220, 255, 248, 0.82)");
+      rayGradient.addColorStop(0.5, "rgba(126, 237, 224, 0.62)");
+      rayGradient.addColorStop(1, "rgba(61, 170, 190, 0.08)");
+    }
     ctx.strokeStyle = rayGradient;
     ctx.globalAlpha = 0.92;
-    ctx.lineWidth = 0.82;
+    ctx.lineWidth = isDivination ? 1.15 : 0.82;
     ctx.beginPath();
     ctx.moveTo(source.x, source.y);
     ctx.lineTo(edge.x, edge.y);
@@ -293,6 +364,9 @@ export function drawYukiRadar(ctx, frame) {
     } else {
       drawRadarDisturbance(ctx, contact, elapsed, alpha);
     }
+    if (isDivination) {
+      drawDivinationPrediction(ctx, contact, alpha);
+    }
   }
 }
 
@@ -320,12 +394,40 @@ export function drawYukiRadarMinimap(ctx, frame, rect) {
   const sourceX = rect.x + (source.x / LOGICAL) * rect.width;
   const sourceY = rect.y + (source.y / LOGICAL) * rect.height;
   const angle = radarAngleAt(radar, elapsed);
-  const edge = rayToRectEdge(sourceX, sourceY, angle, rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+  const isDivination = radar.mode === "divination";
+  const maxRadius = isDivination ? Math.max(1, Number(radar.maxRadius) || 480) : null;
+  const edge = isDivination
+    ? {
+        x: sourceX + Math.cos(angle) * (maxRadius / LOGICAL) * rect.width,
+        y: sourceY + Math.sin(angle) * (maxRadius / LOGICAL) * rect.height,
+      }
+    : rayToRectEdge(sourceX, sourceY, angle, rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
 
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(rect.x, rect.y, rect.width, rect.height);
+  ctx.clip();
   ctx.globalCompositeOperation = "screen";
+  if (isDivination) {
+    ctx.globalAlpha = 0.24;
+    ctx.strokeStyle = "#b5a0ff";
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.ellipse(
+      sourceX,
+      sourceY,
+      (maxRadius / LOGICAL) * rect.width,
+      (maxRadius / LOGICAL) * rect.height,
+      0,
+      0,
+      TAU,
+    );
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.globalAlpha = 0.26;
-  ctx.strokeStyle = "#9be7df";
+  ctx.strokeStyle = isDivination ? "#b9a1ff" : "#9be7df";
   ctx.lineWidth = 0.8;
   ctx.beginPath();
   ctx.moveTo(sourceX, sourceY);
@@ -356,6 +458,21 @@ export function drawYukiRadarMinimap(ctx, frame, rect) {
       ctx.ellipse(x, y, 4.2, 1.7, 0, 0, TAU);
     }
     ctx.stroke();
+    if (isDivination && Number.isFinite(contact.predictedX) && Number.isFinite(contact.predictedY)) {
+      const px = rect.x + (contact.predictedX / LOGICAL) * rect.width;
+      const py = rect.y + (contact.predictedY / LOGICAL) * rect.height;
+      ctx.globalAlpha = alpha * 0.5;
+      ctx.strokeStyle = "#8ce8ff";
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(px, py, 1.8, 0, TAU);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }

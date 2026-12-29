@@ -37,6 +37,7 @@ export const RULESET_GUARDED_MESSAGE_TYPES = new Set([
 
 const MESSAGE_CODES = {
   "兔女郎春日阵容需要所有玩家及观众刷新到当前规则版本": "bunny_ruleset_required",
+  "外星魔法使·长门阵容需要所有玩家及观众刷新到当前规则版本": "wizard_yuki_ruleset_required",
   "客户端不支持比赛房间，请刷新页面": "tournament_client_unsupported",
   "不支持的房间玩法格式": "unsupported_room_format",
   "该玩法格式暂不支持AI对战": "format_ai_unsupported",

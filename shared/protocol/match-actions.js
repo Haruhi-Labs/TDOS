@@ -26,7 +26,10 @@ export const matchActions = Object.freeze({
   split: (level) => action(MATCH_ACTION_TYPES.SPLIT, { level }),
   launchScout: (payload) => action(MATCH_ACTION_TYPES.LAUNCH_SCOUT, payload),
   configureAutoScout: (payload) => action(MATCH_ACTION_TYPES.CONFIGURE_AUTO_SCOUT, payload),
-  castFlagshipSkill: (zoneId) => action(MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL, { zoneId }),
+  castFlagshipSkill: (payload) => action(
+    MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL,
+    payload && typeof payload === "object" ? payload : { zoneId: payload },
+  ),
   castSubSkill: (payload) => action(MATCH_ACTION_TYPES.CAST_SUB_SKILL, payload),
 });
 
@@ -37,6 +40,19 @@ export function validateMatchAction(actionValue) {
   const type = String(actionValue.type || "");
   if (!MATCH_ACTION_TYPE_SET.has(type)) {
     return { ok: false, type, reason: "未知动作类型" };
+  }
+
+  if (type === MATCH_ACTION_TYPES.CAST_FLAGSHIP_SKILL) {
+    const allowed = new Set(["type", "zoneId", "targetX", "targetY"]);
+    if (Object.keys(actionValue).some((key) => !allowed.has(key))) {
+      return { ok: false, type, reason: "旗舰动作只能指定战区或目标坐标，不能提交权威状态" };
+    }
+    if (actionValue.targetX !== undefined && !Number.isFinite(actionValue.targetX)) {
+      return { ok: false, type, reason: "旗舰技能目标坐标无效" };
+    }
+    if (actionValue.targetY !== undefined && !Number.isFinite(actionValue.targetY)) {
+      return { ok: false, type, reason: "旗舰技能目标坐标无效" };
+    }
   }
 
   if (type === MATCH_ACTION_TYPES.CAST_SUB_SKILL) {

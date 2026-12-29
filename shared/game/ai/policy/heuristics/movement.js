@@ -3,9 +3,14 @@
 import { clamp, distance } from "../../../foundation/math.js";
 import { throttleForGear } from "../../../rules/throttle.js";
 import { isNonContactPrior } from "../algorithms/evaluation.js";
-import { resolveCommandShip } from "../observation-view.js";
+import { readVisibleHostiles, resolveCommandShip } from "../observation-view.js";
 import { bunnyStageRoute } from "../tactics/bunny-stage.js";
-import { applyKoizumiBarrierMainStrategy, clampPointToAnchorRadius, keepDirectiveInsideKoizumiBarrier } from "../tactics/character-counterplay.js";
+import {
+  applyKoizumiBarrierMainStrategy,
+  clampPointToAnchorRadius,
+  infernoLaserDodgeTarget,
+  keepDirectiveInsideKoizumiBarrier,
+} from "../tactics/character-counterplay.js";
 import { planShamisenHuntFormation } from "../tactics/shamisen-hunt.js";
 
 export const movementMethods = {
@@ -43,7 +48,7 @@ export const movementMethods = {
     writeThrottle: capWriteThrottle,
     writeRouteEndpoint: capWriteRouteEndpoint,
   }, ship, targetX, targetY, throttle, padding = readObs().world.mapPadding) {
-    if (!ship || !ship.alive || !ship.canControl) {
+    if (!ship || !ship.alive || !ship.canControl || ship.wizardYuki?.channeling) {
       return null;
     }
     if (readObs().rules.bunnyStage) {
@@ -102,7 +107,7 @@ export const movementMethods = {
     reactionMult: readReactionMult,
   }, context = readCurrentContext()) {
     if (readKoizumiOrbSteerTimer() > 0) return;
-    const activeOrbs = [readObs().self.ships.sub1, readObs().self.ships.sub2].filter(
+    const activeOrbs = [readObs().self.ships.main, readObs().self.ships.sub1, readObs().self.ships.sub2].filter(
       (ship) => ship?.alive && ship.koizumiOrb?.phase === "active" && ship.canControl,
     );
     if (activeOrbs.length === 0) {
@@ -357,13 +362,23 @@ export const movementMethods = {
       mainThrottle = throttleForGear(3);
     }
     const leadShip = readObs().self.ships[main.key] || readObs().self.ships.main;
-    const mainIssued = capIssueShipRoute(
-      leadShip,
-      mainTarget.x,
-      mainTarget.y,
-      mainThrottle,
-      capSafeRoutePadding(mode === "recover" ? 24 : 0),
-    );
+    const visibleHostiles = readVisibleHostiles(readObs());
+    const mainLaserDodge = !leadShip?.wizardYuki?.channeling
+      ? infernoLaserDodgeTarget(leadShip, visibleHostiles, readObs().world.size, capSafeRoutePadding(10))
+      : null;
+    if (mainLaserDodge) {
+      mainTarget = { ...mainTarget, x: mainLaserDodge.x, y: mainLaserDodge.y };
+      mainThrottle = throttleForGear(4);
+    }
+    const mainIssued = leadShip?.wizardYuki?.channeling
+      ? null
+      : capIssueShipRoute(
+          leadShip,
+          mainTarget.x,
+          mainTarget.y,
+          mainThrottle,
+          capSafeRoutePadding(mode === "recover" ? 24 : 0),
+        );
     if (mainIssued) {
       debugPlan.orders[leadShip.key] = {
         shipKey: leadShip.key,
@@ -444,15 +459,28 @@ export const movementMethods = {
       } else if (mode === "kite" && role === "rear") {
         throttleRange = { min: 0.54, max: 0.76 };
       }
-      const issued = capIssueShipRoute(
-        ship,
-        directive.target.x,
-        directive.target.y,
-        capHasEffect(ship, "bladeQueenUntil")
-          ? throttleForGear(4)
-          : throttleBand(throttleRange.min, throttleRange.max),
-        capSafeRoutePadding(role === "rear" || role === "escape" ? 14 : 8),
-      );
+      const shipLaserDodge = !ship.wizardYuki?.channeling
+        ? infernoLaserDodgeTarget(ship, visibleHostiles, readObs().world.size, capSafeRoutePadding(10))
+        : null;
+      if (shipLaserDodge) {
+        directive = {
+          ...directive,
+          target: { ...directive.target, x: shipLaserDodge.x, y: shipLaserDodge.y },
+        };
+      }
+      const issued = ship.wizardYuki?.channeling
+        ? null
+        : capIssueShipRoute(
+            ship,
+            directive.target.x,
+            directive.target.y,
+            shipLaserDodge
+              ? throttleForGear(4)
+              : capHasEffect(ship, "bladeQueenUntil")
+                ? throttleForGear(4)
+                : throttleBand(throttleRange.min, throttleRange.max),
+            capSafeRoutePadding(role === "rear" || role === "escape" ? 14 : 8),
+          );
       if (issued) {
         debugPlan.orders[ship.key] = {
           shipKey: ship.key,
@@ -506,19 +534,30 @@ export const movementMethods = {
           barrier.active ? Math.max(42, barrier.radius - 34) : Math.min(96, barrier.radius * 0.58),
         );
       }
-      const issued = capIssueShipRoute(
-        readObs().self.ships.sub1,
-        sub1Target.x,
-        sub1Target.y,
-        mode === "harvest"
-          ? throttleBand(0.7, 0.88)
-          : mode === "collapse"
-            ? throttleBand(1, 1.16)
-            : mode === "regroup"
-                ? throttleBand(0.92, 1.08)
-                : throttleBand(0.86, 1.12),
-        capSafeRoutePadding(10),
-      );
+      const sub1Ship = readObs().self.ships.sub1;
+      const sub1Dodge = !sub1Ship.wizardYuki?.channeling
+        ? infernoLaserDodgeTarget(sub1Ship, visibleHostiles, readObs().world.size, capSafeRoutePadding(10))
+        : null;
+      if (sub1Dodge) {
+        sub1Target = { x: sub1Dodge.x, y: sub1Dodge.y };
+      }
+      const issued = sub1Ship.wizardYuki?.channeling
+        ? null
+        : capIssueShipRoute(
+            sub1Ship,
+            sub1Target.x,
+            sub1Target.y,
+            sub1Dodge
+              ? throttleForGear(4)
+              : mode === "harvest"
+                ? throttleBand(0.7, 0.88)
+                : mode === "collapse"
+                  ? throttleBand(1, 1.16)
+                  : mode === "regroup"
+                    ? throttleBand(0.92, 1.08)
+                    : throttleBand(0.86, 1.12),
+            capSafeRoutePadding(10),
+          );
       if (issued) {
         debugPlan.orders.sub1 = {
           shipKey: "sub1",
@@ -574,19 +613,30 @@ export const movementMethods = {
           barrier.active ? Math.max(42, barrier.radius - 34) : Math.min(96, barrier.radius * 0.58),
         );
       }
-      const issued = capIssueShipRoute(
-        readObs().self.ships.sub2,
-        sub2Target.x,
-        sub2Target.y,
-        mode === "harvest"
-          ? throttleBand(0.68, 0.86)
-          : mode === "collapse"
-            ? throttleBand(0.98, 1.14)
-            : mode === "regroup"
-                ? throttleBand(0.9, 1.06)
-                : throttleBand(0.84, 1.1),
-        capSafeRoutePadding(6),
-      );
+      const sub2Ship = readObs().self.ships.sub2;
+      const sub2Dodge = !sub2Ship.wizardYuki?.channeling
+        ? infernoLaserDodgeTarget(sub2Ship, visibleHostiles, readObs().world.size, capSafeRoutePadding(10))
+        : null;
+      if (sub2Dodge) {
+        sub2Target = { x: sub2Dodge.x, y: sub2Dodge.y };
+      }
+      const issued = sub2Ship.wizardYuki?.channeling
+        ? null
+        : capIssueShipRoute(
+            sub2Ship,
+            sub2Target.x,
+            sub2Target.y,
+            sub2Dodge
+              ? throttleForGear(4)
+              : mode === "harvest"
+                ? throttleBand(0.68, 0.86)
+                : mode === "collapse"
+                  ? throttleBand(0.98, 1.14)
+                  : mode === "regroup"
+                    ? throttleBand(0.9, 1.06)
+                    : throttleBand(0.84, 1.1),
+            capSafeRoutePadding(6),
+          );
       if (issued) {
         debugPlan.orders.sub2 = {
           shipKey: "sub2",

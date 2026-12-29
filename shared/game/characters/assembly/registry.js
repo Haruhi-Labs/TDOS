@@ -7,6 +7,7 @@ import yuki from "../yuki/extension.js";
 import asakura from "../asakura/extension.js";
 import bunnyHaruhi from "../bunny-haruhi/extension.js";
 import kyon from "../kyon/extension.js";
+import wizardYuki from "../wizard-yuki/extension.js";
 import common from "./common.js";
 
 function freezeDeclaration(value) {
@@ -14,4 +15,4 @@ function freezeDeclaration(value) {
   return value;
 }
 // 注册顺序仅用于构造；消费顺序由各钩子的明确阶段与优先级确定。
-export const CHARACTER_EXTENSIONS = freezeDeclaration([tsuruya, haruhi, future1096, koizumi, shamisen, yuki, asakura, bunnyHaruhi, kyon, common]);
+export const CHARACTER_EXTENSIONS = freezeDeclaration([tsuruya, haruhi, future1096, koizumi, shamisen, yuki, asakura, bunnyHaruhi, kyon, wizardYuki, common]);

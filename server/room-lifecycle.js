@@ -92,7 +92,8 @@ export function createRoomLifecycle({
   }
 
   // 旧端仍能使用旧阵容房间；含新角色时，玩家与观众都必须声明当前规则。
-  function bunnyClientError(room, player, loadout = player.loadout, includeLoadout = true) {
+  const RULESET_GATED_CHARACTERS = new Set(["bunny_haruhi", "wizard_yuki"]);
+  function currentRulesetClientError(room, player, loadout = player.loadout, includeLoadout = true) {
     const members = room ? roomMemberList(room) : [];
     const loadouts = typeof room?.match?.allTeams === "function"
       ? room.match.allTeams().map((team) => team.loadout)
@@ -102,10 +103,14 @@ export function createRoomLifecycle({
           .filter((member) => !member.spectating)
           .map((member) => (member === player ? loadout : member.loadout));
     if (includeLoadout) loadouts.push(loadout);
-    const requiresCurrent = loadouts.some((value) => Object.values(value || {}).includes("bunny_haruhi"));
-    return requiresCurrent && [...members, player].some((member) => member.rulesetVersion !== RULESET_VERSION)
-      ? { ok: false, message: "兔女郎春日阵容需要所有玩家及观众刷新到当前规则版本" }
-      : null;
+    const matched = loadouts.flatMap((value) => Object.values(value || {}))
+      .filter((characterId) => RULESET_GATED_CHARACTERS.has(characterId));
+    if (matched.length === 0) return null;
+    if (![...members, player].some((member) => member.rulesetVersion !== RULESET_VERSION)) return null;
+    const message = matched.includes("wizard_yuki")
+      ? "外星魔法使·长门阵容需要所有玩家及观众刷新到当前规则版本"
+      : "兔女郎春日阵容需要所有玩家及观众刷新到当前规则版本";
+    return { ok: false, message };
   }
 
   function transferOwnerIfNeeded(room, previousOwnerId) {
@@ -269,7 +274,7 @@ export function createRoomLifecycle({
     }
     const capabilityError = formatCapabilityError(format.formatId, player);
     if (capabilityError) return capabilityError;
-    const compatibilityError = bunnyClientError(null, player, player.loadout, kind !== "tournament");
+    const compatibilityError = currentRulesetClientError(null, player, player.loadout, kind !== "tournament");
     if (compatibilityError) return compatibilityError;
     if (rooms.size >= MAX_ROOMS) {
       return { ok: false, message: "服务器房间数已满" };
@@ -328,7 +333,7 @@ export function createRoomLifecycle({
     if (room.status !== "waiting") {
       return { ok: false, message: "房间不在等待状态" };
     }
-    const compatibilityError = bunnyClientError(room, player);
+    const compatibilityError = currentRulesetClientError(room, player);
     if (compatibilityError) return compatibilityError;
 
     const requestedSideId = options && typeof options === "object" ? options.sideId : undefined;
@@ -415,7 +420,7 @@ export function createRoomLifecycle({
     if (room.visibility !== "public") {
       return { ok: false, message: "该房间不接受观战" };
     }
-    const compatibilityError = bunnyClientError(room, player, player.loadout, false);
+    const compatibilityError = currentRulesetClientError(room, player, player.loadout, false);
     if (compatibilityError) return compatibilityError;
     const isMultiFleet = (room.formatId || "duel") !== "duel";
     const preparing = (room.kind === "tournament" || isMultiFleet) && ["waiting", "countdown"].includes(room.status);
@@ -445,7 +450,7 @@ export function createRoomLifecycle({
       };
     }
     const next = normalizeLoadout(loadout || {}, DEFAULT_TEAM_LOADOUT);
-    const compatibilityError = bunnyClientError(player.spectating ? null : room, player, next);
+    const compatibilityError = currentRulesetClientError(player.spectating ? null : room, player, next);
     if (compatibilityError) return compatibilityError;
     const changed = JSON.stringify(player.loadout) !== JSON.stringify(next);
     player.loadout = next;
@@ -474,7 +479,7 @@ export function createRoomLifecycle({
     if (room.status !== "waiting") return { ok: false, message: "房间不在等待状态" };
     const capabilityError = formatCapabilityError(format.formatId, player);
     if (capabilityError) return capabilityError;
-    const compatibilityError = bunnyClientError(room, player, player.loadout, false);
+    const compatibilityError = currentRulesetClientError(room, player, player.loadout, false);
     if (compatibilityError) return compatibilityError;
     if (typeof ready !== "boolean") return { ok: false, message: "就绪状态无效" };
     room.setReady(player.seat, player.id, ready);
@@ -625,7 +630,7 @@ export function createRoomLifecycle({
     if (ownerCapError) return ownerCapError;
     const memberCapError = roomMembersCapabilityError(room);
     if (memberCapError) return memberCapError;
-    const compatibilityError = bunnyClientError(room, player, player.loadout, false);
+    const compatibilityError = currentRulesetClientError(room, player, player.loadout, false);
     if (compatibilityError) return compatibilityError;
 
     const format = room.format || getRoomFormat(room.formatId || "duel");

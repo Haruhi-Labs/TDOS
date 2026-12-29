@@ -6,6 +6,7 @@ export function fireCandidates(team, attacker, enemyTeam) {
   const candidates = [];
   for (const target of enemyTeam.getEntities()) {
     if (!target.alive || !team.match.rules.canDamage(attacker, target)) continue;
+    if (!team.match.rules.targetableByHostileFire(team, target)) continue;
     if (typeof target.isTargetableByFire === "function" && !target.isTargetableByFire()) continue;
     const targetDistance = distance(attacker.x, attacker.y, target.x, target.y);
     if (targetDistance > range) continue;

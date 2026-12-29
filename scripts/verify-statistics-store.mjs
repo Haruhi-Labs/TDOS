@@ -203,7 +203,41 @@ try {
   const bunnyReload = createStatisticsStore({ dataDir: join(dataDir, "bunny"), currentVersion: GAME_VERSION, now: () => time });
   await bunnyReload.ready();
   assert.deepEqual(bunnyReload.publicLeaderboard().modes, bunnyStore.publicLeaderboard().modes);
-  console.log("胜率统计存储校验通过：去重、匿名化、恢复、新旧春日独立归档及伴随舰阵容排除。");
+
+  const wizardStore = createStatisticsStore({ dataDir: join(dataDir, "wizard"), currentVersion: GAME_VERSION, now: () => time });
+  await wizardStore.ready();
+  const wizardLoadout = { main: "wizard_yuki", sub1: "future1096", sub2: "kyon" };
+  const wizardSim = new MatchSimulation({ mode: "pvp", aiSeats: [], teamLoadouts: { A: wizardLoadout } });
+  const wizardSummary = { ...wizardSim.statisticsSummary(), durationSeconds: 95, tick: 2850, winnerSeat: "A" };
+  const wizardMpEntry = buildServerMatchStatisticsRecord({
+    room: { id: "wizard-mp", mode: "pvp", seats: { A: "a", B: "b" }, startedAt: time - 95000, match: { statisticsSummary: () => wizardSummary } },
+    getPlayerById: (key) => ({ id: key }), now: time,
+  });
+  assert.deepEqual(Object.keys(wizardMpEntry.participants[0].loadout), ["main", "sub1", "sub2"]);
+  assert.equal(wizardMpEntry.participants[0].loadout.main, "wizard_yuki");
+  assert.equal(Object.hasOwn(wizardSim.serializeState(), "telemetry"), false);
+  assert.equal((await wizardStore.record(wizardMpEntry, { trusted: true })).accepted, true);
+  const wizardSoloEntry = buildSoloStatisticsRecord(
+    {
+      eventId: "wizard-solo",
+      gameVersion: GAME_VERSION,
+      rulesetVersion: "test-ruleset",
+      profile: { nickname: "单人测试" },
+      summary: { ...wizardSim.statisticsSummary(), durationSeconds: 80, tick: 2400, winnerSeat: "A" },
+    },
+    { id: "solo-p1", clientId: "solo-client-secret", faction: "blue", locale: "zh" },
+    { hashSalt: "test-salt", now: time },
+  );
+  wizardSoloEntry.participants[0].player = { ...wizardSoloEntry.participants[0].player, idHash: "anon-solo-wizard" };
+  assert.equal((await wizardStore.record(wizardSoloEntry, { trusted: false })).accepted, true);
+  const wizardBoard = wizardStore.publicLeaderboard();
+  const wizardMpRow = wizardBoard.modes.multiplayer.lineups.find((row) => row.lineup.main === "wizard_yuki");
+  const wizardSoloRow = wizardBoard.modes.solo.lineups.find((row) => row.lineup.main === "wizard_yuki");
+  assert.equal(wizardMpRow?.games, 1, "外星魔法使·长门联机阵容应正常归档");
+  assert.equal(wizardSoloRow?.games, 1, "外星魔法使·长门单人阵容应正常归档");
+  assert.equal(Object.hasOwn(wizardMpRow, "clientId"), false, "公开榜单不得泄露私有标识");
+  assert.equal(Object.hasOwn(wizardSoloRow, "clientId"), false, "公开榜单不得泄露私有标识");
+  console.log("胜率统计存储校验通过：去重、匿名化、恢复、新旧春日独立归档、外星长门归档及伴随舰阵容排除。");
 } finally {
   await rm(dataDir, { recursive: true, force: true });
 }

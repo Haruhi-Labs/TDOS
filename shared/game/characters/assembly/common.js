@@ -10,7 +10,10 @@ export default {
     }],
     [60, (ship, { timed }) => {
       timed("stun", ship.effects.stunnedUntil, CHARACTER_DEFS.koizumi.subSkill.stunDuration);
-      timed("silence", ship.effects.silencedUntil, CHARACTER_DEFS.koizumi.subSkill.silenceDuration);
+      const silenceDuration = Number.isFinite(ship.silenceDuration) && ship.silenceDuration > 0
+        ? ship.silenceDuration
+        : CHARACTER_DEFS.koizumi.subSkill.silenceDuration;
+      timed("silence", ship.effects.silencedUntil, silenceDuration);
     }],
     [80, (ship, { timed }) => {
       timed("collision_slow", ship.collisionSlowUntil, COLLISION_SLOW_DURATION);

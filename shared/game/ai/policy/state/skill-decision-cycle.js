@@ -1,6 +1,12 @@
 import { copyPlainData, freezePlainData } from "../../../../data/plain-data.js";
 import { characterProfile } from "../characters/index.js";
 
+// 战术上想施放时仍须核对当前槽位。暂不可用则沿用原重试节奏，不向权威提交无效动作。
+function canSubmitSkill(self, ship, slot) {
+  return !self?.skillsDisabled && !ship?.silenced && ship?.canControl !== false
+    && !ship?.koizumiOrbActive && !(self?.cooldowns?.[slot] > 0);
+}
+
 // 技能调度独占检查时钟与历史决策；执行端口只提供判定、施放及施放后的冷却读取。
 // 破盾后仅返回重规划结果，移动时钟由策略协调层消费。
 export class SkillDecisionCycle {
@@ -25,11 +31,12 @@ export class SkillDecisionCycle {
     }
     this.#timers[key] = delay;
   }
-  tryFlagship({ T, now, characterId, estimate, context }, actions) {
+  tryFlagship({ T, subT = null, now, characterId, estimate, context, facts = null }, actions) {
     if (this.#timers.flagship > 0) {
       return;
     }
-    const followsCooldown = Boolean(characterProfile(characterId).flagship?.timerFollowsCooldown);
+    const flagshipProfile = characterProfile(characterId).flagship;
+    const followsCooldown = Boolean(flagshipProfile?.timerFollowsCooldown);
     if (!actions.shouldCast()) {
       this.#decisions.flagship = {
         action: "hold",
@@ -46,7 +53,9 @@ export class SkillDecisionCycle {
             : actions.randomRange(T.hold[0], T.hold[1]);
       return;
     }
-    const ok = actions.cast();
+    const target = flagshipProfile?.target?.(facts, Object.freeze({ T, subT, estimate }));
+    const self = facts?.obs?.self;
+    const ok = canSubmitSkill(self, self?.ships?.main, "flagship") && actions.cast(target);
     this.#decisions.flagship = {
       action: ok ? "cast" : "retry",
       cast: ok,
@@ -97,8 +106,8 @@ export class SkillDecisionCycle {
       return;
     }
     const subProfile = characterProfile(ship.characterId).sub;
-    const target = subProfile?.target?.(facts, Object.freeze({ T, estimate }));
-    const ok = actions.cast(target);
+    const target = subProfile?.target?.(facts, Object.freeze({ T, estimate, ship }));
+    const ok = canSubmitSkill(facts?.obs?.self, ship, shipKey) && actions.cast(target);
     this.#decisions[shipKey] = {
       action: ok ? "cast" : "retry",
       cast: ok,
