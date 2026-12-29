@@ -237,9 +237,53 @@ function testAllNineFlagshipReplicationsViaRealRulePolicy() {
   }
 }
 
+function testBlockedSkillOrders() {
+  for (const [slot, loadout] of [
+    ["flagship", { main: "wizard_yuki", sub1: "future1096", sub2: "kyon" }],
+    ["sub1", { main: "haruhi", sub1: "wizard_yuki", sub2: "kyon" }],
+    ["sub2", { main: "wizard_yuki", sub1: "future1096", sub2: "kyon" }],
+  ]) {
+    const sim = new MatchSimulation({ mode: "pvp", seed: 871, aiSeats: [], teamLoadouts: { A: loadout } });
+    const team = sim.teamA;
+    team.split(1);
+    team.split(2);
+    const key = slot === "flagship" ? "main" : slot;
+    const ship = team.ships[key];
+    const enemy = sim.teamB.ships.main;
+    placeShip(ship, 500, 720, 0);
+    placeShip(enemy, 640, 720, Math.PI);
+    team.computeVisibility(sim.teamB);
+    const { port, actions } = createRecordedPort(sim, "A");
+    const policy = new RulePolicy(port, { rng: createSeededRng(871), params: { difficulty: "master" } });
+    const focus = { id: enemy.id, kind: "ship", x: enemy.x, y: enemy.y, angle: Math.PI, speed: 0, age: 0, visible: true, source: "visible" };
+    const context = { focus, skillAggression: 1.5, emergencyCommit: true };
+    function attempt() {
+      port.invalidate();
+      policy.scheduleSkillDecision(slot, 0);
+      if (slot === "flagship") policy.tryFlagshipSkill(context);
+      else policy.trySubSkill(slot, context);
+    }
+    ship.silenceUntil(3, 3);
+    attempt();
+    assert.equal(actions.length, 0, `${slot} 沉默时不提交技能`);
+    ship.clearNegativeEffects();
+    team.setRestrictions({ skills: true });
+    attempt();
+    assert.equal(actions.length, 0, `${slot} 封印时不提交技能`);
+    team.setRestrictions({ skills: false });
+    team.startCooldown(slot, 0.1);
+    attempt();
+    assert.equal(actions.length, 0, `${slot} 仍在冷却时不提交技能`);
+    team.startCooldown(slot, 0);
+    attempt();
+    assert.equal(actions.length, 1, `${slot} 限制解除后应立即允许施放`);
+    assert.equal(actions[0].ok, true);
+  }
+}
+
 function testRealPolicyFlagshipSimulations() {
   // future1096 复刻：主舰应实际发射带 targetX/targetY 的光线且零非法拒绝
-  withSeededRandom(811, () => {
+  for (const seed of [811, 812]) withSeededRandom(seed, () => {
     __resetEntityIds();
     const sim = new MatchSimulation({
       mode: "pvp",
@@ -250,7 +294,7 @@ function testRealPolicyFlagshipSimulations() {
       },
     });
     const { port, actions, rejected } = createRecordedPort(sim, "A");
-    const policy = new RulePolicy(port, { rng: createSeededRng(811).fork("A"), params: { difficulty: "master" } });
+    const policy = new RulePolicy(port, { rng: createSeededRng(seed).fork("A"), params: { difficulty: "master" } });
     for (let i = 0; i < 3600 && !sim.winnerSeat; i++) {
       policy.update(TICK_DT, sim.elapsed);
       sim.update(TICK_DT);
@@ -265,7 +309,7 @@ function testRealPolicyFlagshipSimulations() {
     assert.equal(
       rejected.filter((a) => a.type === "cast_flagship_skill" || a.type === "cast_sub_skill").length,
       0,
-      "future1096 复刻仿真中技能动作应零非法拒绝",
+      `future1096 复刻仿真中技能动作应零非法拒绝，种子 ${seed}，拒绝记录 ${JSON.stringify(rejected)}`,
     );
   });
 
@@ -528,6 +572,7 @@ export function runWizardYukiAiSuite() {
   testNonPrivilegedRouteInvariance();
   testDivinationPredictedLandingConsumed();
   testAllNineFlagshipReplicationsViaRealRulePolicy();
+  testBlockedSkillOrders();
   testRealPolicyFlagshipSimulations();
   testCounterplayDodgeAndInterrupt();
   testSubThreeBeatSimulationAndZeroInvalidNav();

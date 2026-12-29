@@ -80,7 +80,7 @@ export default {
     timerFollowsCooldown: false,
     shouldCast(facts, input) {
       const { main, estimate, dist } = input;
-      if (!main?.alive || !main.canControl || main.wizardYuki?.channeling) {
+      if (!main?.alive || !main.canControl || main.silenced || facts.obs.self.skillsDisabled || main.wizardYuki?.channeling) {
         return false;
       }
       if (Number(facts?.obs?.self?.cooldowns?.flagship || 0) > 0) {
@@ -133,7 +133,7 @@ export default {
   sub: {
     timerFollowsCooldown: false,
     shouldCast(facts, { ship, estimate, dist, blockedByBarrier, assignedToBreach }) {
-      if (!ship?.alive || ship.attached || !ship.canControl || ship.wizardYuki?.channeling) {
+      if (!ship?.alive || ship.attached || !ship.canControl || ship.silenced || facts.obs.self.skillsDisabled || ship.wizardYuki?.channeling) {
         return false;
       }
       if (Number(facts?.obs?.self?.cooldowns?.[ship.key] || 0) > 0) {
